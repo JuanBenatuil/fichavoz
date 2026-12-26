@@ -179,6 +179,9 @@ function isInvented(id, text, talk, isFinding = false) {
   )
   if (near.size && content.some((word) => isNumber(word) && !talk.find(word).some((at) => near.has(at))))
     return true
+  // "Cuatro meses" cuando nadie habló de meses.
+  if (words(text).some((word) => /^(dias?|semanas?|mes(es)?|anos?)$/.test(word) && !talk.find(word).length))
+    return true
   if (!missing.length) return false
   if (missing.length === content.length || missing.some((word) => isNumber(word) || isSerious(word)))
     return true
@@ -279,10 +282,11 @@ function problemOf(id, text, talk, sources, isFinding) {
     // "Fiebre no", "no he tenido fiebre".
     const isDeniedAt = (word) => (index) =>
       isDenied(index) ||
+      // "Al ibuprofeno sí, a la penicilina no".
+      ((id === 'alergias' || SYMPTOM.test(word)) &&
+        new RegExp(`\\b${word} no\\b(?! (mucho|tanto|se|mas))`).test(fold(talk.lines[index]))) ||
       (SYMPTOM.test(word) &&
-        new RegExp(`\\b${word} no\\b(?! (mucho|tanto|se|mas))|\\b(no|sin|ni) (\\w+ ){0,2}${word}\\b`).test(
-          fold(talk.lines[index]),
-        ))
+        new RegExp(`\\b(no|sin|ni) (\\w+ ){0,2}${word}\\b`).test(fold(talk.lines[index])))
     const isDeniedWord = (word) => placesOf(word).every(isDeniedAt(word))
     if (topics.every(isDeniedWord) || topics.some((word) => SYMPTOM.test(word) && isDeniedWord(word)))
       return 'denied'
@@ -357,9 +361,11 @@ export function checkAnswers(answers, lines) {
                 .replace(/,? (?:y |pero )?no (?:es|son|parece) .*$/i, '')
             : /^examen/i.test(prefix)
               ? withoutWrongLabel(statement, talk)
-              : id === 'enfermedades'
-                ? tidy.enfermedades(statement)
-                : statement
+              : id === 'indicaciones'
+                ? statement.replace(/^l[ao] ve[ro] en (.+?)(?: si .*)?$/i, 'Control en $1')
+                : id === 'enfermedades'
+                  ? tidy.enfermedades(statement)
+                  : statement
       if (!written) continue
       const text = written[0].toUpperCase() + written.slice(1)
       if (/^examen/i.test(prefix) && !hasFinding(text)) continue

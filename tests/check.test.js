@@ -240,7 +240,7 @@ test('la conversación real del guion largo queda casi completa incluso sin la I
   const { anamnesis, enfermedades, familiares, tratamiento, indicaciones } = fields
   for (const part of [/vuelta a la cama/, /vomité/, /segundos/, /pitido/, /Niega caídas/, /No fuma/])
     assert.match(anamnesis.text, part)
-  assert.match(enfermedades.text, /Vesícula del 2019/)
+  assert.match(enfermedades.text, /Hipotiroidismo[^]*Vesícula del 2019|Vesícula del 2019[^]*Hipotiroidismo/)
   assert.equal(familiares.text, 'Hermana: Ménière')
   assert.equal(tratamiento.text, 'Maniobra de Epley.')
   assert.deepEqual(doubts(tratamiento), [
@@ -257,6 +257,10 @@ test('ordena lo que la IA contesta desprolijo', () => {
   assert.equal(texts('familiares', 'Familiar: Ménière (hermana)', heard), 'Hermana: Ménière')
   assert.equal(texts('indicaciones', 'Si vomita mucho, tomar hidrihenato de 50', heard), '')
   assert.equal(texts('enfermedades', 'Hipertensión', heard), '')
+  assert.equal(texts('alergias', 'Ibuprofeno\nPenicilina', heard), 'Ibuprofeno')
+  assert.equal(texts('alergias', 'Los gatos', talk('ronquidos')), 'Los gatos')
+  assert.equal(texts('indicaciones', 'La ver en dos semanas si se desmaya', heard), 'Control en dos semanas.')
+  assert.equal(texts('anamnesis', 'Cuatro meses', talk('psa-elevado')), '')
   assert.equal(texts('tratamiento', 'Evite agacharse brusco', heard) ?? '', '')
   assert.equal(texts('anamnesis', 'Toma alcohol', talk('prostata')), '')
   assert.match(finish([], heard).fields.anamnesis?.text ?? '', /vomité/)

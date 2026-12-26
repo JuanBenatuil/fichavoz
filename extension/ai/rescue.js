@@ -70,6 +70,8 @@ const CONDITION = new RegExp(`\\b(${CONDITIONS.map(fold).join('|')})\\b`)
 const SINCE =
   /desde (?:ayer|anoche)|(?:hace|desde hace) (?:como |unos |unas )?(?:\d+|una?|dos|tres|cuatro|cinco|seis|siete|ocho|diez) (?:d[ií]as?|semanas?|mes(?:es)?|años?)(?!\p{L})/iu
 const TIME = /\b(dias?|semanas?|mes(es)?|anos?|ayer|anoche)\b/
+const CHRONIC =
+  /\b(hipertens[oa]|hipertension|diabetic[oa]|diabetes|hipotiroidismo|hipertiroidismo|asmatic[oa]|asma|epilepsia|insuficiencia renal)\b/
 const DURATION = /\bdura(n)?\b/
 const LASTS =
   /(?:unos |como |medio |media |un |una |\d+ |dos |tres |cinco |diez )?(?:segundos?|minutos?|horas?|d[ií]as?)(?: (?:o )?(?:medio|media|un|una|dos|tres|\d+) (?:segundos?|minutos?|horas?))?/i
@@ -131,6 +133,20 @@ export function rescue(texts, lines) {
       if (topics.length && !topics.some((word) => has('enfermedades', word)))
         found.push({ id: 'enfermedades', answer })
     }
+
+    // "Tengo hipotiroidismo", "soy hipertenso": una enfermedad de siempre no se puede perder.
+    const chronic = said.match(CHRONIC)?.[0]
+    if (
+      chronic &&
+      (/\b(tengo|soy|sufro)\b/.test(said) || /enfermedad/.test(`${before} ${said}`)) &&
+      !/\bmi (?!s)\w+ (es|tiene|era|tenia|tuvo)\b/.test(said) &&
+      !new RegExp(`\\bno (\\w+ ){0,2}${chronic}`).test(said) &&
+      !['enfermedades', 'anamnesis', 'hipotesis'].some((id) => has(id, chronic))
+    )
+      found.push({
+        id: 'enfermedades',
+        answer: line.normalize('NFC').slice(said.indexOf(chronic)).split(' ')[0],
+      })
 
     for (const [, relative, rest] of line.matchAll(FAMILY)) {
       const disease = until(rest)
