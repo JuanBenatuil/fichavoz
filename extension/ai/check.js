@@ -47,7 +47,7 @@ const EXAM_ORDER = /^(recuest|acuest|sient|abra|respire|saque|pase|quede)\w*( (l
 
 /** Contesta que sí, o contesta contando. */
 const AFFIRMED =
-  /^(ya )?(si|claro|bastante|harto|un poco|mucho|poco|a veces|siempre|cuando|solo|desde|hace|como|tengo|tuve|soy|me|a la|al|a los|de|del|mi)\b/
+  /^((ya|ayer|hoy|anoche|a veces|antes) )?(si|ayer|anoche|claro|bastante|harto|un poco|mucho|poco|a veces|siempre|cuando|solo|desde|hace|como|tengo|tuve|soy|me|a la|al|a los|de|del|mi)\b/
 
 /** Lo cuenta el paciente: no es una pregunta, aunque lo siguiente empiece con "no". */
 const TOLD = /\b(yo soy|soy|tengo|tuve|me (brot|hinch|sali|sale|dio|da|duele|arde|cuesta)\w*)\b/
@@ -216,6 +216,8 @@ function readTalk(rawLines) {
   /** La voz puso signos de pregunta: entonces lo que no los lleva no es una pregunta. */
   const marksQuestions = asked.filter(Boolean).length > 2
   const spoken = lines.map(words)
+  /** Lo que se dijo después, saltándose las frases vacías. */
+  const after = (index) => lines.slice(index + 1).find(Boolean)
   return {
     lines,
     heard,
@@ -225,13 +227,13 @@ function readTalk(rawLines) {
       spoken.flatMap((said, index) => (said.some((other) => sameWord(word, other)) ? [index] : [])),
     /** Se dijo en una frase negativa, en una pregunta que se contestó "no", o como algo que ya dejó. */
     isDenied: (index) =>
-      isNegative(lines[index]) || answersNo(lines[index + 1]) || STOPPED.test(fold(lines[index])),
+      isNegative(lines[index]) || answersNo(after(index)) || STOPPED.test(fold(lines[index])),
     isOnlyAsked: (index) =>
-      (asked[index] && !AFFIRMED.test(fold(lines[index + 1] ?? '')) && !answersNo(lines[index + 1])) ||
+      (asked[index] && !AFFIRMED.test(fold(after(index) ?? '')) && !answersNo(after(index))) ||
       ((asked[index] || !marksQuestions || lines[index].split(' ').length < 5) &&
         !isNegative(lines[index]) &&
         !TOLD.test(fold(lines[index])) &&
-        answersNo(lines[index + 1])),
+        answersNo(after(index))),
     /** La palabra viene justo después de "no" o "evite". */
     isAvoided: (index, word) => {
       const at = spoken[index].findIndex((other) => sameWord(word, other))
