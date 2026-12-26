@@ -36,6 +36,11 @@
       <p id="live" class="voice__live"></p>
     </section>
 
+    <section id="precise" class="offer" aria-label="Voz precisa" hidden>
+      <p id="precise-text"></p>
+      <button id="precise-download" class="button" type="button">Descargar la voz precisa</button>
+    </section>
+
     <main id="fields" class="fields"></main>
 
     <details id="talk" class="talk" hidden>
@@ -82,6 +87,10 @@
         <dt>IA que ordena</dt>
         <dd id="check-ai"></dd>
       </dl>
+      <label id="precise-choice" class="actions__auto" hidden>
+        <input id="precise-use" type="checkbox" />
+        Usar la voz precisa en vez de la de Chrome
+      </label>
       <p>
         Si un campo no se llena, copia el diagnóstico y envíalo. Lleva los rótulos de la ficha, nunca lo
         escrito.

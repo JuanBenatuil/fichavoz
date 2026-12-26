@@ -1,7 +1,7 @@
 /** Palabras: cómo se comparan, qué términos se oyen mal y cuáles son delicados. No conoce la ficha. */
 
 import { writeNumbers } from './numbers.js'
-import { CONDITIONS, DRUGS, MISHEARD, OTHER_TERMS } from './vocabulary.js'
+import { CONDITIONS, DRUGS, MISHEARD, OTHER_TERMS, PHRASES } from './vocabulary.js'
 
 export const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
@@ -117,6 +117,45 @@ const soundOf = (text) =>
     .replace(/(.)\1+/g, '$1')
 const DRUG_SOUNDS = DRUGS.filter((drug) => drug.length > 6).map((drug) => [drug, soundOf(drug)])
 
+/** Exámenes, diagnósticos y frases hechas: se corrigen sin preguntar. */
+const TERM_SOUNDS = [...CONDITIONS, ...OTHER_TERMS, ...PHRASES]
+  .filter((term) => term.length > 9)
+  .map((term) => [term, soundOf(term)])
+
+const LITTLE =
+  /^(el|la|los|las|un|una|unos|unas|de|del|al|a|y|e|o|ni|en|por|para|con|sin|que|si|no|es|se|le|lo|su|mi)$/
+
+/** "Vesico porostática", "acidoscopia", "códico renal". */
+export function repairTerms(line) {
+  const parts = line.split(' ')
+  let best = null
+  for (let start = 0; start < parts.length; start++)
+    for (let end = start + 1; end <= Math.min(parts.length, start + 3); end++) {
+      const said = parts.slice(start, end).join(' ')
+      const sound = soundOf(said)
+      if (sound.length < 9 || /[,.;:?!] /.test(said) || drugsIn(said).length) continue
+      const heard = words(said)
+      if (end - start === 1 && FOLDED_TERMS.has(heard[0])) continue
+      if (LITTLE.test(heard[0]) || LITTLE.test(heard.at(-1))) continue
+      const known = heard.filter((word) => FOLDED_TERMS.has(word))
+      for (const [term, target] of TERM_SOUNDS) {
+        const count = term.split(' ').length
+        const allowed = sound.slice(-7) === target.slice(-7) ? 3 : target.length >= 11 ? 2 : 1
+        if (Math.abs(sound.length - target.length) > allowed) continue
+        // Partida en más o menos palabras, o con el comienzo cambiado: el final tiene que calzar.
+        if (sound.slice(-5) !== target.slice(-5)) continue
+        // Lo que ya se oyó bien no se pierde.
+        if (known.length && (count === 1 || !known.every((word) => words(term).includes(word)))) continue
+        const away = distance(sound, target)
+        if (!away && end - start === count) continue
+        if (away <= allowed && away < (best?.away ?? 9)) best = { start, end, term, away }
+      }
+    }
+  if (!best) return line
+  const [closing] = parts[best.end - 1].match(/[.,;:?!]*$/)
+  return repairTerms([...parts.slice(0, best.start), best.term + closing, ...parts.slice(best.end)].join(' '))
+}
+
 /** "Por mina de 850": solo se oyó el final de "metformina". Con la dosis al lado, se puede preguntar. */
 function drugEnding(parts) {
   for (let start = 0; start < parts.length; start++)
@@ -147,7 +186,12 @@ export function repairDrugs(line, heard) {
     for (let end = start + 1; end <= Math.min(parts.length, start + 4); end++) {
       const said = parts.slice(start, end).join(' ')
       const sound = soundOf(said)
-      if (sound.length < 7 || drugsIn(said).length || (end === start + 1 && FOLDED_TERMS.has(fold(said))))
+      if (
+        /[,.;:?!] /.test(said) ||
+        sound.length < 7 ||
+        drugsIn(said).length ||
+        (end === start + 1 && FOLDED_TERMS.has(fold(said)))
+      )
         continue
       for (const [drug, target] of DRUG_SOUNDS) {
         const allowed = tolerated(target.length, end - start)
@@ -161,7 +205,11 @@ export function repairDrugs(line, heard) {
     }
   best ??= drugEnding(parts)
   if (!best) return line
-  if (best.away > 1) heard.set(fold(best.drug), best.said)
+  // Casi igual y con su dosis al lado: se entiende.
+  const isClear =
+    best.away <= 1 ||
+    (best.away / best.drug.length < 0.2 && /^de \d/.test(parts.slice(best.end, best.end + 2).join(' ')))
+  if (!isClear) heard.set(fold(best.drug), best.said)
   const [closing] = parts[best.end - 1].match(/[.,;:?!]*$/)
   const fixed = [...parts.slice(0, best.start), best.drug + closing, ...parts.slice(best.end)].join(' ')
   return repairDrugs(fixed, heard)

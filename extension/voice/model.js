@@ -2,29 +2,24 @@
  * El modelo que transcribe en el equipo: qué archivos son, de dónde se bajan una sola vez y si ya están.
  * Solo se descarga; el audio nunca se envía.
  */
-const REPO = 'csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8'
-const REVISION = '1b9656b62082e659d631466eedad15e7fa75b2e0'
+const REPO = 'istupakov/parakeet-tdt-0.6b-v3-onnx'
+const REVISION = '14bad591109f9512ad41f964d38c55b3c5d4a67e'
 const CACHE = 'modelo-de-voz'
 
 /** Con su huella, para no usar nunca un archivo cortado o cambiado. */
 export const FILES = {
   encoder: {
-    name: 'encoder.int8.onnx',
-    size: 653312901,
-    sha256: '75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f',
+    name: 'encoder-model.int8.onnx',
+    size: 636386400,
+    sha256: '9aae7296cc0207f48dab8f983a8a359ec21cf7bdc224d0e70af1a817681cc441',
   },
   decoder: {
-    name: 'decoder.int8.onnx',
-    size: 11845274,
-    sha256: '0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5',
-  },
-  joiner: {
-    name: 'joiner.int8.onnx',
-    size: 6355277,
-    sha256: 'cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98',
+    name: 'decoder_joint-model.int8.onnx',
+    size: 23543873,
+    sha256: '4a4a463225c6fb65618ce2d26b4a38e825a372a170b7dcbc1cd23a3e6d6dc5b0',
   },
   tokens: {
-    name: 'tokens.txt',
+    name: 'vocab.txt',
     size: 93939,
     sha256: 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d',
   },
@@ -32,7 +27,7 @@ export const FILES = {
 const TOTAL = Object.values(FILES).reduce((sum, { size }) => sum + size, 0)
 export const MEGABYTES = Math.round(TOTAL / 1e6)
 
-const urlOf = ({ name }) => `https://huggingface.co/${REPO}/resolve/${REVISION}/${name}`
+export const urlOf = ({ name }) => `https://huggingface.co/${REPO}/resolve/${REVISION}/${name}`
 
 export async function isDownloaded() {
   const cache = await caches.open(CACHE)

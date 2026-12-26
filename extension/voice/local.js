@@ -10,6 +10,10 @@ export { MEGABYTES, removeModel } from './model.js'
 /** Memoria que necesita el computador, en GB. Chrome nunca informa más de 32. */
 const LEAST_MEMORY = 8
 
+/** Si el modelo no parte, no hay cómo transcribir. */
+const FAILED =
+  'La voz precisa no funcionó en este computador. Desmárcala en “Comprobar que todo funciona” y graba con la de Chrome.'
+
 /** @returns {Promise<'available' | 'downloadable' | 'unavailable'>} */
 export async function findLocalVoice() {
   if (!globalThis.crossOriginIsolated || navigator.deviceMemory < LEAST_MEMORY) return 'unavailable'
@@ -49,7 +53,7 @@ export function startLocalRecorder({ onInterim, onFinal, onFinishing, onStop }) 
 
   worker.onmessage = ({ data }) => {
     if (data.ready) return
-    if (data.id === undefined) return finish('La voz precisa no pudo cargar en este computador.')
+    if (data.id === undefined) return finish(FAILED)
     received++
     if (data.error) console.error('No se transcribió un tramo', data.error)
     // Un tramo perdido no puede pasar inadvertido.
@@ -59,7 +63,7 @@ export function startLocalRecorder({ onInterim, onFinal, onFinishing, onStop }) 
       onFinal(line)
     checkDone()
   }
-  worker.onerror = () => finish('La voz precisa no pudo cargar en este computador.')
+  worker.onerror = () => finish(FAILED)
 
   function closeMicrophone() {
     stream?.getTracks().forEach((track) => track.stop())

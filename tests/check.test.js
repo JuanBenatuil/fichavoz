@@ -434,7 +434,7 @@ test('con la voz de verdad, lo que se oyó llega a la ficha', () => {
   for (const id of ['anamnesis', 'examenes', 'indicaciones', 'alergias', 'enfermedades', 'familiares'])
     assert.match(fields[id].text, must[id], id)
   for (const [id, wrong] of Object.entries(never)) assert.doesNotMatch(fields[id]?.text ?? '', wrong, id)
-  assert.match(doubts(fields.tratamiento).join('\n'), /^Tamsulosina de 0,4,? en la noche por 30 días$/)
+  assert.match(fields.tratamiento.text, /^Tamsulosina de 0,4,? en la noche por 30 días\.$/)
   assert.deepEqual(doubts(fields.medicamentos), ['Metformina de 850'])
 })
 

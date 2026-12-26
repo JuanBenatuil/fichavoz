@@ -149,7 +149,7 @@ const withCancer = (text, lines) =>
 const tidy = {
   enfermedades: (text) =>
     text.replace(
-      /^(?:(?:me|le|la|lo) )?(?:operaron|operad[oa]|sacaron) (?:de )?(?:la |el |las |los |una |un )?/i,
+      /^(?:(?:me|le|la|lo) )?(?:operaron|operad[oa]|operaci[oó]n|cirug[ií]a|sacaron) (?:de )?(?:la |el |las |los |una |un )?/i,
       '',
     ),
   /** "Hipertensión: Losartán de 50." */
@@ -474,6 +474,14 @@ export function checkAnswers(answers, lines) {
     const known = content.filter((word) => said.some((other) => sameWord(word, other)))
     return content.length > 0 && known.length >= content.length / 2
   }
+  /** "No siento los olores" cuando ya está "No siente los olores". */
+  const isRepeated = (id, text) =>
+    accepted.some(
+      (item) =>
+        item.id === id &&
+        isNegative(item.text) &&
+        contentOf(text).every((word) => words(item.text).some((other) => sameWord(word, other))),
+    )
   /** El remedio ya está en Tratamiento, quizás con otra dosis si el médico se corrigió. */
   const isPrescribed = (text) =>
     drugsIn(text).some((drug) =>
@@ -484,6 +492,10 @@ export function checkAnswers(answers, lines) {
     const places = drugsIn(text).flatMap(talk.find)
     return places.length > 0 && places.every((index) => isPrescription(talk.lines[index]))
   }
+  /** La IA repite en el diagnóstico lo que el médico vio al examinar. */
+  const isFinding = (text) =>
+    accepted.some((item) => /^examen/i.test(item.prefix) && fold(item.text) === fold(text)) &&
+    !sourcesOf(text, talk).some((index) => isDiagnosis(talk.lines[index], text))
   /** La IA puso entre las enfermedades de antes lo que el médico recién diagnosticó. */
   const isNewDiagnosis = (text) => {
     const places = sourcesOf(text, talk)
@@ -553,14 +565,16 @@ export function checkAnswers(answers, lines) {
         (EXPLORED.test(fold(text)) || SYMPTOM.test(words(text)[0]) || LOOKED.test(fold(text)))
       )
         continue
-      // Un hallazgo del examen no es un diagnóstico.
-      if (id === 'hipotesis' && EXPLORED.test(fold(text))) continue
+      // Un hallazgo del examen no es un diagnóstico, y un resultado que trajo no es un examen que se pide.
+      if (id === 'hipotesis' && (EXPLORED.test(fold(text)) || isFinding(text))) continue
+      if (id === 'examenes' && /\b(salio|salido|dio|estaba en)\b/.test(fold(text))) continue
       const key = contentOf(text).join(' ') || fold(text)
       const others = seen.get(key) ?? []
       // Repetido en el mismo campo, o un remedio que además aparece como indicación.
       if (others.includes(id) || (id === 'indicaciones' && others.includes('tratamiento'))) continue
       // Lo de la segunda vuelta que ya está dicho con otras palabras no se repite.
       if (extra && !longer && id !== 'familiares' && !isNegative(text) && isKnown(id, text)) continue
+      if (extra && isNegative(text) && isRepeated(id, text)) continue
       if (id === 'indicaciones' && !isNegative(text) && !/^evit/i.test(text) && isPrescribed(text)) continue
       const sources = sourcesOf(text, talk)
       const problem = problemOf(id, text, talk, sources, /^examen/i.test(prefix))
@@ -635,7 +649,7 @@ export function checkAnswers(answers, lines) {
     drugsIn(text).some((drug) => {
       const places = talk.find(drug)
       return (
-        topics[places[0]] === 'taken' &&
+        (topics[places[0]] === 'taken' || places[0] < talk.lines.length * 0.6) &&
         !places.some((index) => isPrescription(talk.lines[index])) &&
         accepted.some((other) => other.id === 'medicamentos' && drugsIn(other.text).includes(drug))
       )

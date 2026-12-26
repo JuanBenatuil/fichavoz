@@ -49,9 +49,9 @@ export const CONDITIONS =
   )
 export const OTHER_TERMS =
   `próstata prostático vejiga uréter uretra testículo testículos testicular epidídimo escroto glande prepucio
-  urocultivo uroflujometría cistoscopía espermiograma urodinamia creatinina antígeno ureteroscopía litotricia
+  urocultivo uroflujometría vesicoprostática cistoscopía endoscopía colonoscopía laringoscopía rinoscopía otoscopía artroscopía espermiograma urodinamia creatinina antígeno ureteroscopía litotricia
   nefrolitotomía nefrectomía prostatectomía vasectomía circuncisión orquidopexia cistectomía postmiccional
-  inguinal umbilical polaquiuria nicturia disuria tenesmo multiparamétrica gleason foley nasofibroscopía fibroscopía videonistagmografía audiometría impedanciometría timpanometría
+  inguinal umbilical posicional polaquiuria nicturia disuria tenesmo multiparamétrica gleason foley nasofibroscopía fibroscopía videonistagmografía audiometría impedanciometría timpanometría
   polisomnografía radiografía tomografía ecografía hemograma septoplastía turbinoplastía amigdalectomía
   adenoidectomía timpanoplastía nistagmo epley fonoaudiólogo fonoaudióloga kinesiólogo audífonos tímpano tímpanos amígdalas
   adenoides cornetes tabique mucosa conducto laringe faringe`.split(/\s+/)
@@ -65,6 +65,28 @@ export const COMMON =
   cesárea hernia erección erecciones eyaculación testicular rectal nódulo nódulos cálculo cálculos piedra riñón
   colesterol tiroides migraña artrosis artritis marcapasos fibrilación psiquiatra cardiólogo papá mamá hermano
   hermana abuelo abuela`.split(/\s+/)
+
+/** Frases hechas que la voz parte o cambia por poco. */
+export const PHRASES = [
+  'ecografía vesicoprostática',
+  'cólico renal',
+  'cólico nefrítico',
+  'vértigo posicional',
+  'tacto rectal',
+  'globo vesical',
+  'antígeno prostático',
+  'secreción purulenta',
+  'mucosa congestiva',
+  'meato medio',
+  'fosa nasal',
+  'disfunción eréctil',
+  'residuo postmiccional',
+  'hiperplasia prostática',
+  'apnea del sueño',
+  'otitis media',
+  'cuerdas vocales',
+  'tabique desviado',
+]
 
 /** Pistas para el reconocimiento de voz: nombres que no son de todos los días y frases que suele confundir. */
 export const HINTS = [

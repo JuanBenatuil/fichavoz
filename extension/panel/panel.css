@@ -38,6 +38,15 @@ body {
   margin-top: 10px;
 }
 
+.offer {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.offer .button {
+  margin-top: 10px;
+}
+
 .voice {
   position: sticky;
   z-index: 1;
@@ -160,7 +169,7 @@ body {
 .is-reviewing .field__read {
   display: block;
 }
-.is-reviewing :is(.voice, .help, .field__text, .actions__auto, .actions__row--edit),
+.is-reviewing :is(.voice, .offer, .help, .field__text, .actions__auto, .actions__row--edit),
 body:not(.is-reviewing) .actions__row--review {
   display: none;
 }
@@ -236,7 +245,7 @@ p.field__source,
 }
 
 /* Mientras se conversa solo importa que está escuchando. */
-:is(.is-recording, .is-organizing) :is(.fields, .help) {
+:is(.is-recording, .is-organizing) :is(.fields, .offer, .help) {
   display: none;
 }
 .is-recording .talk {

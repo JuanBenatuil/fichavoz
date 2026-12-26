@@ -50,20 +50,21 @@ export const parseTokens = (text) =>
  * `ort` se recibe para poder probarlo fuera de Chrome.
  * `booster` (de `boost.js`) inclina hacia el vocabulario médico.
  */
-export function createParakeet({ ort, encoder, decoder, joiner, tokens, booster }) {
+export function createParakeet({ ort, encoder, decoder, tokens, booster }) {
   const blank = tokens.length - 1
   const { Tensor } = ort
-  const [stateIn, cellIn] = decoder.inputNames.slice(2)
-  const [, , stateOut, cellOut] = decoder.outputNames
-
-  const predict = async (token, { hidden, cell }) => {
+  const names = decoder.inputNames
+  const outs = decoder.outputNames
+  /** Predice lo que sigue en un cuadro; el estado queda listo para cuando se escriba otro pedazo. */
+  const predict = async (frame, { last, hidden, cell }) => {
     const result = await decoder.run({
-      [decoder.inputNames[0]]: new Tensor('int32', [token], [1, 1]),
-      [decoder.inputNames[1]]: new Tensor('int32', [1], [1]),
-      [stateIn]: hidden,
-      [cellIn]: cell,
+      [names[0]]: frame,
+      [names[1]]: new Tensor('int32', [last], [1, 1]),
+      [names[2]]: new Tensor('int32', [1], [1]),
+      [names[3]]: hidden,
+      [names[4]]: cell,
     })
-    return { output: result[decoder.outputNames[0]], hidden: result[stateOut], cell: result[cellOut] }
+    return { scores: result[outs[0]].data, hidden: result[outs[2]], cell: result[outs[3]] }
   }
 
   return async function transcribe(audio) {
@@ -83,7 +84,7 @@ export function createParakeet({ ort, encoder, decoder, joiner, tokens, booster 
       )
 
     const empty = () => new Tensor('float32', new Float32Array(LAYERS * STATE), [LAYERS, 1, STATE])
-    const start = await predict(blank, { hidden: empty(), cell: empty() })
+    const start = { last: blank, hidden: empty(), cell: empty() }
     let versions = [{ at: 0, repeats: 0, written: [], score: 0, state: start, place: booster?.root }]
     const done = []
     for (let at = 0; at < length; at++) {
@@ -93,13 +94,10 @@ export function createParakeet({ ort, encoder, decoder, joiner, tokens, booster 
         if (!now.length) break
         const next = versions.filter((version) => version.at !== at)
         for (const version of now) {
-          const output = await joiner.run({
-            [joiner.inputNames[0]]: frame,
-            [joiner.inputNames[1]]: version.state.output,
-          })
-          next.push(...continuations(version, output[joiner.outputNames[0]].data))
+          const { scores, hidden, cell } = await predict(frame, version.state)
+          next.push(...continuations(version, scores, { hidden, cell }))
         }
-        versions = await keepBest(next)
+        versions = keepBest(next)
       }
       done.push(...versions.filter((version) => version.at >= length))
       versions = versions.filter((version) => version.at < length)
@@ -114,7 +112,7 @@ export function createParakeet({ ort, encoder, decoder, joiner, tokens, booster 
   }
 
   /** Lo que podría venir después: otro pedazo de palabra o nada, y cuántos cuadros saltarse. */
-  function continuations(version, scores) {
+  function continuations(version, scores, state) {
     const chance = logSoftmax(scores, 0, blank + 1)
     const skipChance = logSoftmax(scores, blank + 1, scores.length)
     const bestSkip = indexOfMax(scores, blank + 1, scores.length)
@@ -131,25 +129,18 @@ export function createParakeet({ ort, encoder, decoder, joiner, tokens, booster 
         written: [...version.written, token],
         score: score + (boosted?.score ?? 0),
         place: boosted?.node,
-        // Se calcula recién si esta versión sigue en carrera.
-        pending: token,
+        state: { ...state, last: token },
       }
     })
   }
 
-  async function keepBest(all) {
+  function keepBest(all) {
     // Dos caminos al mismo texto son la misma versión.
     const unique = new Map()
     for (const version of all) {
       const key = `${version.at} ${version.written}`
       if (!(unique.get(key)?.score >= version.score)) unique.set(key, version)
     }
-    const kept = [...unique.values()].sort((a, b) => b.score - a.score).slice(0, BEAM)
-    for (const version of kept) {
-      if (version.pending === undefined) continue
-      version.state = await predict(version.pending, version.state)
-      delete version.pending
-    }
-    return kept
+    return [...unique.values()].sort((a, b) => b.score - a.score).slice(0, BEAM)
   }
 }
