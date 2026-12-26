@@ -216,6 +216,19 @@ test('agrega a las listas sin repetir, y lo dudoso entra solo con "Agregar"', as
   await expect(panel.getByText('No escribí “Asma”.')).toBeHidden()
 })
 
+test('en los medicamentos distingue otra dosis de otro remedio', async ({ chart, panel }) => {
+  await reviewFirst(panel)
+  const fill = panel.getByRole('button', { name: 'Rellenar la ficha' })
+  const drugs = field(panel, 'Medicamentos que toma')
+  await drugs.fill('Vitamina')
+  await fill.click()
+  await expect(items(chart, 'medicineConsumption')).toHaveText(['• Vitamina'], SLOW)
+  await drugs.fill('Vitamina\nVitamina de 500\nVitamina D')
+  await expect(fill).toBeEnabled(SLOW)
+  await fill.click()
+  await expect(items(chart, 'medicineConsumption')).toHaveText(['• Vitamina', '• Vitamina D'], SLOW)
+})
+
 test('al seguir grabando ordena todo de nuevo sin tocar lo corregido a mano', async ({ chart, panel }) => {
   await answer(panel, { motivo: 'Dolor de oído', tratamiento: 'Gotas' })
   await record(panel, 'me duele el oído', 'use estas gotas')

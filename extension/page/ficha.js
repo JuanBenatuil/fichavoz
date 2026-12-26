@@ -338,6 +338,18 @@
     }
   }
 
+  /** Palabras enteras: "vitamina de 500" no contiene "vitamina D". */
+  const hasWords = (item, wanted) => {
+    const at = item.indexOf(wanted)
+    return at >= 0 && !/[\p{L}\d]/u.test(item[at + wanted.length] ?? '')
+  }
+
+  /** "Losartán" y "losartán de 50" son el mismo remedio; "vitamina" y "vitamina D", no. */
+  const isSameDrug = (name, wanted) =>
+    name !== '' &&
+    wanted.startsWith(`${name} `) &&
+    /^((de )?\d|(en|cada|una?|dos|tres|media|tod[oa]s?)\b)/.test(wanted.slice(name.length + 1))
+
   async function addItem(list, text) {
     const { popup: selector, input, save, withRelative, nameOf } = LISTS[list]
     const values = withRelative ? splitRelative(text) : [clean(text)]
@@ -347,9 +359,9 @@
     const isThere = () =>
       listItems(list).some(
         (item) =>
-          item.includes(wanted) ||
+          hasWords(item, wanted) ||
           item === wanted.split(/[,(]/)[0].trim() ||
-          (nameOf && `${wanted} `.startsWith(`${nameOf(item)} `)),
+          (nameOf && isSameDrug(nameOf(item), wanted)),
       )
     if (isThere()) return 'filled'
     const button = addButton(list)
