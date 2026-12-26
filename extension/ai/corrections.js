@@ -237,6 +237,30 @@ function mergeDose(from, to) {
   return contentOf(to).every((word) => words(merged).includes(word)) ? merged : null
 }
 
+/**
+ * Un médico junta varios datos en una línea ("EX FISICO: abdomen blando, próstata grado II") y la IA nombra solo
+ * uno: se cambia ese pedazo y lo demás queda como estaba.
+ * @returns {string | null} el dato entero ya cambiado, o null si la IA habló del dato completo
+ */
+function replacePart(whole, from, to) {
+  const flat = (text) => text.normalize('NFC').replace(/./gsu, (letter) => fold(letter) || letter)
+  const [line, piece] = [flat(whole), flat(from).trim()]
+  const at = line.indexOf(piece)
+  const isWord = (letter) => /[\p{L}\d]/u.test(letter ?? '')
+  if (!piece || at < 0 || line.length !== whole.length || line.indexOf(piece, at + 1) >= 0) return null
+  if (isWord(line[at - 1]) || isWord(line[at + piece.length])) return null
+  const [before, after] = [whole.slice(0, at), whole.slice(at + piece.length)]
+  const rest = contentOf(`${before} ${after}`)
+  if (!rest.length || (to && rest.every((word) => has(words(to), word)))) return null
+  if (to) {
+    const isLower = whole[at] === whole[at].toLowerCase()
+    return before + (isLower ? to[0].toLowerCase() : to[0].toUpperCase()) + to.slice(1) + after
+  }
+  return `${before.replace(/[\s,;]+(y|e|con)?\s*$/i, '')}${/[:]\s*$/.test(before) ? after.replace(/^[\s,;]+/, ' ') : after}`
+    .replace(/^[\s,;]+/, '')
+    .trim()
+}
+
 /** El tiempo que se corrigió en el motivo también está en la anamnesis, y al revés. */
 const SINCE = new RegExp(`\\bhace ${AMOUNT.source}`, 'iu')
 function sameTime(items, taken, { id, from, to }) {
@@ -361,6 +385,7 @@ const REASONS = {
 export function checkChanges(answer, texts, { said, heard }) {
   const items = itemsOf(texts)
   const spoken = said.flatMap(wordsSaid)
+  const spokenNames = spoken.filter((word) => !COMMANDS.has(word))
   const written = items.flatMap((item) => words(item.text))
   const changes = []
   const asks = []
@@ -426,11 +451,16 @@ export function checkChanges(answer, texts, { said, heard }) {
       kind = 'remove'
     let text = kind === 'add' ? onlySaid(to) : kind === 'remove' ? '' : to
     let reason = null
+    const partial = item && !retold && replacePart(item.text, from, text)
+    if (partial) {
+      kind = 'replace'
+      text = partial
+    }
     // Ni una palabra se dictó: la IA repitió algo de la ficha o del ejemplo.
     if (kind === 'add' && !contentOf(text).some((word) => has(spoken, word)) && !isKeyText(text)) continue
 
     if (item && kind === 'replace') {
-      const piece = insertPiece(item.text, text)
+      const piece = !partial && insertPiece(item.text, text)
       if (piece) text = piece
       if (fold(text) === fold(item.text)) continue
       const kept = words(text)
@@ -438,6 +468,9 @@ export function checkChanges(answer, texts, { said, heard }) {
       const lost = contentOf(item.text).filter(
         (word) => (isNumber(word) || isSerious(word)) && !has(kept, word) && !has(spoken, word),
       )
+      // Un relato con varios datos no puede quedar en uno solo sin que el médico lo sepa.
+      const told = contentOf(item.text).filter((word) => !has(kept, word) && !has(spoken, word))
+      if (id === 'anamnesis' && !partial && told.length >= 2) reason = REASONS.lost
       // Cambiar el remedio cambia su dosis; corregir la dosis no borra el remedio ni los días.
       const sameDrug = drugsIn(item.text).some((drug) => drugsIn(text).includes(drug))
       if (isDose && lost.length && (sameDrug || !drugsIn(text).length)) {
@@ -463,7 +496,11 @@ export function checkChanges(answer, texts, { said, heard }) {
       }
     }
     if (item && !reason) {
-      const named = contentOf(item.text).some((word) => has(spoken, word))
+      const own = contentOf(item.text)
+      const telling = own.filter((word) => !COMMANDS.has(word))
+      const named = telling.length
+        ? telling.some((word) => has(spokenNames, word))
+        : own.some((word) => has(spoken, word))
       if (!named && !said.some((line) => mentions(line, item))) {
         // Habiendo otros cambios, es la IA que siguió de largo.
         if (parsed.length > 1) continue

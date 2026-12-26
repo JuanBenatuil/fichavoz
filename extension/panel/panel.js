@@ -309,7 +309,8 @@ const isGuarded = (id) => isList(id) || Boolean(fieldOf(id).orders)
 function askBeforeErasing({ changes, asks, ignored }) {
   if (!draft.fromPage) return { changes, asks, ignored }
   const isOurs = ({ id, from }) => draft.fixes.changes.some((other) => other.id === id && other.to === from)
-  const needsYes = (item) => item.from && !isOurs(item) && (item.kind === 'remove' || isGuarded(item.id))
+  const isErasing = ({ from, to }) => words(to).every((word) => words(from).includes(word))
+  const needsYes = (item) => item.from && !isOurs(item) && (isErasing(item) || isGuarded(item.id))
   const held = changes
     .filter(needsYes)
     .map((item) => ({ ...item, reason: 'Ya estaba escrito en la consulta' }))
