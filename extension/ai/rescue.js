@@ -113,7 +113,7 @@ const TOPICS = [
   ['disease', /enfermedad|operacion|operado/],
   ['other', /familia|trabaja|\bfuma\b|examinar|trajo|le voy a|les voy a/],
 ]
-const topicsOf = (lines) => {
+export const topicsOf = (lines) => {
   let topic = null
   return lines.map((line) => {
     // "Es alérgico a algún medicamento" pregunta por alergias, no por remedios.
@@ -371,6 +371,18 @@ export function rescue(texts, lines) {
     )
     if (counted && !has('anamnesis', counted[1]))
       found.push({ id: 'anamnesis', answer: `Refiere: “${counted[0]}”`, quote: true })
+
+    // "Me levanto a orinar cinco veces": cuántas veces importa tanto como la molestia.
+    const times = said.match(/\b(?:\d+|dos|tres|cuatro|cinco|seis|siete|ocho) veces\b/)?.[0]
+    if (
+      times &&
+      topics[index] !== 'taken' &&
+      FIRST_PERSON.test(said) &&
+      SYMPTOMS.some(([pattern]) => pattern.test(said)) &&
+      !fold(`${texts.motivo} ${texts.anamnesis}`).includes(times) &&
+      !found.some(({ answer }) => fold(answer).includes(times))
+    )
+      found.push({ id: 'anamnesis', answer: `Refiere: “${line}”`, quote: true })
 
     // "Antes eran dos veces, ahora son cinco."
     const now = line.match(/^ahora (?:son|es|van|voy) (?:como |unas )?(\S+ (?:vez|veces))/i)

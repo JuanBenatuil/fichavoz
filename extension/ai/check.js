@@ -8,7 +8,7 @@
 import { FIELDS } from '../fields.js'
 import { EXAMS } from './vocabulary.js'
 import { repairTalk } from './repair.js'
-import { NEXT_EXAM, isDiagnosis, isMixed, isPrescription } from './rescue.js'
+import { NEXT_EXAM, isDiagnosis, isMixed, isPrescription, topicsOf } from './rescue.js'
 import {
   NEGATIVE,
   answersNo,
@@ -540,6 +540,18 @@ export function checkAnswers(answers, lines) {
   }
   if (accepted.some(({ id }) => id === 'anamnesis'))
     fields.anamnesis ??= { text: '', sources: [], doubts: [] }
+  const topics = topicsOf(talk.lines)
+  /** "¿Qué remedios toma?" "Losartán": si nadie lo recetó hoy, no es del tratamiento. */
+  const isUsual = ({ id, text }) =>
+    id === 'tratamiento' &&
+    drugsIn(text).some((drug) => {
+      const places = talk.find(drug)
+      return (
+        topics[places[0]] === 'taken' &&
+        !places.some((index) => isPrescription(talk.lines[index])) &&
+        accepted.some((other) => other.id === 'medicamentos' && drugsIn(other.text).includes(drug))
+      )
+    })
   /** "Tiroides" sobra si ya está "Hipotiroidismo", y "Si no puede orinar" si está la frase completa. */
   const isPartOfOther = ({ id, text }) => {
     // "Familiar: cáncer" sobra si ya está "Papá: cáncer de próstata".
@@ -564,7 +576,7 @@ export function checkAnswers(answers, lines) {
     )
   }
   for (const [id, field] of Object.entries(fields)) {
-    const own = accepted.filter((item) => item.id === id && !isPartOfOther(item))
+    const own = accepted.filter((item) => item.id === id && !isPartOfOther(item) && !isUsual(item))
     const prefixes = [...new Set(own.map(({ prefix }) => prefix))].sort((a, b) => a.length - b.length)
     field.text = LISTS.has(id)
       ? own.map(({ prefix, text }) => prefix + text).join('\n')

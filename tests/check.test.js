@@ -386,3 +386,15 @@ test('completa un examen que la IA dejó a medias', () => {
   assert.match(fields.examenes.text, /Orina completa con urocultivo/)
   assert.doesNotMatch(fields.examenes.text, /Antígeno\.|(^|\. )Urocultivo/)
 })
+
+test('los remedios de siempre no se repiten en Tratamiento', () => {
+  const { fields } = finish(
+    [
+      { id: 'tratamiento', answer: 'Tamsulosina de 0,4 en la noche\nLosartán 50\nMetformina 850' },
+      { id: 'medicamentos', answer: 'Losartán 50\nMetformina 850' },
+    ],
+    talk('medicion'),
+  )
+  assert.equal(fields.tratamiento.text, 'Tamsulosina de 0,4 en la noche.')
+  assert.match(fields.medicamentos.text, /Losartán 50.*\nMetformina 850/)
+})
