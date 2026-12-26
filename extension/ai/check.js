@@ -124,7 +124,7 @@ function sourcesOf(text, talk) {
   return sources.sort((a, b) => a - b)
 }
 
-function isInvented(id, text, talk) {
+function isInvented(id, text, talk, isFinding = false) {
   const content = contentOf(text)
   const missing = content.filter((word) => !talk.find(word).length)
   // Un número vale si se dijo cerca del resto: "3 puff" no se respalda con "grado 3" de otra frase.
@@ -138,7 +138,7 @@ function isInvented(id, text, talk) {
   if (!missing.length) return false
   if (missing.length === content.length || missing.some((word) => isNumber(word) || isSerious(word)))
     return true
-  return STRICT.has(id) && missing.some((word) => word.length > 5)
+  return (STRICT.has(id) || isFinding) && missing.some((word) => word.length > 5)
 }
 
 function negationProblem(text, talk) {
@@ -154,7 +154,7 @@ function negationProblem(text, talk) {
   return topics.length && topics.every((word) => talk.find(word).some(talk.isDenied)) ? null : 'negation'
 }
 
-function problemOf(id, text, talk, sources) {
+function problemOf(id, text, talk, sources, isFinding) {
   const folded = fold(text)
   if (id === 'tratamiento' && EXAMS.test(folded)) return 'exam'
   if (
@@ -168,7 +168,7 @@ function problemOf(id, text, talk, sources) {
   if (id === 'medicamentos' && sources.some((index) => STOPPED.test(fold(talk.lines[index]))))
     return 'stopped'
   if (isNegative(text)) return negationProblem(text, talk)
-  if (isInvented(id, text, talk)) return 'invented'
+  if (isInvented(id, text, talk, isFinding)) return 'invented'
   const topics = contentOf(text).filter((word) => !isNumber(word))
   // Lo que receta o indica el médico no es una pregunta, aunque después venga un "no".
   if (!SAID_BY_DOCTOR.has(id) && topics.length) {
@@ -242,7 +242,7 @@ export function checkAnswers(answers, lines) {
       if (extra && isKnown(id, text)) continue
       if (id === 'indicaciones' && !isNegative(text) && !/^evit/i.test(text) && isPrescribed(text)) continue
       const sources = sourcesOf(text, talk)
-      const problem = problemOf(id, text, talk, sources)
+      const problem = problemOf(id, text, talk, sources, /^examen/i.test(prefix))
       if (problem) {
         if (!extra) field.doubts.push({ text, reason: REASONS[problem], sources })
         continue

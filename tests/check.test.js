@@ -202,3 +202,11 @@ test('si negó alergias y después nombró una, avisa', () => {
     ['Se habló de alergias y no quedó nada anotado'],
   )
 })
+
+test('no escribe un hallazgo del examen que nadie nombró', () => {
+  const lines = talk('epistaxis')
+  const exam = (answer) =>
+    checkAnswers([{ id: 'anamnesis', prefix: 'Examen físico: ', answer }], lines).fields.anamnesis
+  assert.equal(exam('Vasoconstricción en tabique derecho').text, '')
+  assert.match(exam('Vasito sangrando en el tabique derecho').text, /Vasito/)
+})
