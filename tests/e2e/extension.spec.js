@@ -177,7 +177,7 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
   await expect(panel.locator('#doubts-title')).toContainText('Confirma')
   await panel.screenshot({ path: 'test-results/revision.png', fullPage: true })
 
-  await expect(box(chart, 'motivo')).toHaveValue('Nariz tapada.')
+  await expect(box(chart, 'motivo')).toHaveValue('Obstrucción nasal.')
   await expect(box(chart, 'anamnesis')).toHaveValue(
     'Hace dos semanas.\n\nExamen físico: Tabique desviado a la derecha.\n\nPlan: Lavados nasales. Control en 10 días.',
   )
@@ -229,7 +229,7 @@ test('agrega a las listas sin repetir, y lo dudoso entra solo con "Agregar"', as
     'mi mamá tiene diabetes',
   )
   await expect(panel.getByRole('alert')).toContainText('se borra ahí mismo', SLOW)
-  await expect(items(chart, 'seriousDiseases')).toHaveText(['• Hipertensión', '• Operación: Vesícula'])
+  await expect(items(chart, 'seriousDiseases')).toHaveText(['• Hipertensión', '• Operación: Colecistectomía'])
   await expect(items(chart, 'familiarDiseases')).toHaveText(['• Madre: Diabetes'])
   await expect(items(chart, 'medicineConsumption')).toHaveText(['• Losartán de 50', '• Aspirina'])
   await expect(panel.getByText('En la lista de la ficha')).toHaveCount(3)
@@ -292,7 +292,7 @@ test('si la IA falla, la conversación queda y se puede ordenar de nuevo', async
   await panel.reload()
   await answer(panel, { motivo: 'Dolor de oído' })
   await panel.getByRole('button', { name: 'Ordenar la conversación' }).click()
-  await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído.')
+  await expect(box(chart, 'motivo')).toHaveValue('Otalgia.')
 })
 
 test('si la IA ya está descargada dice que la carga, aunque Chrome avise de una descarga', async ({
@@ -318,7 +318,7 @@ test('si la IA ya está descargada dice que la carga, aunque Chrome avise de una
   await expect(panel.getByText('Descargando la IA')).toHaveCount(0)
   // La IA de las correcciones se carga después con este mismo aviso.
   await panel.evaluate(() => globalThis.endLoading())
-  await expect(field(panel, 'Motivo de la consulta')).toHaveValue('Dolor de oído.')
+  await expect(field(panel, 'Motivo de la consulta')).toHaveValue('Otalgia.')
 })
 
 test('en un computador sin IA lo explica y deja la conversación', async ({ panel }) => {
@@ -387,7 +387,7 @@ for (const moment of ['graba', 'ordena'])
     await expect(panel.getByRole('alert')).toContainText('Este borrador es de Paciente Ficticia Uno')
     if (moment === 'graba') await stop()
     await panel.evaluate(() => globalThis.resumeAI())
-    await expect(field(panel, 'Motivo de la consulta')).toHaveValue('Dolor de oído.')
+    await expect(field(panel, 'Motivo de la consulta')).toHaveValue('Otalgia.')
     await expect(panel.getByRole('alert')).toContainText('Este borrador es de Paciente Ficticia Uno')
     await expect(box(chart, 'motivo')).toHaveValue('')
   })
@@ -405,7 +405,7 @@ test('con "escribir al terminar" desmarcado, espera el botón', async ({ chart, 
   await expect(box(chart, 'motivo')).toHaveValue('')
   await panel.getByRole('button', { name: 'Rellenar la ficha' }).click()
   await expect(panel.getByRole('status')).toContainText('1 campo quedó en la ficha.')
-  await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído.')
+  await expect(box(chart, 'motivo')).toHaveValue('Otalgia.')
 })
 
 test('no pisa lo que ya estaba escrito, pero sí corrige lo suyo', async ({ chart, panel }) => {
@@ -532,7 +532,7 @@ test('con la voz precisa descargada transcribe con ella y espera el último tram
   await panel.waitForTimeout(3000)
   await panel.getByRole('button', { name: 'Detener' }).click()
   await expect(panel.locator('#live')).toContainText('Queda 1 tramo')
-  await expect(field(panel, 'Motivo de la consulta')).toHaveValue('Dolor de garganta.')
+  await expect(field(panel, 'Motivo de la consulta')).toHaveValue('Odinofagia.')
   await expect(panel.locator('#talk-lines p').first()).toHaveText('¿Qué le pasa?')
   expect(await panel.evaluate(() => [globalThis.workersClosed, globalThis.starts])).toEqual([1, undefined])
 
@@ -563,7 +563,7 @@ test('copia la prueba completa en una imagen o como texto', async ({ context, pa
   for (const part of [
     'FichaVoz 0.',
     'Tardó',
-    'Nariz tapada.',
+    'Obstrucción nasal.',
     'No escribí “Látex”',
     '› hace dos semanas ando',
   ])
@@ -691,7 +691,7 @@ test('guarda lo conversado en la carpeta elegida y lo muestra en el historial', 
 
   await history.getByText('Paciente Ficticia Uno').click()
   await expect(history.getByText('vengo por la nariz tapada')).toBeVisible()
-  await expect(history.getByText('Nariz tapada.')).toBeVisible()
+  await expect(history.getByText('Obstrucción nasal.')).toBeVisible()
   await history.screenshot({ path: 'test-results/historial.png' })
   await history.getByLabel('Buscar paciente').fill('nadie')
   await expect(history.getByText('Ningún paciente con ese nombre.')).toBeVisible()
@@ -845,7 +845,7 @@ test('si la IA falla al corregir, no se pierde lo dictado ni cambia la ficha', a
   await panel.evaluate(() => (globalThis.aiFails = true))
   await fix(panel, 'es el oído izquierdo', '')
   await expect(panel.getByText('“es el oído izquierdo”')).toBeVisible()
-  await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído.')
+  await expect(box(chart, 'motivo')).toHaveValue('Otalgia.')
 })
 
 test('la IA para corregir se carga una sola vez, apenas termina de ordenar', async ({ panel }) => {
