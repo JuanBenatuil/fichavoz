@@ -5,6 +5,7 @@
  *
  * No entiende medicina: compara palabras (`words.js`).
  */
+import { NICKNAMES } from './lay.js'
 import { FIELDS } from '../fields.js'
 import { EXAMS } from './vocabulary.js'
 import { repairTalk } from './repair.js'
@@ -355,6 +356,9 @@ function withMoment(text, talk) {
   return moment ? `${text} ${moment}` : text
 }
 
+const isNickname = (heard, drug) =>
+  NICKNAMES.some(([pattern, meant]) => meant === drug && heard.search(pattern) === 0)
+
 /** Lo que se oyó, y los otros remedios con los que también calza. */
 const lookalikes = (heard) => (heard.includes(' ') ? [] : similarDrugs(heard))
 
@@ -364,6 +368,12 @@ function drugDoubt(text, talk) {
   const guess = named ? null : guessDrug(text)
   if (!named && !guess) return { text, reason: 'No conozco este remedio. Confírmalo' }
   const heard = named ? heardAs(named, talk) : guess.heard
+  // "Tamsu": se sabe cuál es; solo falta que el médico lo confirme.
+  if (named && isNickname(heard, named))
+    return {
+      text: withCondition(withMoment(text, talk), talk),
+      reason: `Se oyó “${heard}”. Confirma el remedio`,
+    }
   const options = lookalikes(heard)
   if (options.length > 1) {
     const spoken = named ? text.replace(/\p{L}+/gu, (word) => (fold(word) === named ? heard : word)) : text

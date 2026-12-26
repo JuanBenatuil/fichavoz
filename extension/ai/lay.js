@@ -21,6 +21,15 @@ const SLANG = [
   [/(?:(las|mis|sus) )?(?:bolas|pelotas)(?! de)/, his('testículos')],
   [/(los|mis|sus) cocos/, '$1 testículos'],
   [/(duelen? (?:los|mis)|en (?:los|mis)) huevos/, '$1 testículos'],
+  [
+    /(duelen? las|duelen? mis|en las|en mis) huevas/,
+    (match, lead) => `${lead.replace(/las$/i, 'los')} testículos`,
+  ],
+  [/los testes/, 'los testículos'],
+  [/la puntita(?= del pene)|la punta del pene/, 'el glande'],
+  [/la boca del est[oó]mago/, 'el epigastrio'],
+  [/las anginas/, 'las amígdalas'],
+  [/el galillo/, 'la úvula'],
   [new RegExp(`${ARTICLE} (?:coco|huevo)(?= (?:derecho|izquierdo))`), '$1 testículo'],
   [new RegExp(`${ARTICLE} (?:pichula|pirul[ií]n|pico(?! (?:de|y)(?!\\p{L})))`), '$1 pene'],
   [/(el|del|al|mi|su) pito(?![^.?!]*o[ií](?:do|go|a))/, '$1 pene'],
@@ -32,6 +41,28 @@ const SLANG = [
   [/(?:el )?(?:caño|conducto|tubito) (?:de la orina|por donde orino)/, 'la uretra'],
   [/la (?:guata|guatita)/, 'el abdomen'],
   [/la campanilla/, 'la úvula'],
+].map(whole)
+
+/**
+ * Remedios dichos a medias. Se entienden, pero los confirma el médico. Solo comienzos que no son otra palabra
+ * ni calzan con dos remedios.
+ */
+export const NICKNAMES = [
+  [/tamsu/, 'tamsulosina'],
+  [/finas/, 'finasterida'],
+  [/dutas/, 'dutasterida'],
+  [/solife/, 'solifenacina'],
+  [/mirabe/, 'mirabegrón'],
+  [/nitrofu/, 'nitrofurantoína'],
+  [/cipro(?!floxacin)/, 'ciprofloxacino'],
+  [/levoflox(?!acin)/, 'levofloxacino'],
+  [/sildena(?!fil)/, 'sildenafilo'],
+  [/tadala(?!fil)/, 'tadalafilo'],
+  [/metfor(?!min)/, 'metformina'],
+  [/atorva(?!statin)/, 'atorvastatina'],
+  [/amlo(?!dipin)/, 'amlodipino'],
+  [/levotiro(?!xin)/, 'levotiroxina'],
+  [/clona(?!zepam)/, 'clonazepam'],
 ].map(whole)
 
 export const translateSlang = (line) =>
@@ -87,11 +118,50 @@ const FORMAL = [
   ],
   [/(?:me |le )?sacaron las am[ií]gdalas|(?<=Operaci[oó]n: )(?:de )?(?:las )?am[ií]gdalas/, 'amigdalectomía'],
   [/raspaje (?:de (?:la )?|a la )pr[oó]stata/, 'resección transuretral de próstata'],
+  // Urología
+  [/puntadas? (?:al|en el|en los) riñ[oó]n(?:es)?|dolor al riñ[oó]n/, 'dolor lumbar'],
+  [/pus en la orina/, 'piuria'],
+  [/(?:sangre en el semen|semen con sangre)/, 'hemospermia'],
+  [/no (?:alcanza|alcanzo) a llegar al baño/, 'urgencia miccional'],
+  [
+    /(?:no (?:puede|puedo|pod[ií]a) (?:orinar|mear|hacer pip[ií])|se (?:le |me )?tap[oó] la orina)/,
+    'retención urinaria',
+  ],
+  [/(?:le |me )?cuesta (?:empezar a )?(?:orinar|mear|hacer pip[ií])/, 'dificultad para iniciar la micción'],
+  [/goteo despu[eé]s de (?:orinar|mear)/, 'goteo postmiccional'],
+  [
+    /(?:bolita|pelotita|bulto|poroto) en el test[ií]culo(?: (derecho|izquierdo))?/,
+    (match, side) => `nódulo testicular${side ? ` ${side}` : ''}`,
+  ],
+  // Otorrino
+  [/o[ií]dos? tapados?/, 'plenitud ótica'],
+  [/(?:pus|supuraci[oó]n) (?:en|por) el o[ií]do/, 'otorrea'],
+  [/(?:agua|agüita) por la nariz|moquea(?:ndo)?(?: mucho)?/, 'rinorrea'],
+  [/(?:perd(?:i[oó]|[ií]) el olfato|no (?:siente|siento) (?:los )?olores)/, 'anosmia'],
+  [/(?:se (?:qued[oó]|quedo) sin voz)/, 'afonía'],
+  // Medicina general
+  [/colesterol alto/, 'hipercolesterolemia'],
+  [/triglic[eé]ridos altos/, 'hipertrigliceridemia'],
+  [/tiroides (?:lenta|baja)/, 'hipotiroidismo'],
+  [/infarto al coraz[oó]n/, 'infarto al miocardio'],
+  [/(?:derrame|trombosis) cerebral/, 'accidente cerebrovascular'],
+  [/acidez(?: (?:al|de) est[oó]mago)?/, 'pirosis'],
+  [/estitiquez/, 'constipación'],
+  [/falta de aire/, 'disnea'],
+  [/(?:puntadas?|dolor) (?:al|en el) pecho/, 'dolor torácico'],
+  [/ganas de vomitar/, 'náuseas'],
+  // Operaciones
+  [/(?:operaci[oó]n de (?:la )?fimosis|(?:me |le )?cortaron el (?:cuero|prepucio))/, 'circuncisión'],
+  [/(?:me |le )?cortaron los conductos|operaci[oó]n para no tener (?:más )?hijos/, 'vasectomía'],
+  [/(?:me |le )?sacaron la pr[oó]stata/, 'prostatectomía'],
+  [/(?:me |le )?sacaron (?:un|el) riñ[oó]n/, 'nefrectomía'],
+  [/(?:me |le )?sacaron el [uú]tero/, 'histerectomía'],
+  [/operaci[oó]n de (?:la |una )?hernia/, 'hernioplastía'],
 ].map(whole)
 
 /** "No le arde al orinar" queda "sin disuria", no "no disuria". */
 const DENIED =
-  /(?<!\p{L})(?:no|sin) (?:(?:le|tiene|hay|presenta) )?(?=(?:disuria|hematuria|nicturia|polaquiuria|disfagia|odinofagia|otalgia|epistaxis|tinnitus)(?!\p{L}))/giu
+  /(?<!\p{L})(?:no|sin) (?:(?:le|tiene|hay|presenta) )?(?=(?:disuria|hematuria|nicturia|polaquiuria|disfagia|odinofagia|otalgia|epistaxis|tinnitus|piuria|hemospermia|otorrea|rinorrea|disnea|náuseas|pirosis|constipación)(?!\p{L}))/giu
 
 const capital = (text) =>
   text.replace(/(^|\n|[.] |: )(\p{Ll})/gu, (match, before, letter) => before + letter.toUpperCase())

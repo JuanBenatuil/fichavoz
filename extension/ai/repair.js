@@ -5,6 +5,7 @@
  * Solo quita o reordena palabras que se dijeron. Devuelve la misma cantidad de frases, para poder citarlas.
  */
 import { CHRONIC, CONDITIONS, EXAMS } from './vocabulary.js'
+import { NICKNAMES } from './lay.js'
 import { drugsIn, fixHearing, fold, numberOf, repairDrugs, repairTerms, words } from './words.js'
 
 const UNITS = {
@@ -506,7 +507,16 @@ function applyRetractions(lines) {
  */
 export function repairTalk(spoken) {
   const heard = new Map()
-  const known = joinYears(spoken.map((line) => repairDrugs(repairTerms(fixHearing(line)), heard)))
+  const named = (line) =>
+    NICKNAMES.reduce(
+      (text, [pattern, drug]) =>
+        text.replace(pattern, (said) => {
+          heard.set(fold(drug), said)
+          return drug
+        }),
+      line,
+    )
+  const known = joinYears(spoken.map((line) => repairDrugs(repairTerms(named(fixHearing(line))), heard)))
   const steps = [
     applyRetractions,
     joinCorrections,

@@ -35,7 +35,8 @@ export const DRUGS =
   sulfametoxazol trimetoprima ampicilina cloxacilina flucloxacilina cefazolina eritromicina ivermectina albendazol
   terbinafina ketoconazol itraconazol salmeterol umeclidinio teofilina beclometasona estradiol progesterona
   drospirenona levonorgestrel metimazol propiltiouracilo vibegrón fesoterodina bumetanida torasemida
-  aspirineta cardioaspirina viadil pyridium macrodantina cialis viagra duodart omnic secotex vesicare betmiga nasonex avamys rinocort flixonase`.split(
+  aspirineta cardioaspirina tapsin kitadol nefersil proscar avodart combodart zytiga xtandi uvamin monurol
+  aerius allegra telfast zyrtec clarinase buscapina tanakan glafornil lipitor ravotril amoval augmentin zitromax viadil pyridium macrodantina cialis viagra duodart omnic secotex vesicare betmiga nasonex avamys rinocort flixonase`.split(
     /\s+/,
   )
 export const CONDITIONS =

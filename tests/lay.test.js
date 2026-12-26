@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { checkAnswers } from '../extension/ai/check.js'
 import { finish } from '../extension/ai/organizer.js'
 import { formalize, translateSlang } from '../extension/ai/lay.js'
+import { repairTalk } from '../extension/ai/repair.js'
 
 const fill = (id, answer, lines) => finish([{ id, answer }], lines).fields[id]
 
@@ -58,4 +59,47 @@ test('un remedio sin nombre se pregunta en vez de inventarlo', () => {
   const field = checkAnswers([{ id: 'medicamentos', answer: 'Pastilla para la presión' }], lines).fields
   assert.equal(field.medicamentos.text, '')
   assert.equal(field.medicamentos.doubts[0].text, 'Antihipertensivo (no recuerda el nombre)')
+})
+
+test('chilenismos y formas comunes de urología, otorrino y medicina general', () => {
+  const cases = [
+    ['Puntadas al riñón', 'Dolor lumbar'],
+    ['Sin pus en la orina', 'Sin piuria'],
+    ['No puede orinar desde anoche', 'Retención urinaria desde anoche'],
+    ['Bolita en el testículo izquierdo', 'Nódulo testicular izquierdo'],
+    ['Oído tapado y agüita por la nariz', 'Plenitud ótica y rinorrea'],
+    ['Colesterol alto', 'Hipercolesterolemia'],
+    ['Me cortaron los conductos', 'Vasectomía'],
+  ]
+  for (const [said, written] of cases) assert.equal(formalize(said).toLowerCase(), written.toLowerCase())
+  assert.equal(translateSlang('me duelen las huevas'), 'me duelen los testículos')
+  assert.equal(translateSlang('me arde la boca del estómago'), 'me arde el epigastrio')
+})
+
+test('no traduce lo que en una conversación normal quiere decir otra cosa', () => {
+  const lines = [
+    'comí una presa de pollo y huevas de pescado',
+    'me salió una bolita en la mano',
+    'ando con la cuestión media caída',
+    'tengo puntadas en la pierna',
+    'se me tapó la cañería de la casa',
+    'me cortaron el pelo y me sacaron una muela',
+    'trabajo en una fina tienda',
+    'la corneta del auto',
+  ]
+  for (const line of lines) {
+    assert.equal(translateSlang(line), line)
+    assert.equal(formalize(line), line)
+    assert.equal(repairTalk([line]).lines[0], line)
+  }
+})
+
+test('un remedio dicho a medias queda como pregunta, salvo que el médico lo nombre bien', () => {
+  const asked = ['¿Qué remedios toma?', 'Tomo la tamsu en la noche.']
+  const field = fill('medicamentos', 'Tamsulosina', asked)
+  assert.equal(field.text, '')
+  assert.match(field.doubts[0].text, /tamsulosina/i)
+  const named = fill('medicamentos', 'Tamsulosina', [...asked, 'Ya, la tamsulosina.'])
+  assert.match(named.text, /^Tamsulosina/)
+  assert.deepEqual(named.doubts, [])
 })
