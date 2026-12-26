@@ -99,6 +99,18 @@ export function createSegmenter(onSegment) {
   }
 }
 
+/** Parte un tramo en dos donde se habla menos, cerca de la mitad. */
+export function cutInTwo(audio) {
+  const step = FRAME * 5
+  let best = Math.floor(audio.length / 2)
+  let lowest = Infinity
+  for (let at = Math.floor(audio.length * 0.3); at + step <= audio.length * 0.7; at += FRAME) {
+    const level = loudness(audio.subarray(at, at + step))
+    if (level < lowest) [lowest, best] = [level, at + Math.floor(step / 2)]
+  }
+  return [audio.slice(0, best), audio.slice(best)]
+}
+
 /** Una frase por línea, como espera el ordenado. "0.4" y "Dr. Soto" no se cortan. */
 export const splitSentences = (text) =>
   text

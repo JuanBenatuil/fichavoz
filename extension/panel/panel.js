@@ -103,6 +103,8 @@ const FIELD_STATES = {
   copied: ['Copiado', 'is-ok', true],
   occupied: ['La ficha ya tiene texto', 'is-warn', true],
   locked: ['Bloqueado en la ficha', 'is-warn', true],
+  // Philaxmed solo recibe exámenes como órdenes: por eso también van en el plan.
+  inPlan: ['Philaxmed no deja escribir aquí. Está en Anamnesis', 'is-warn', true],
   manual: ['Anótalo a mano', 'is-warn', true],
   missing: ['No está en la ficha', 'is-warn', true],
   changed: ['No quedó igual, revísalo', 'is-warn', true],
@@ -269,8 +271,9 @@ function buildFields() {
 function fieldState(id) {
   if (!draft.texts[id]?.trim()) return []
   if (draft.results[id] === 'filled' && isList(id)) return FIELD_STATES.added
-  if (draft.results[id]) return FIELD_STATES[draft.results[id]]
-  return (page?.view === 'new' && FIELD_STATES[page.fields[id]]) || []
+  const state = draft.results[id] || (page?.view === 'new' && page.fields[id])
+  const isInPlan = id !== 'anamnesis' && draft.texts.anamnesis?.includes(draft.texts[id].trim())
+  return FIELD_STATES[state === 'locked' && isInPlan ? 'inPlan' : state] || []
 }
 
 const MIC_NEEDED = {
