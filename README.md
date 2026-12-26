@@ -21,7 +21,8 @@ conviene usarla con pacientes reales.
 - **Muestra de dónde salió.** Bajo cada campo está la frase original, y en la conversación se destaca lo que no quedó en ningún campo.
 - **Muestra la prueba completa.** Un botón copia una sola imagen, o un texto, con los campos, las dudas y la conversación. Queda en el portapapeles del computador.
 - **Transcribe en el equipo.** Tiene dos voces, y ninguna envía el audio. La precisa pone comas y signos de pregunta, y se descarga una sola vez con un botón (660 MB). Mientras no esté, usa el reconocimiento local de Chrome. Si el computador no puede con ninguna, lo dice y no escucha.
-- **Escribe al terminar de grabar.** Quien prefiera revisar antes puede desmarcar esa opción y pasar el borrador con un botón.
+- **Deja elegir y probar el micrófono.** En Ajustes, la prueba escucha una frase y muestra lo que entendió. Al grabar se ve el volumen, y avisa si no llega sonido.
+- **Escribe al terminar de grabar.** Quien prefiera revisar antes puede desmarcar esa opción en Ajustes y pasar el borrador con un botón.
 - **Funciona sin internet.** El borrador queda guardado en el computador hasta que se borra, y se pasa a la ficha cuando esta vuelva a cargar.
 
 ## Cómo evita errores
@@ -47,7 +48,7 @@ cuadros empatan, no escribe. Los rótulos están en [`extension/fields.js`](exte
 2. Abre `chrome://extensions` y activa **Modo de desarrollador**, arriba a la derecha.
 3. Aprieta **Cargar descomprimida** y elige la carpeta `FichaVoz` (la que contiene `manifest.json`).
 
-Para actualizar, reemplaza el contenido de esa carpeta y aprieta **Recargar la extensión** en el panel, dentro de “Comprobar que todo funciona”. Necesita Chrome 150 o posterior.
+Para actualizar, reemplaza el contenido de esa carpeta y aprieta **Recargar la extensión** en Ajustes, dentro del panel. Necesita Chrome 150 o posterior.
 
 ## La voz precisa
 
