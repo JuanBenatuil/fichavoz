@@ -331,6 +331,10 @@ for (const moment of ['graba', 'ordena'])
 
 test('con "escribir al terminar" desmarcado, espera el botón', async ({ chart, panel }) => {
   await reviewFirst(panel)
+  // Recargar antes de que Chrome guarde la opción la perdería.
+  await expect
+    .poll(() => panel.evaluate(async () => (await chrome.storage.local.get('autoFill')).autoFill))
+    .toBe(false)
   await panel.reload()
   await answer(panel, { motivo: 'Dolor de oído' })
   await record(panel, 'me duele el oído')
