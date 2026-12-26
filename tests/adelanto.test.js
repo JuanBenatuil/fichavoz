@@ -108,7 +108,7 @@ test('la despedida no obliga a preguntar de nuevo, el próximo control sí', () 
 })
 
 test('si todavía no se sabía el motivo, se pregunta de nuevo', () => {
-  const lines = ['Hola, siéntese.', 'Le traigo los exámenes.']
+  const lines = ['Hola, pase.', 'Siéntese acá, por favor.']
   const later = [...lines, 'Me duele la cadera.']
   assert.ok(canChange({ topic: 'motivo' }, { answer: 'Nada', lines }, later))
   assert.ok(!canChange({ topic: 'motivo' }, { answer: 'Control de próstata', lines }, later))
