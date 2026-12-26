@@ -17,18 +17,21 @@ function fakeVoice() {
   }
 
   class FakeRecognition {
-    static available = async ({ langs, processLocally }) => {
+    static available = async ({ langs, processLocally, quality }) => {
       if (!processLocally) throw new Error('La voz nunca debe salir del equipo')
-      if (langs[0] !== 'es-ES') return 'unavailable'
+      if (langs[0] !== 'es-ES' || quality === 'command') return 'unavailable'
+      if (quality === 'conversation') return globalThis.bestVoice ?? 'unavailable'
       return globalThis.voiceStatus ?? 'available'
     }
-    static install = async () => {
+    static install = async ({ quality }) => {
+      if (quality === 'conversation') return false
       globalThis.voiceStatus = 'available'
       return true
     }
     start() {
       if (this.processLocally !== true) throw new Error('La voz nunca debe salir del equipo')
       globalThis.starts = (globalThis.starts ?? 0) + 1
+      globalThis.hints = this.phrases?.length ?? 0
       globalThis.say = (transcript, isFinal = true) =>
         this.onresult({
           resultIndex: 0,
@@ -180,7 +183,7 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
 
   // Lo que la IA inventó no se escribe, pero se ve. Y cada dato muestra la frase de donde salió.
   await expect(panel.getByText('No escribí “Niega alergia a medicamentos”.')).toBeVisible()
-  await expect(panel.getByText('No escribí “Diabetes”.')).toBeVisible()
+  await expect(panel.getByText('Diabetes')).toBeHidden()
   await expect(panel.getByText('“sí a la penicilina me salen ronchas”', { exact: true })).toBeVisible()
   await panel.getByText('Conversación', { exact: true }).click()
   await expect(panel.locator('.is-unused')).toHaveText(['qué la trae por acá'])
@@ -192,7 +195,8 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
 
 test('agrega a las listas sin repetir, y lo dudoso entra solo con "Agregar"', async ({ chart, panel }) => {
   await answer(panel, {
-    enfermedades: ['Hipertensión\nAsma', 'Vesícula'],
+    enfermedades: ['Hipertensión', 'Vesícula'],
+    alergias: 'Látex',
     familiares: 'Mamá: diabetes',
     medicamentos: 'Losartán de 50\nAspirina',
   })
@@ -207,13 +211,11 @@ test('agrega a las listas sin repetir, y lo dudoso entra solo con "Agregar"', as
   await expect(items(chart, 'medicineConsumption')).toHaveText(['• Losartán de 50', '• Aspirina'])
   await expect(panel.getByText('En la lista de la ficha')).toHaveCount(3)
 
-  await panel.getByRole('button', { name: 'Agregar “Asma” a Enfermedades y cirugías' }).click()
-  await expect(items(chart, 'seriousDiseases')).toHaveText(
-    ['• Hipertensión', '• Operación: Vesícula', '• Asma'],
-    SLOW,
-  )
+  await panel.getByRole('button', { name: 'Agregar “Látex” a Alergias' }).click()
+  await expect(items(chart, 'allergies')).toHaveText(['• Látex'], SLOW)
+  await expect(items(chart, 'seriousDiseases')).toHaveCount(2)
   await expect(items(chart, 'medicineConsumption')).toHaveCount(2)
-  await expect(panel.getByText('No escribí “Asma”.')).toBeHidden()
+  await expect(panel.getByText('No escribí “Látex”.')).toBeHidden()
 })
 
 test('en los medicamentos distingue otra dosis de otro remedio', async ({ chart, panel }) => {
@@ -394,11 +396,31 @@ test('sin Philaxmed abierto se graba igual y el borrador sobrevive al cerrar', a
 
 test('sigue escuchando tras un silencio y explica los errores', async ({ panel }) => {
   await panel.getByRole('button', { name: 'Grabar' }).click()
+  await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
   await panel.evaluate(() => globalThis.silence())
   expect(await panel.evaluate(() => globalThis.starts)).toBe(2)
   await panel.evaluate(() => globalThis.fail('audio-capture'))
   await expect(panel.getByText('No se encontró un micrófono conectado.')).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Grabar' })).toBeVisible()
+})
+
+test('le da vocabulario médico a la voz, y sigue sin él si Chrome no lo acepta', async ({ panel }) => {
+  await panel.getByRole('button', { name: 'Grabar' }).click()
+  await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
+  expect(await panel.evaluate(() => globalThis.hints)).toBeGreaterThan(100)
+  await panel.evaluate(() => globalThis.fail('phrases-not-supported'))
+  expect(await panel.evaluate(() => [globalThis.starts, globalThis.hints])).toEqual([2, 0])
+  await say(panel, 'me duele el oído')
+  await expect(panel.getByText('me duele el oído')).toBeVisible()
+})
+
+test('si la mejor voz no se puede descargar, usa la siguiente', async ({ panel }) => {
+  await panel.addInitScript(() => (globalThis.bestVoice = 'downloadable'))
+  await panel.reload()
+  await expect(panel.locator('#check-voice')).toHaveText('Se descarga al grabar')
+  await panel.getByRole('button', { name: 'Grabar' }).click()
+  await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
+  await expect(panel.locator('#check-voice')).toHaveText('Lista, sin internet. Nivel dictado')
 })
 
 test('el diagnóstico no incluye nada de lo escrito', async ({ chart, context, panel }) => {
@@ -429,5 +451,5 @@ test('pide el micrófono en una pestaña y descarga la voz una sola vez', async 
   await expect(panel.locator('#check-voice')).toHaveText('Se descarga al grabar')
   await panel.getByRole('button', { name: 'Grabar' }).click()
   await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
-  await expect(panel.locator('#check-voice')).toHaveText('Lista, sin internet')
+  await expect(panel.locator('#check-voice')).toHaveText('Lista, sin internet. Nivel dictado')
 })

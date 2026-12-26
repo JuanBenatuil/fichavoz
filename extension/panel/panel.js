@@ -35,6 +35,9 @@ let draft = emptyDraft()
 let page = null
 let recorder = null
 let voice = null
+const failedVoices = []
+/** Si la voz aceptó el vocabulario médico la última vez que se grabó. */
+let voiceHints = null
 /** La IA cargándose desde que se aprieta Grabar, para que esté lista al terminar. */
 let ai = null
 let organizing = false
@@ -430,7 +433,14 @@ async function toggleRecording() {
   if (voice && voice.status !== 'available') {
     showLive('Descargando la voz en español. Se hace una sola vez y puede tardar unos minutos.')
     $('record').disabled = true
-    const installed = await installVoice(voice)
+    let installed = await installVoice(voice)
+    // Si la mejor voz no se puede bajar, se intenta con la que sigue.
+    while (!installed) {
+      failedVoices.push(voice.quality)
+      voice = await findVoice(failedVoices)
+      if (!voice) break
+      installed = voice.status === 'available' || (await installVoice(voice))
+    }
     $('record').disabled = false
     await checkVoice()
     if (!installed || voice?.status !== 'available')
@@ -446,6 +456,7 @@ async function toggleRecording() {
     onInterim: (text) => (text ? showLive(text, 'is-speech') : showLive('Escuchando…')),
     onFinal: addLine,
     onStop(error) {
+      voiceHints = recorder.usesHints()
       recorder = null
       showLive(error ?? IDLE, error ? 'is-error' : '')
       render()
@@ -466,10 +477,12 @@ async function checkMic() {
   setCheck('check-mic', state === 'granted', texts[state])
 }
 
+const VOICE_LEVELS = { conversation: 'conversación', dictation: 'dictado', command: 'básico' }
+
 async function checkVoice() {
-  voice = await findVoice()
+  voice = await findVoice(failedVoices)
   const texts = {
-    available: 'Lista, sin internet',
+    available: `Lista, sin internet. Nivel ${VOICE_LEVELS[voice?.quality]}`,
     downloading: 'Descargándose',
   }
   setCheck(
@@ -544,6 +557,7 @@ async function start() {
     const report = {
       version: chrome.runtime.getManifest().version,
       voice,
+      voiceHints,
       ai: aiStatus,
       page: await diagnosePage(),
     }

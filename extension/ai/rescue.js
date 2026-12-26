@@ -2,7 +2,7 @@
  * Red de seguridad: datos que un modelo chico se salta y que se reconocen por cómo se dicen, como los
  * remedios, las operaciones, el tabaco y el próximo control. Solo copia trozos de lo que se dijo.
  */
-import { answersNo, contentOf, drugsIn, fold, sameWord, words } from './words.js'
+import { answersNo, contentOf, drugsIn, fold, guessDrug, isUnknownDrug, sameWord, words } from './words.js'
 
 /** Una frase hablada sigue con otra cosa después de esto. */
 const CUT =
@@ -14,16 +14,60 @@ const from = (line, pattern) => {
   return at < 0 ? null : line.normalize('NFC').slice(at)
 }
 
+/** La voz corta en cada pausa: la dosis puede haber quedado en la frase siguiente. */
+function doseAfter(rest, next = '') {
+  if (!/^\S+(?: de \d+)?$/.test(rest.trim())) return ''
+  const dose = next.match(
+    /^(?:una?o?|dos|tres|medi[oa]|\d+) .*?(?:cada|al d[ií]a|veces).*?(?= (?:si|l[ao] veo|nos vemos|y) |$)/i,
+  )
+  return dose ? `, ${dose[0]}` : ''
+}
+
 const PRESCRIBED =
-  /\b(le (voy a )?(dar|dejo|dejar|doy|receto|recetar|mando)|va a (tomar|usar)|tomese|pongase|por (un|una|\d+|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince) (dias?|semanas?|mes(es)?))\b/
+  /\b(le (voy a )?(dar|dejo|dejar|doy|receto|recetar|mando)|(va a|puede) (tomar|usar)|tomese|pongase|por (un|una|\d+|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince) (dias?|semanas?|mes(es)?))\b/
 const TAKEN = /\b(toma|tomo|uso|usa|tomando|usando|remedios?|medicamentos?)\b/
-const STOPPED = /\b(antes|tomaba|usaba|deje|dejo|sacaron|suspend\w+)\b/
+const STOPPED = /\b(antes|tomaba|usaba|deje|(?<!\ble )dejo|sacaron|suspend\w+)\b/
 
 const SURGERY =
-  /\b(me (sacaron|operaron)|(?:(?:una|dos|tres|cuatro|\d) )?cesareas?|operacion de|operad[oa] de)\b/
+  /\b(me (sacaron|operaron)|(me hice|me hicieron) (una |la )?(vasectomia|circuncision|litotricia|biopsia|rtu)|(?:(?:una|dos|tres|cuatro|\d) )?cesareas?|operacion de|operad[oa] de)\b/
 /** "Mi hijo" no: en una consulta de niños, es el paciente. */
 const FAMILY =
-  /\bmi (mam[aá]|pap[aá]|madre|padre|herman[oa]|abuel[oa]|t[ií][oa]|prim[oa]) (?:también )?(?:es|era|tiene|tuvo|tenía|murió de|sufre de) (?:una? |el |la )?(.+?)(?= y (?:mi|yo) |$)/gi
+  /\bmi (mam[aá]|pap[aá]|madre|padre|herman[oa]|abuel[oa]|t[ií][oa]|prim[oa]) (?:también )?(?:es|era|tiene|tuvo|tenía|murió de|ha tenido|han tenido|sufre de) (?:una? |el |la )?(.+?)(?= y (?:mi|yo) |$)/gi
+const FIRST_PERSON = /\b(me|tengo|siento|ando|estoy|escucho|vomite|tuve|amanezco)\b/
+const FAMILY_FIRST = /^mi \w+ |\bme (operaron|sacaron)\b/
+/** Molestias que conviene no perder. El patrón también dice si ya están en la anamnesis. */
+const SYMPTOMS = [
+  [/me mueve|da(n|r)? vueltas?|doy vuelta|girar/],
+  [/vomit/],
+  [/pit(o|ito|ido)s?\b|zumb|tinnitus/],
+  [/fiebre/],
+  [/duele|dolor/],
+  [/sangr/],
+  [/orin|mear|miccion|chorro|goteo/],
+  [/\barde\b|ardor/],
+  [/erecci|eyacul/],
+  [/colico/],
+  [/tapad/],
+  [/ahog|respirar/],
+  [/tos\b|\btoso\b/],
+  [/escucho (menos|mal|poco|bien)/],
+]
+const DENIABLE = [
+  [/\bca(id|yo|er)/, 'caídas'],
+  [/conocimiento|desmay/, 'pérdida de conocimiento'],
+  [/fiebre/, 'fiebre'],
+  [/vomit/, 'vómitos'],
+  [/nausea/, 'náuseas'],
+  [/duele|dolor/, 'dolor'],
+  [/sangr.*orin|orin.*sangr/, 'sangre en la orina'],
+  [/sangr(?!.*orin)(?<!orin.*)/, 'sangrado'],
+  [/\barde\b|ardor/, 'ardor al orinar'],
+  [/bajado de peso/, 'baja de peso'],
+  [/reflujo|acidez/, 'reflujo'],
+]
+const DURATION = /\bdura(n)?\b/
+const LASTS =
+  /(?:unos |como |medio |media |un |una |\d+ |dos |tres |cinco |diez )?(?:segundos?|minutos?|horas?|d[ií]as?)(?: (?:o )?(?:medio|media|un|una|dos|tres|\d+) (?:segundos?|minutos?|horas?))?/i
 const SMOKING = /\b(fum\w+|cigarr\w*|tabaco)\b/
 const SMOKED = /\b(fumaba|fume|dej[eo])\b/
 const NEXT_VISIT =
@@ -38,7 +82,8 @@ export const isPrescription = (line) => PRESCRIBED.test(fold(line)) && !TAKEN.te
 /**
  * @param {Record<string, string>} texts lo que ya quedó en cada campo
  * @param {string[]} lines la conversación, ya corregida
- * @returns {{ id: string, answer: string, unsure?: boolean }[]} `unsure`: se muestra como duda
+ * @returns {{ id: string, answer: string, unsure?: boolean, quote?: boolean }[]} `unsure`: se muestra como duda.
+ *   `quote`: son las palabras del paciente
  */
 export function rescue(texts, lines) {
   const found = []
@@ -54,15 +99,27 @@ export function rescue(texts, lines) {
       if (somewhere(drug) || STOPPED.test(said) || /alergi/.test(said)) continue
       if (/alergi/.test(before) && !PRESCRIBED.test(said)) continue
       const rest = from(line, new RegExp(`\\b${drug}\\b`))
-      const answer = rest && until(rest)
+      const answer = rest && until(rest) + doseAfter(rest, lines[index + 1])
       if (!answer) continue
+      // "No tome aspirina", o "¿toma aspirina?" sin un "sí" después.
+      if (new RegExp(`\\b(no|evite?|sin|suspend\\w+)\\b.{0,15}${drug}`).test(said)) continue
+      if (/^(y )?(toma|usa) /.test(said) && !/^si\b/.test(after)) continue
       if (PRESCRIBED.test(said)) found.push({ id: 'tratamiento', answer })
       else if (TAKEN.test(`${before} ${said}`)) found.push({ id: 'medicamentos', answer })
       else found.push({ id: 'medicamentos', answer, unsure: true })
     }
 
+    // Un remedio que la voz oyó a medias, dicho con su dosis: `check.js` lo deja en duda.
+    const guess = isUnknownDrug(line) ? guessDrug(line) : null
+    if (guess && !somewhere(fold(guess.drug)) && !somewhere(fold(guess.heard))) {
+      const rest = line.slice(line.indexOf(guess.heard))
+      found.push({ id: 'tratamiento', answer: until(rest) + doseAfter(rest, lines[index + 1]) })
+    }
+
     if (SURGERY.test(said) && !/\?|^(lo|la) han/.test(said)) {
-      const answer = until(from(line, SURGERY)).replace(/^me /i, 'le ')
+      const answer = until(from(line, SURGERY))
+        .replace(/^me (hice|hicieron) (una |la )?/i, '')
+        .replace(/^me /i, 'le ')
       const topics = contentOf(answer).filter(
         (word) => !/^(sacaron|operaron|operacion|operad[oa]|\d+)$/.test(word),
       )
@@ -92,6 +149,41 @@ export function rescue(texts, lines) {
           smoking: true,
         })
     }
+
+    if (/\bno fumo\b/.test(said) && !has('anamnesis', 'fuma'))
+      found.push({ id: 'anamnesis', answer: 'No fuma' })
+
+    // Lo que el paciente contó con sus palabras y no quedó: va citado.
+    if (FIRST_PERSON.test(said) && !FAMILY_FIRST.test(said) && !SURGERY.test(said)) {
+      const clauses = line.split(/ (?:pero|y (?=me |tengo |ando )|porque) ?/i)
+      for (const clause of clauses) {
+        const symptom = SYMPTOMS.find(([pattern]) => pattern.test(fold(clause)))
+        if (!symptom || symptom[0].test(fold(texts.anamnesis ?? ''))) continue
+        const told = clause.trim().replace(/^(?:(?:ya|sí|mire|es que|doctora?|eh|uf|no) )+/i, '')
+        found.push({ id: 'anamnesis', answer: `Refiere: “${told}”`, quote: true })
+      }
+    }
+
+    // "¿Se ha caído, ha perdido el conocimiento?" "No, nada de eso."
+    if (!FIRST_PERSON.test(said) && answersNo(lines[index + 1]) && !isMixed(after.slice(0, 40))) {
+      const denied = DENIABLE.filter(
+        ([pattern]) => pattern.test(said) && !pattern.test(fold(texts.anamnesis ?? '')),
+      )
+      if (denied.length)
+        found.push({ id: 'anamnesis', answer: `Niega ${denied.map(([, name]) => name).join(' y ')}` })
+    }
+
+    if (DURATION.test(before)) {
+      const lasts = line.match(LASTS)?.[0]
+      if (lasts && !contentOf(lasts).some((word) => has('anamnesis', word)))
+        found.push({ id: 'anamnesis', answer: `Dura ${lasts}` })
+    }
+
+    const maneuver = line.match(/maniobra de \p{Lu}\p{L}+/u)?.[0]
+    if (maneuver && !has('tratamiento', 'maniobra')) found.push({ id: 'tratamiento', answer: maneuver })
+
+    const urgent = line.match(/(?<!\p{L})si .*urgencias?/iu)?.[0]
+    if (urgent && !has('indicaciones', 'urgencia')) found.push({ id: 'indicaciones', answer: urgent })
 
     // "No, ninguna, a los gatos sí" no cuenta: ahí `check.js` avisa.
     if (/alergi/.test(said) && !texts.alergias && answersNo(lines[index + 1]) && !isMixed(after))

@@ -40,6 +40,14 @@ export const FIELDS = [
         example: 'Conducto derecho rojo e hinchado',
         prefix: 'Examen físico: ',
       },
+      {
+        ask: '¿Cuánto le dura cada vez la molestia, y con qué empieza o empeora?',
+        example: 'Le dura todo el día\nEmpeora al masticar',
+      },
+      {
+        ask: '¿Qué síntomas preguntó el médico y el paciente dijo que no tiene?',
+        example: 'No tiene fiebre',
+      },
     ],
   },
   {
@@ -54,7 +62,7 @@ export const FIELDS = [
     labels: ['examenes'],
     questions: [
       {
-        ask: '¿Qué exámenes pidió hacer el médico (radiografía, escáner, sangre, audiometría)? Los remedios, lavados y controles no son exámenes.',
+        ask: '¿Qué exámenes pidió hacer el médico (sangre, orina, ecografía, escáner, audiometría)? Los remedios, lavados y controles no son exámenes.',
         example: 'Audiometría',
       },
     ],
@@ -68,6 +76,10 @@ export const FIELDS = [
         ask: '¿Qué remedios, gotas, espray o lavados recetó hoy el médico? Con la dosis y los días si los dijo. Si se corrigió, pon solo lo último. No pongas exámenes ni remedios que el paciente ya tomaba.',
         example: 'Gotas de ciprofloxacino, 4 gotas cada 12 horas por 7 días',
       },
+      {
+        ask: '¿Qué procedimiento o maniobra le hizo el médico hoy en la consulta?',
+        example: 'Aseo de oído',
+      },
     ],
   },
   {
@@ -78,6 +90,10 @@ export const FIELDS = [
       {
         ask: '¿Qué cuidados aconsejó el médico, qué hay que evitar y cuándo debe volver? No repitas remedios ni exámenes.',
         example: 'No mojarse el oído\nControl en una semana',
+      },
+      {
+        ask: '¿En qué caso debe ir a urgencia?',
+        example: 'Si le da fiebre alta, ir a urgencia',
       },
     ],
   },

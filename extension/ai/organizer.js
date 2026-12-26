@@ -14,7 +14,7 @@ const QUESTION_TIMEOUT = 60_000
 /** Una consulta larga no cabe entera en el modelo: se reparte por tramos y se junta. */
 const MAX_BLOCK_WORDS = 1200
 
-const RULES = `Ayudas a un otorrino a llenar la ficha. Te doy la transcripción automática de una consulta, frase por frase, y respondes preguntas cortas.
+const RULES = `Ayudas a un médico, urólogo u otorrino, a llenar la ficha. Te doy la transcripción automática de una consulta, frase por frase, y respondes preguntas cortas.
 Usa las mismas palabras que se dijeron. No agregues, supongas ni expliques nada. Escribe un dato por línea. Si no se dijo, responde solo: nada.
 La transcripción no dice quién habla y a veces pega la pregunta con la respuesta. El médico pregunta, examina e indica; el paciente cuenta y responde.
 Ignora la conversación que no es de salud.`
@@ -24,6 +24,7 @@ const EXAMPLE = [
   'doctor me duele el oído derecho hace tres días',
   'y fue a la piscina o algo así',
   'sí empezó después de ir a la piscina y me despierto en la noche por el dolor',
+  'y cuánto le dura todo el día y peor cuando mastico',
   'ha tenido fiebre no',
   'trabaja en qué en una construcción harto calor uf sí me imagino',
   'fuma fumaba lo dejé hace dos años',
@@ -34,8 +35,10 @@ const EXAMPLE = [
   'alguien en la familia con sordera',
   'mi papá',
   'a ver el conducto derecho está rojo e hinchado es una otitis externa',
+  'le voy a hacer un aseo de oído ahora',
   'le voy a dejar gotas de ciprofloxacino 3 gotas no perdón 4 gotas cada 12 horas por 7 días',
   'no se moje el oído hágase una audiometría y nos vemos en una semana',
+  'si le da fiebre alta se va a urgencia',
 ]
 
 const questions = FIELDS.flatMap((field) => field.questions.map((question) => ({ field, ...question })))

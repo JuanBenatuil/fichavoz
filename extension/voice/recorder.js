@@ -2,15 +2,21 @@
  * Transcribe con el reconocimiento de voz de Chrome, SOLO en el equipo (`processLocally`).
  * Si el equipo no puede, avisa y no escucha: nunca recurre al servicio en la nube.
  */
+import { HINTS } from '../ai/vocabulary.js'
+
 const LANGS = ['es-CL', 'es-419', 'es-US', 'es-MX', 'es-ES']
-const QUALITIES = ['dictation', 'command']
+/** De mejor a peor; lo que ofrece Chrome depende del computador. */
+const QUALITIES = ['conversation', 'dictation', 'command']
+/** Cuánto se inclina la voz hacia el vocabulario médico (0 a 10). */
+const BOOST = 3
 
 const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition
 
 /** Mejor combinación de idioma y calidad que este equipo puede transcribir, o null. */
-export async function findVoice() {
+export async function findVoice(skip = []) {
   if (!Recognition?.available) return null
   for (const quality of QUALITIES) {
+    if (skip.includes(quality)) continue
     for (const lang of LANGS) {
       const options = { langs: [lang], processLocally: true, quality }
       const status = await Recognition.available(options).catch(() => 'unavailable')
@@ -47,6 +53,7 @@ export function startRecorder({ lang, quality, onInterim, onFinal, onStop }) {
   let error = null
   let quickEnds = 0
   let current = null
+  let useHints = Boolean(globalThis.SpeechRecognitionPhrase)
 
   const listen = () => {
     const startedAt = Date.now()
@@ -57,6 +64,7 @@ export function startRecorder({ lang, quality, onInterim, onFinal, onStop }) {
     recognition.quality = quality
     recognition.continuous = true
     recognition.interimResults = true
+    if (useHints) recognition.phrases = HINTS.map((hint) => new SpeechRecognitionPhrase(hint, BOOST))
 
     recognition.onresult = (event) => {
       quickEnds = 0
@@ -69,6 +77,7 @@ export function startRecorder({ lang, quality, onInterim, onFinal, onStop }) {
       onInterim(interim)
     }
     recognition.onerror = (event) => {
+      if (event.error === 'phrases-not-supported') useHints = false // Se reanuda solo, sin vocabulario.
       if (FATAL[event.error]) {
         error = FATAL[event.error]
         wanted = false
@@ -88,6 +97,8 @@ export function startRecorder({ lang, quality, onInterim, onFinal, onStop }) {
 
   listen()
   return {
+    /** La voz está usando el vocabulario médico. */
+    usesHints: () => useHints,
     /** Termina y entrega lo último que se dijo antes de avisar por `onStop`. */
     stop() {
       wanted = false

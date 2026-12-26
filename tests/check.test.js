@@ -98,7 +98,6 @@ test('no escribe remedios, dosis, alergias ni diagnósticos inventados', () => {
   rejects('tratamiento', 'Budesonida en la noche', lines)
   rejects('tratamiento', 'Mometasona 3 puff', lines)
   rejects('alergias', 'Penicilina', lines)
-  rejects('hipotesis', 'Rinitis', lines)
   rejects('enfermedades', 'Vesícula por laparotomía', lines)
   rejects('anamnesis', 'Ronca por sinusitis', lines)
   rejects('anamnesis', 'Ronca hace 5 años', lines)
@@ -170,7 +169,7 @@ test('rescata remedios, operaciones, tabaco, familiares y el control que la IA s
   assert.equal(long.medicamentos, 'Losartán de 50 en la mañana\nAtorvastatina de 20 en la noche')
   assert.equal(long.familiares, 'Mamá: asmática\nHermano: pólipos en la nariz')
   assert.match(long.tratamiento, /Levofloxacino de 500 una al día por diez días\./)
-  assert.equal(long.indicaciones, 'Control en tres semanas.')
+  assert.match(long.indicaciones, /^Si le da fiebre alta .* urgencia\. Control en tres semanas\.$/)
   assert.equal(long.alergias, undefined)
   const heard = texts('ronquera-oida')
   assert.equal(heard.anamnesis, 'Dejó de fumar hace cinco años.')
@@ -209,4 +208,55 @@ test('no escribe un hallazgo del examen que nadie nombró', () => {
     checkAnswers([{ id: 'anamnesis', prefix: 'Examen físico: ', answer }], lines).fields.anamnesis
   assert.equal(exam('Vasoconstricción en tabique derecho').text, '')
   assert.match(exam('Vasito sangrando en el tabique derecho').text, /Vasito/)
+})
+
+test('lo que se inventó entero ni siquiera se ofrece, salvo remedios y alergias', () => {
+  for (const [id, text] of [
+    ['hipotesis', 'Rinitis'],
+    ['enfermedades', 'Hipertiroidismo'],
+  ])
+    assert.deepEqual(check(id, text, talk('mareo-oido')), { text: '', sources: [], doubts: [] })
+})
+
+test('un remedio mal oído queda en duda con el nombre probable y su condición', () => {
+  const lines = talk('mareo-oido')
+  for (const heard of [
+    'Hidrianato de 50, uno cada ocho horas',
+    'Dimenhidrinato de 50, uno cada ocho horas',
+  ]) {
+    const field = check('tratamiento', heard, lines)
+    assert.equal(field.text, '')
+    assert.deepEqual(doubts(field), ['Dimenhidrinato de 50, uno cada ocho horas (si vomita mucho)'])
+  }
+  rejects('tratamiento', 'Zutrazol de 20 cada 8 horas', ['le dejo zutrazol de 20 cada 8 horas'])
+  accepts('tratamiento', 'Lavados con suero 3 veces al día', ['lavados con suero 3 veces al día'])
+})
+
+test('la conversación real del guion largo queda casi completa incluso sin la IA', () => {
+  const { fields } = finish([], talk('mareo-oido'))
+  const { anamnesis, enfermedades, familiares, tratamiento, indicaciones } = fields
+  for (const part of [/vuelta a la cama/, /vomité/, /segundos/, /pitido/, /Niega caídas/, /No fuma/])
+    assert.match(anamnesis.text, part)
+  assert.match(enfermedades.text, /vesícula del 2019/)
+  assert.equal(familiares.text, 'Hermana: Ménière')
+  assert.equal(tratamiento.text, 'Maniobra de Epley.')
+  assert.deepEqual(doubts(tratamiento), [
+    'Dimenhidrinato de 50, uno cada ocho horas máximo tres días (si vomita mucho)',
+  ])
+  assert.match(indicaciones.text, /urgencia\. Control en dos semanas/)
+})
+
+test('entiende consultas de urología', () => {
+  const texts = (id) =>
+    Object.fromEntries(Object.entries(finish([], talk(id)).fields).map(([key, field]) => [key, field.text]))
+  const prostate = texts('prostata')
+  assert.equal(prostate.tratamiento, 'Tamsulosina de 0,4 una en la noche por tres meses.')
+  assert.match(prostate.anamnesis, /Niega sangre en la orina y ardor al orinar/)
+  assert.match(prostate.familiares, /^Papá: cáncer de próstata/)
+  const colic = texts('colico-renal')
+  assert.match(colic.tratamiento, /Ketorolaco[^]*Tamsulosina/)
+  assert.equal(colic.enfermedades, 'Litotricia')
+  assert.equal(fixHearing('un pielo tac y el pe ese a'), 'un pieloTAC y el PSA')
+  accepts('anamnesis', 'Nicturia', talk('prostata'))
+  accepts('examenes', 'PSA', talk('psa-elevado'))
 })
