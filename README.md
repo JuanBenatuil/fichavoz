@@ -14,10 +14,12 @@ conviene usarla con pacientes reales.
 
 - **Entiende una conversación.** Nadie nombra los campos: la IA de Chrome (Gemini Nano) responde una pregunta corta por dato, como “¿qué remedios recetó hoy el médico?”.
 - **Desconfía de la IA.** Cada dato se compara con lo que se dijo. Las negaciones, remedios, dosis, alergias o diagnósticos que nadie dijo no se escriben: quedan como duda, y el médico los agrega con un botón si son correctos.
-- **Corrige lo mal oído.** “Nasofiroscopia” pasa a ser nasofibroscopía, y de “por siete no, por diez días” queda lo último. Un remedio que no reconoce no se escribe: propone el más parecido y pide confirmarlo.
+- **Entiende a quien se corrige.** De “dos veces, más bien cinco” queda cinco, se diga como se diga, y lo que toma o tiene otra persona no se le anota al paciente.
+- **Corrige lo mal oído.** “Nasofiroscopia” pasa a ser nasofibroscopía. Un remedio que no reconoce no se escribe: propone el más parecido y pide confirmarlo.
 - **Conoce el vocabulario.** La voz recibe una lista de remedios, diagnósticos y exámenes de urología y otorrino, y usa el mejor nivel de reconocimiento que ofrezca el computador.
 - **Llena también las listas.** Alergias, enfermedades, antecedentes familiares y medicamentos se agregan sin repetir lo que ya estaba.
 - **Muestra de dónde salió.** Bajo cada campo está la frase original, y en la conversación se destaca lo que no quedó en ningún campo.
+- **Muestra la prueba completa.** Un botón copia una sola imagen, o un texto, con los campos, las dudas y la conversación. Queda en el portapapeles del computador.
 - **Transcribe en el equipo.** Usa el reconocimiento de voz local de Chrome. Si el computador no puede, lo dice y no escucha: nunca recurre a la nube.
 - **Escribe al terminar de grabar.** Quien prefiera revisar antes puede desmarcar esa opción y pasar el borrador con un botón.
 - **Funciona sin internet.** El borrador queda guardado en el computador hasta que se borra, y se pasa a la ficha cuando esta vuelva a cargar.

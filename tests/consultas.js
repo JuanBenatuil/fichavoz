@@ -637,7 +637,7 @@ export const CONSULTAS = [
       hipotesis: /hiperplasia/i,
       examenes: /antígeno[^]*urocultivo[^]*ecografía renal y prostática[^]*uroflujometría[^]*cistoscopía/i,
       tratamiento: /tamsulosina de 0,4[^]*noche por 30/i,
-      indicaciones: /menos líquido[^]*losartán[^]*mes/i,
+      indicaciones: /^(?=[^]*menos líquido)(?=[^]*losartán)(?=[^]*un mes)/i,
       alergias: /dipirona/i,
       enfermedades: /^(?=[^]*hipertens)(?=[^]*prediab)(?=[^]*hernia[^]*2016)/i,
       familiares: /(hermano[^]*papá: cáncer|papá: cáncer[^]*hermano)/i,

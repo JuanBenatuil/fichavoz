@@ -125,6 +125,12 @@ const DENIED_HERE = [
   [/\bsangre (no|nada)\b/, 'sangre', /sangre/],
   [/\bdolor (no|nada)\b/, 'dolor', /dolor|duele/],
 ]
+/** Lo que el médico dice en voz alta al examinar. */
+const EXPLORATION = [
+  [/abdomen (?:blando|depresible|sensible|distendido).*/i, /abdomen/i],
+  [/test[ií]culos? (?:\p{L}+ )?normal(?:es)?(?!\p{L})/iu, /test[ií]culos? .*normal/i],
+  [/pr[oó]stata (?:de |como )*(?:unos )?\d+ gramos.*/i, /gramos/i],
+]
 /** La voz no pone comas: "creatinina orina completa" son dos exámenes. */
 const NEXT_EXAM =
   /(?<!^|(?<!\p{L})(?:con|de|del|una?|y|la|el)) (?=(?:ant[ií]geno|creatinina|orina completa|examen de|urocultivo|ecograf[ií]a|uroflujometr[ií]a|cistoscop[ií]a|hemograma|glicemia|perfil|radiograf[ií]a|audiometr[ií]a|esc[aá]ner|resonancia)(?!\p{L}))/giu
@@ -307,8 +313,9 @@ export function rescue(texts, lines) {
       (line.match(SINCE)?.[0] ?? (isReply && line.match(SINCE_REPLY)?.[0]))
     if (
       since &&
-      (isReply || FIRST_PERSON.test(said)) &&
-      !TIME.test(fold(`${texts.motivo} ${texts.anamnesis}`))
+      (isReply
+        ? !fold(`${texts.motivo} ${texts.anamnesis}`).includes(fold(since).match(/\S+ \S+$/)[0])
+        : FIRST_PERSON.test(said) && !TIME.test(fold(`${texts.motivo} ${texts.anamnesis}`)))
     )
       found.push({ id: 'anamnesis', answer: since })
 
@@ -336,6 +343,17 @@ export function rescue(texts, lines) {
     )
     if (counted && !has('anamnesis', counted[1]))
       found.push({ id: 'anamnesis', answer: `Refiere: “${counted[0]}”`, quote: true })
+
+    // "Antes eran dos veces, ahora son cinco."
+    const now = line.match(/^ahora (?:son|es|van|voy) (?:como |unas )?(\S+ (?:vez|veces))/i)
+    if (now && !fold(`${texts.motivo} ${texts.anamnesis}`).includes(fold(now[1])))
+      found.push({ id: 'anamnesis', answer: now[0] })
+
+    for (const [pattern, known] of EXPLORATION) {
+      const finding = line.match(pattern)?.[0]
+      if (finding && !known.test(texts.anamnesis ?? ''))
+        found.push({ id: 'anamnesis', prefix: 'Examen físico: ', answer: finding })
+    }
 
     // De qué lado: se pierde fácil y cambia todo.
     const side = said.match(SIDE)?.[0]

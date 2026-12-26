@@ -178,9 +178,9 @@ test('rescata remedios, operaciones, tabaco, familiares y el control que la IA s
     'Dejó de fumar hace cinco años.\n\nPlan: Nasofibroscopía. Control en dos semanas.',
   )
   assert.equal(texts('disfonia').enfermedades, 'Dos cesáreas')
-  // Lo que la IA ya puso no se repite.
+  // Lo que la IA ya puso no se repite, solo se le agrega cuándo se toma.
   const known = [{ id: 'medicamentos', answer: 'Losartán de 50\nAtorvastatina de 20' }]
-  assert.equal(texts('larga', known).medicamentos, 'Losartán de 50\nAtorvastatina de 20')
+  assert.equal(texts('larga', known).medicamentos, long.medicamentos)
 })
 
 test('descarta lo que la IA dice sobre la transcripción', () => {
@@ -344,4 +344,15 @@ test('sin la IA, las conversaciones con correcciones no dejan ningún error grav
     for (const [name, wrong] of Object.entries(never))
       assert.doesNotMatch(fields[name]?.text ?? '', wrong, id)
   }
+})
+
+test('preguntar si es cáncer no lo hace una hipótesis', () => {
+  const field = check('hipotesis', 'Hiperplasia prostática benigna; cáncer (posible)', talk('medicion'))
+  assert.equal(field.text, 'Hiperplasia prostática benigna.')
+  accepts('hipotesis', 'Descartar cáncer', ['la voy a mandar a biopsia para descartar un cáncer'])
+})
+
+test('agrega cuándo se toma un remedio si la IA lo dejó fuera', () => {
+  const field = check('medicamentos', 'Losartán de 50\nMetformina de 850', talk('medicion'))
+  assert.equal(field.text, 'Losartán de 50 en la mañana\nMetformina de 850')
 })

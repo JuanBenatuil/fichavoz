@@ -32,7 +32,7 @@ const AVOID = /^(no|evit\w*|sin|nunca|deje|dejar)$/
 const RELATIVES =
   /\b(mama|madre|papa|padre|herman[oa]s?|abuel[oa]s?|tios?|tias?|hij[oa]s?|prim[oa]s?|familiar(es)?)\b/
 /** Revisar al paciente no es tratarlo. */
-const EXPLORED = /percusion|\btacto\b|palpaci|auscult|otoscop|rinoscop/
+const EXPLORED = /\bnormal(es)?$|percusion|\btacto\b|palpaci|auscult|otoscop|rinoscop/
 const SYMPTOM = /^(fiebre|dolor|sangre|nauseas?|vomitos?|mareos?|ardor|tos|acidez|reflujo)$/
 const ORDERS = /\b(pedir|pido|pidamos|hagase|hacerse|tomese|solicito|solicitar|orden|examen)\b/
 
@@ -88,12 +88,17 @@ const NOTHING =
 const ABOUT_TALK = /\b(transcripcion|informacion|importante notar|la consulta no)\b/
 const statementsOf = (answer) =>
   answer
-    .split(/\n+|(?<=[a-zñáéíóú)]{2})\.\s+/i)
+    .split(/\n+|;\s+|(?<=[a-zñáéíóú)]{2})\.\s+/i)
     .map((text) => text.replace(/^[\s\-*•\d]*[.)\-*•]\s+|^[\s\-*•]+/, '').replace(/[\s.]+$/, ''))
+    .map((text) => text.replace(/^ex[aá]menes(?: \p{L}+)?:\s*/iu, ''))
     .map((text) => text.replace(/^(enfermedad|diagnóstico|remedio|medicamento|examen|hábito):\s*/i, ''))
     .map((text) =>
       text
         .replace(/ mejor$/i, '')
+        // "Levántarse": con "se" pegado, el infinitivo no lleva tilde.
+        .replace(/\p{L}*[áéóú]\p{L}*[aei]rse(?!\p{L})/giu, (verb) =>
+          verb.normalize('NFD').replace(/\u0301/g, ''),
+        )
         .replace(/^sí, /i, '')
         .replace(/^presión( alta)?$/i, 'Hipertensión'),
     )
@@ -216,6 +221,20 @@ function withCondition(text, talk) {
   return condition ? `${text} (${condition.toLowerCase()})` : text
 }
 
+const MOMENT =
+  /^(?: de)?(?: \d+(?:,\d+)?)?(?: (?:mg|miligramos))? ((?:en la (?:mañana|noche|tarde)|en ayunas|al acostarse|cada \S+ horas)(?: y (?:en )?la noche)?)(?!\p{L})/iu
+/** "Losartán de 50, en la mañana": la IA a veces deja fuera cuándo se toma. */
+function withMoment(text, talk) {
+  const [drug] = drugsIn(text)
+  if (!drug || /\b(manana|noche|tarde|cada|ayunas|al dia|acostarse|si|sos)\b/.test(fold(text))) return text
+  const [moment] = talk.lines.flatMap((line) => {
+    if (!drugsIn(line).includes(drug)) return []
+    const rest = line.normalize('NFC').slice(fold(line).indexOf(drug) + drug.length)
+    return rest.match(MOMENT)?.[1] ?? []
+  })
+  return moment ? `${text} ${moment}` : text
+}
+
 /** Un remedio mal oído nunca se escribe solo: se propone el nombre probable y lo confirma el médico. */
 function drugDoubt(text, talk) {
   const named = drugsIn(text).find((drug) => heardAs(drug, talk))
@@ -243,6 +262,24 @@ const isInverted = (text, talk, sources) => {
     [a, b],
     [b, a],
   ]).some(([own, opposite]) => own.test(plain(text)) && !own.test(said) && opposite.test(said))
+}
+
+const isAboutFamily = (line) =>
+  /\bfamilia\b|\bmi (mam|pap|madre|padre|herman|abuel|ti[oa]|prim)/.test(fold(line))
+/** "¿Es cáncer?" "No me parece": preguntarlo no lo hace una hipótesis. */
+const isRuledOut = (text, talk) => {
+  const places = contentOf(text)
+    .filter((word) => !/^(posible|probable|sospecha)$/.test(word))
+    .map(talk.find)
+  const common = places[0]?.filter((index) => places.every((found) => found.includes(index))) ?? []
+  return (
+    common.length > 0 &&
+    !/descart/.test(fold(text)) &&
+    common.every((index) => {
+      const near = fold(talk.lines.slice(index, index + 3).join(' '))
+      return /\bno (me )?(parece|creo|pienso)\b/.test(near) || isAboutFamily(talk.lines[index])
+    })
+  )
 }
 
 function negationProblem(text, talk) {
@@ -289,6 +326,7 @@ function problemOf(id, text, talk, sources, isFinding) {
   // La IA reconoció un remedio que la voz oyó a medias.
   if (drugsIn(text).some((drug) => talk.heard.has(drug) || (!talk.find(drug).length && heardAs(drug, talk))))
     return 'drug'
+  if (id === 'hipotesis' && isRuledOut(text, talk)) return 'denied'
   if (isInverted(text, talk, sources)) return 'inverted'
   if (isNegative(text)) return negationProblem(text, talk)
   if (isInvented(id, text, talk, isFinding)) return 'invented'
@@ -362,7 +400,8 @@ export function checkAnswers(answers, lines) {
     fields[asked] ??= { text: '', sources: [], doubts: [] }
     // Si parte de una lista es inventada, lo que sí se dijo no se pierde.
     const statements = statementsOf(fixHearing(answer)).flatMap((text) =>
-      text.includes(', ') && ((extra && LISTS.has(asked)) || isInvented(asked, text, talk))
+      text.includes(', ') &&
+      (asked === 'examenes' || (extra && LISTS.has(asked)) || isInvented(asked, text, talk))
         ? text.split(/, +(?!(?:una?o?|dos|tres|cada|\d+) )/)
         : [text],
     )
@@ -398,9 +437,9 @@ export function checkAnswers(answers, lines) {
                   : id === 'enfermedades'
                     ? tidy.enfermedades(statement)
                     : statement
-      if (!written) continue
+      if (!written || (id === 'anamnesis' && /^(ya )?(no|sí|si|eso|nada)$/i.test(written))) continue
       const text = written[0].toUpperCase() + written.slice(1)
-      if (/^examen/i.test(prefix) && !hasFinding(text)) continue
+      if (/^examen/i.test(prefix) && (!hasFinding(text) || /\bcalculos?\b/.test(fold(text)))) continue
       if (id === 'tratamiento' && EXPLORED.test(fold(text))) continue
       const key = contentOf(text).join(' ') || fold(text)
       const others = seen.get(key) ?? []
@@ -450,7 +489,12 @@ export function checkAnswers(answers, lines) {
         accepted.push({
           id: denied ? 'anamnesis' : id,
           prefix: denied ? '' : prefix,
-          text: id === 'tratamiento' ? withCondition(text, talk) : text,
+          text:
+            id === 'tratamiento'
+              ? withCondition(withMoment(text, talk), talk)
+              : id === 'medicamentos'
+                ? withMoment(text, talk)
+                : text,
         })
     }
   }
@@ -458,6 +502,17 @@ export function checkAnswers(answers, lines) {
     fields.anamnesis ??= { text: '', sources: [], doubts: [] }
   /** "Tiroides" sobra si ya está "Hipotiroidismo", y "Si no puede orinar" si está la frase completa. */
   const isPartOfOther = ({ id, text }) => {
+    // "Familiar: cáncer" sobra si ya está "Papá: cáncer de próstata".
+    if (/^famili\p{L}+: /iu.test(text)) {
+      const disease = contentOf(text).filter((word) => !word.startsWith('famili'))
+      return accepted.some(
+        (other) =>
+          other.id === id &&
+          other.text !== text &&
+          !/^famili/i.test(other.text) &&
+          disease.every((word) => words(other.text).some((w) => sameWord(word, w))),
+      )
+    }
     const part = fold(text)
     const stem = contentOf(text).length === 1 && LISTS.has(id) ? part.slice(0, 6) : part
     return accepted.some(
@@ -499,7 +554,11 @@ export function checkAnswers(answers, lines) {
     field.doubts = field.doubts.filter(
       ({ text, reason }) =>
         (!MISPLACED.has(reason) || !isElsewhere(id, text)) &&
-        !(reason === REASONS.invented && isFixed(field, text)),
+        !(reason === REASONS.invented && isFixed(field, text)) &&
+        // "No suspender losartán" ya quedó.
+        !(/suspend/i.test(text) && /no suspend/i.test(field.text)) &&
+        // El aviso de urgencia ya quedó, con otras palabras.
+        !(id === 'indicaciones' && /^si .*urgencia/i.test(text) && /(^|\. )si .*urgencia/i.test(field.text)),
     )
 
   if (fields.tratamiento)
