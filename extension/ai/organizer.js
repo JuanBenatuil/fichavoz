@@ -4,7 +4,7 @@
  * menos que pedirle la ficha entera de una vez.
  */
 import { FIELDS } from '../fields.js'
-import { canChange } from './changes.js'
+import { canChange, isMentioned } from './changes.js'
 import { checkAnswers } from './check.js'
 import { planOf } from './plan.js'
 import { rescue } from './rescue.js'
@@ -82,8 +82,8 @@ const readLeftovers = (answer) =>
 export function finish(answers, spoken) {
   const { fields } = checkAnswers(answers, spoken)
   const texts = Object.fromEntries(Object.entries(fields).map(([id, { text }]) => [id, text]))
-  const { plain, asked } = repairTalk(spoken)
-  const missed = rescue(texts, plain, asked).map((item) => ({ ...item, extra: true }))
+  const { lines, plain, asked } = repairTalk(spoken)
+  const missed = rescue(texts, plain, asked, lines).map((item) => ({ ...item, extra: true }))
   const result = checkAnswers([...answers, ...missed], spoken)
   addPlan(result.fields)
   return result
@@ -215,7 +215,8 @@ export function createOrganizer(lesson, isBusy = () => false) {
     for (const question of pending) {
       if (mustStop()) return
       onAsk(question.field.name)
-      answersOf(block).set(question, { answer: await answerTo(session, question.ask), lines: block.lines })
+      const answer = isMentioned(question, block.lines) ? await answerTo(session, question.ask) : 'Nada'
+      answersOf(block).set(question, { answer, lines: block.lines })
     }
   }
 

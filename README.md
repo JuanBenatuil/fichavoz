@@ -61,7 +61,11 @@ con ONNX Runtime Web, sin tarjeta gráfica, y pide 8 GB de memoria.
 
 La extensión corta el audio en las pausas, transcribe cada tramo apenas termina y sigue varias versiones de cada frase
 a la vez, para preferir las que tienen palabras del vocabulario médico. El modelo se comprueba con su huella SHA-256
-antes de usarlo y se libera de la memoria al detener la grabación, porque la IA que ordena también la necesita.
+antes de usarlo. Cargado ocupa 1 GB, y se libera al detener la grabación porque la IA que ordena también necesita memoria.
+
+Con 16 GB o más, las dos están cargadas a la vez: la consulta se va ordenando mientras se graba y las correcciones no
+esperan a que cargue la IA. Con 8 GB la IA se carga al detener; en Ajustes se puede marcar **Ir ordenando mientras se
+graba** para probar si ese computador alcanza.
 
 ## Desarrollo
 

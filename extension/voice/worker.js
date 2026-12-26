@@ -4,13 +4,23 @@ import { createBooster } from './boost.js'
 import { FILES, readFile } from './model.js'
 import { createParakeet, parseTokens } from './parakeet.js'
 import * as ort from './runtime/ort.wasm.min.mjs'
+import { structureOf } from './weights.js'
 
 ort.env.wasm.wasmPaths = new URL('runtime/', import.meta.url).href
 // Deja libres procesadores para Philaxmed y para el resto del computador.
 ort.env.wasm.numThreads = Math.min(4, Math.max(1, Math.floor(navigator.hardwareConcurrency / 2)))
 
-const open = async (file) =>
-  ort.InferenceSession.create(await readFile(file), { executionProviders: ['wasm'] })
+const WEIGHTS = 'pesos'
+async function open(file) {
+  const bytes = await readFile(file)
+  const session = await ort.InferenceSession.create(structureOf(bytes, WEIGHTS), {
+    executionProviders: ['wasm'],
+    externalData: [{ path: WEIGHTS, data: bytes }],
+  })
+  // Ya están copiados. Se devuelven ahora: Chrome puede demorar minutos en hacerlo solo.
+  bytes.buffer.transfer(0)
+  return session
+}
 
 /** Cuánto se inclina hacia el vocabulario: con más, empieza a oír remedios que nadie dijo. */
 const BOOST = 2

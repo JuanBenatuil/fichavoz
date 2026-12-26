@@ -50,6 +50,10 @@ const TOPICS = {
     ),
 }
 
+/** Si de algo no se habló ni una palabra, preguntarlo solo gasta tiempo. El motivo siempre está. */
+export const isMentioned = ({ topic }, lines) =>
+  topic === 'motivo' || !TOPICS[topic] || lines.some((line) => TOPICS[topic](fold(line)))
+
 /**
  * Una respuesta se entiende con la pregunta, que pudo quedar antes: "¿Alergias?" "Al látex". La voz de Chrome no
  * pone puntuación, así que ahí la frase anterior siempre puede ser la pregunta.

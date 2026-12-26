@@ -2,6 +2,7 @@
  * Red de seguridad: datos que un modelo chico se salta y que se reconocen por cómo se dicen, como los
  * remedios, las operaciones, el tabaco y el próximo control. Solo copia trozos de lo que se dijo.
  */
+import { plain } from './repair.js'
 import { CHRONIC, CONDITIONS, EXAMS } from './vocabulary.js'
 import {
   answersNo,
@@ -232,6 +233,26 @@ const FINDING =
 /** La voz no pone comas: "creatinina orina completa" son dos exámenes. */
 export const NEXT_EXAM =
   /(?<!^|[,.(]|(?<!\p{L})(?:con|de|del|una?|y|la|el)) (?=(?:ant[ií]geno|creatinina|orina completa|examen de|urocultivo|ecograf[ií]a|uroflujometr[ií]a|cistoscop[ií]a|hemograma|glicemia|perfil|radiograf[ií]a|audiometr[ií]a|esc[aá]ner|resonancia|pcr|vih|vdrl|tsh|ecotomograf[ií]a|citolog[ií]a)(?!\p{L}))/giu
+/** Aquí empieza lo que tiene que hacer el paciente: "urocultivo toma harta agua", "hemograma no fume". */
+const INSTRUCTION =
+  /(?:^|[ ,]+)(?:(?:y|pero|luego|despues|mientras|tambien),? )?(?:no|tom(?:a|e|ar|ate|ese)(?! de)|beb[ae]|com[ae]|us[ae]|dej[ae]|sig[ae]|sigue|hag[ao]|haz|ven|ponte|evit\w+|descans\w+|repos[ae]|reposo|cuid[ae]\w*|vuelv\w+|volver|veng[ao]|regres[ae]|mant(?:en|ien)\w+|suspend\w+|pong[ao]\w*|aplic\w+|lav(?:a|e|ate|ese)|camin[ae]|llam[ae]\w*|tra(?:e|iga)\w*|recuerd[ae]|acuerdat?e\w*|trat[ae]|nos vemos|control en|(?:te|l[aoe]) (?:veo|espero|dejo|doy|voy|receto|controlo)|si \w+)(?![a-z])/
+/** El nombre del examen, sin lo que se indicó a continuación. Vacío si era solo una indicación. */
+export function examIn(text) {
+  const { index } = fold(text).match(INSTRUCTION) ?? {}
+  // "Tome un examen de orina": la orden es el examen mismo.
+  if (index === undefined || (!index && EXAMS.test(fold(text)))) return text
+  return text.normalize('NFC').slice(0, index).trim()
+}
+/** Tras una coma, completa al examen anterior: "renal, vesical y prostática", "de orina". */
+const COMPLETES = /^(?:(?:y |e )?\p{L}+(?:ic[ao]|al|ar|iv[ao])(?: |$)|(?:con|de|en|sin) )/iu
+/** Con comas se sabe dónde termina lo que se pidió: "urocultivo, ándate tranquilo". */
+function upToLastExam(line) {
+  const pieces = line.split(', ')
+  const last = pieces.findLastIndex((piece) => EXAMS.test(fold(piece)))
+  if (last < 0) return line
+  const end = pieces.findIndex((piece, index) => index > last && !COMPLETES.test(piece))
+  return end < 0 ? line : pieces.slice(0, end).join(', ')
+}
 const RESULT =
   /((?:el |la )?(?:antigeno|psa|creatinina|glicemia|hemoglobina|urocultivo|volumen|proteina c|leucocitos)(?: (?!creatinina|psa|antigeno|glicemia|negativ|positiv)\w+){0,4}?) (?:me )?(?:salio|dio|esta en|estaba en|en|fue|era)(?: en)? (\d+(?:,\d+)?)/
 
@@ -289,7 +310,7 @@ const COMPLAINTS = [
   },
 ]
 
-export function rescue(texts, lines, questions = []) {
+export function rescue(texts, lines, questions = [], punctuated = lines) {
   const topics = topicsOf(lines)
   const found = []
   /** Lo que ya está en la anamnesis, contando lo que se acaba de rescatar. */
@@ -473,16 +494,17 @@ export function rescue(texts, lines, questions = []) {
     // "Le voy a pedir un antígeno, un examen de orina y una ecografía": van varios en una frase.
     if (/(?<!\p{L})(pedir|pido|pidamos|solicit\p{L}+)(?!\p{L})/iu.test(line)) ordering = true
     else if (line && !EXAMS.test(said)) ordering = false
+    const order = plain(upToLastExam(punctuated[index]))
     const ordered =
-      line.match(/(?<!\p{L})(?:pedir|pido|pidamos|h[aá]gase|solicit\p{L}+|quiero)(?!\p{L}) (.+)/iu)?.[1] ??
-      (ordering ? line.replace(/^(?:pero s[ií] |y (?:por .*? )?(?=una? ))/i, '') : null)
+      order.match(/(?<!\p{L})(?:pedir|pido|pidamos|h[aá]gase|solicit\p{L}+|quiero)(?!\p{L}) (.+)/iu)?.[1] ??
+      (ordering ? order.replace(/^(?:pero s[ií] |y (?:por .*? )?(?=una? ))/i, '') : null)
     for (const exam of ordered
       ?.replace(NEXT_EXAM, ', ')
       .split(/,? (?:y )?(?=una? )| y (?!(?:\p{L}+(?:ica|al|ar)|libre)(?:[ ,]|$))|, /iu) ?? []) {
       const pair = exam.match(
         /^(?:una? )?(.+ y (?:\p{L}+(?:ica|al|ar)|libre)(?: con \p{L}+(?: \p{L}+(?:al|ico|ario))?)?)(?= |$)/iu,
       )?.[1]
-      const name = pair ?? until(exam.replace(/^una? /i, '')).replace(/ por .*/i, '')
+      const name = pair ?? examIn(until(exam.replace(/^una? /i, ''))).replace(/ por .*/i, '')
       const topics = contentOf(name)
       if (
         !/^(según|uf|hart|mucho|tanto|esos?|todos?)/i.test(name) &&

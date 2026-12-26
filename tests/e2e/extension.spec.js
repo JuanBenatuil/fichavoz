@@ -291,6 +291,32 @@ test('si la IA falla, la conversación queda y se puede ordenar de nuevo', async
   await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído.')
 })
 
+test('si la IA ya está descargada dice que la carga, aunque Chrome avise de una descarga', async ({
+  panel,
+}) => {
+  await answer(panel, { motivo: 'Dolor de oído' })
+  await panel.evaluate(() => {
+    const create = LanguageModel.create
+    LanguageModel.create = async ({ monitor, ...options }) => {
+      const target = new EventTarget()
+      monitor(target)
+      await new Promise((resolve) => (globalThis.endLoading = resolve))
+      target.dispatchEvent(Object.assign(new Event('downloadprogress'), { loaded: 1 }))
+      await new Promise((resolve) => (globalThis.endLoading = resolve))
+      return create(options)
+    }
+  })
+  await record(panel, 'me duele el oído')
+  await expect(panel.getByText('Cargando la IA en la memoria…')).toBeVisible()
+  await panel.evaluate(() => globalThis.endLoading())
+  await panel.waitForTimeout(200)
+  await expect(panel.getByText('Cargando la IA en la memoria…')).toBeVisible()
+  await expect(panel.getByText('Descargando la IA')).toHaveCount(0)
+  // La IA de las correcciones se carga después con este mismo aviso.
+  await panel.evaluate(() => globalThis.endLoading())
+  await expect(field(panel, 'Motivo de la consulta')).toHaveValue('Dolor de oído.')
+})
+
 test('en un computador sin IA lo explica y deja la conversación', async ({ panel }) => {
   await panel.evaluate(() => {
     globalThis.aiStatus = 'unavailable'
@@ -816,4 +842,26 @@ test('si la IA falla al corregir, no se pierde lo dictado ni cambia la ficha', a
   await fix(panel, 'es el oído izquierdo', '')
   await expect(panel.getByText('“es el oído izquierdo”')).toBeVisible()
   await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído.')
+})
+
+test('la IA para corregir se carga una sola vez, apenas termina de ordenar', async ({ panel }) => {
+  await answer(panel, { motivo: 'Dolor de oído', alergias: 'Penicilina' })
+  await panel.evaluate(() => {
+    const create = LanguageModel.create
+    globalThis.loads = 0
+    LanguageModel.create = async (options) => {
+      globalThis.loads++
+      return create(options)
+    }
+  })
+  await record(panel, 'me duele el oído soy alérgico a la penicilina')
+  await expect(panel.getByRole('alert')).toBeVisible(SLOW)
+  expect(await panel.evaluate(() => globalThis.loads)).toBe(2)
+  await fix(
+    panel,
+    'no es alérgico a la penicilina es a la dipirona',
+    'cambiar | Alergias | Penicilina | Dipirona',
+  )
+  await expect(panel.getByText('Cambié esto')).toBeVisible(SLOW)
+  expect(await panel.evaluate(() => globalThis.loads)).toBe(2)
 })

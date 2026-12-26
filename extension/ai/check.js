@@ -12,6 +12,7 @@ import {
   NEXT_EXAM,
   decisionsIn,
   doseAfter,
+  examIn,
   isDiagnosis,
   isMixed,
   isPrescription,
@@ -728,7 +729,7 @@ export function checkAnswers(answers, lines) {
       const written =
         // Un resultado que trajo el paciente no es parte del examen que se pide.
         id === 'examenes'
-          ? statement
+          ? examIn(statement)
               // "Vuelva en un mes con la poligrafía", "la veo con los exámenes": es el control.
               .replace(
                 /^(?:[lt][aoe] veo|nos vemos|vuelva|venga|control)(?!\p{L}).*? con (?:los? |las? |el )?/iu,

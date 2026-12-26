@@ -23,12 +23,40 @@ export async function findLocalVoice() {
 
 export const installLocalVoice = download
 
+const createWorker = () => new Worker(new URL('worker.js', import.meta.url), { type: 'module' })
+
+/** Cuánto se guarda cargada sin usarla: ocupa 1 GB. */
+const SPARE_LIFE = 4 * 60_000
+/** La voz ya cargada para la próxima grabación: { worker, timer }, o null. */
+let spare = null
+
+/** Carga la voz por adelantado: lo que se dicte corto, como una corrección, no la espera. */
+export function warmUpLocalVoice() {
+  if (spare) return
+  const worker = createWorker()
+  const drop = () => {
+    worker.terminate()
+    if (spare?.worker === worker) spare = null
+  }
+  worker.onmessage = ({ data }) => data.error && drop()
+  worker.onerror = drop
+  spare = { worker, timer: setTimeout(drop, SPARE_LIFE) }
+}
+
+function takeWorker() {
+  if (!spare) return createWorker()
+  const { worker, timer } = spare
+  clearTimeout(timer)
+  spare = null
+  return worker
+}
+
 /**
  * @param {{ stream: MediaStream, onInterim(text: string): void, onFinal(text: string): void, onFinishing(left: number): void,
  *   onStop(error: string | null): void }} options
  */
 export function startLocalRecorder({ stream, onInterim, onFinal, onFinishing, onStop }) {
-  const worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module' })
+  const worker = takeWorker()
   let context = null
   let stopping = false
   let ended = false

@@ -5,7 +5,13 @@ import { contentOf, sameWord, words } from '../ai/words.js'
 import { FIELDS } from '../fields.js'
 import { toRecord } from '../history/record.js'
 import { findFolder, keep } from '../history/store.js'
-import { MEGABYTES, findLocalVoice, installLocalVoice, startLocalRecorder } from '../voice/local.js'
+import {
+  MEGABYTES,
+  findLocalVoice,
+  installLocalVoice,
+  startLocalRecorder,
+  warmUpLocalVoice,
+} from '../voice/local.js'
 import { findVoice, installVoice, startRecorder } from '../voice/recorder.js'
 import { QUIETEST, closeMicrophone, explain, openMicrophone, watchLevel } from '../voice/microphone.js'
 import { createMeter } from './meter.js'
@@ -77,6 +83,10 @@ let downloading = false
 let voiceHints = null
 /** La IA, que se carga al apretar Grabar y va ordenando mientras se conversa. Promesa, o null si no se ha pedido. */
 let organizer = null
+/** La misma IA con la lección de corregir. Promesa, o null si no se ha pedido. */
+let corrector = null
+/** Cuándo se usó la IA por última vez. */
+let aiUsedAt = -Infinity
 let organizing = false
 /** Dictando correcciones, y lo que se lleva dicho. */
 let fixing = false
@@ -92,14 +102,24 @@ let autoFill = true
 let leftConsultation = true
 
 /**
- * GB para tener la voz precisa y la IA cargadas a la vez, y así ordenar mientras se graba. Medido con 8: Chrome
- * se queda sin memoria y cierra pestañas, y una puede ser la ficha. Ahí la IA se carga al terminar.
+ * GB para tener la voz precisa y la IA cargadas a la vez, y así ordenar mientras se graba. Con 8, Chrome llegó a
+ * quedarse sin memoria y a cerrar pestañas, y una puede ser la ficha. Ahí la IA se carga al terminar, salvo que
+ * se marque en Ajustes.
  */
 const MEMORY_FOR_BOTH = 16
+let workAhead = navigator.deviceMemory >= MEMORY_FOR_BOTH
+
+/** Si la IA puede estar cargada junto con la voz. */
+const canShareMemory = () => !isPrecise() || workAhead
+
+/** Medido: al cerrarla, Chrome la deja en la memoria cerca de un minuto, y pedirla antes de eso es inmediato. */
+const AI_STAYS = 40_000
+const isAILoaded = () => Date.now() - aiUsedAt < AI_STAYS
 
 const isPrecise = () => precise === 'available' && usePrecise
 
 const IDLE = ''
+const LOADING_AI = 'Cargando la IA en la memoria…'
 /** Sin ningún sonido por este tiempo, el micrófono puede estar desconectado o silenciado. */
 const SILENCE = 20_000
 const PAGE_STATES = {
@@ -317,15 +337,14 @@ async function finishFix() {
   showLive('Entendiendo la corrección…')
   render()
   let result = null
-  let lesson = null
+  const wasLoaded = Boolean(corrector)
   try {
     await takeFromPage()
-    lesson = await prepareAI((loaded) => showLive(`Descargando la IA, una sola vez: ${Math.round(loaded * 100)} %`), CORRECTION_LESSON) // prettier-ignore
-    result = await understand(lesson, draft.texts, said)
+    result = await askCorrector(said)
+    // Pudo fallar por falta de memoria, con la voz todavía cargada.
+    if (!result && wasLoaded) result = await askCorrector(said)
   } catch (error) {
-    console.error('No se pudo entender la corrección', error)
-  } finally {
-    lesson?.destroy()
+    console.error('No se pudo leer la ficha', error)
   }
   organizing = false
   fixing = false
@@ -352,6 +371,35 @@ async function finishFix() {
     if (!asks.length && !ignored.length) $('outcome').textContent = 'No oí nada que corregir.'
   }
   scrollTo(0, 0)
+}
+
+function loadCorrector() {
+  corrector ??= prepareAI(showDownload, CORRECTION_LESSON).catch((error) => {
+    console.warn('No se pudo cargar la IA', error)
+    return null
+  })
+  return corrector
+}
+
+async function unloadCorrector() {
+  const loaded = corrector
+  corrector = null
+  ;(await loaded)?.destroy()
+}
+
+/** Los cambios que pide lo dictado, o null si la IA no pudo. */
+async function askCorrector(said) {
+  const lesson = await loadCorrector()
+  let result = null
+  try {
+    result = lesson && (await understand(lesson, draft.texts, said))
+  } catch (error) {
+    console.error('No se pudo entender la corrección', error)
+  }
+  if (lesson) aiUsedAt = Date.now()
+  // Si se puede, queda lista para la próxima corrección.
+  if (!result || !canShareMemory()) await unloadCorrector()
+  return result
 }
 
 function addLine(spoken) {
@@ -385,6 +433,7 @@ function applyAnswers({ fields, unused }) {
 
 function clearDraft() {
   unloadAI()
+  unloadCorrector()
   draft = emptyDraft()
   reviewing = false
   save()
@@ -683,11 +732,15 @@ function summarize(byField) {
 
 // ---------- Ordenar la conversación ----------
 
+/** Chrome avisa "100 %" también cuando la IA ya estaba descargada y recién la está cargando. */
+function showDownload(loaded) {
+  if (!organizing || aiStatus === 'available') return
+  showLive(loaded < 1 ? `Descargando la IA, una sola vez: ${Math.round(loaded * 100)} %` : LOADING_AI)
+}
+
 /** Se llama al apretar Grabar: así se va ordenando mientras se conversa, y Chrome solo deja descargar la IA tras un clic. */
 function loadAI() {
-  organizer ??= prepareAI((loaded) => {
-    if (organizing) showLive(`Descargando la IA, una sola vez: ${Math.round(loaded * 100)} %`)
-  })
+  organizer ??= prepareAI(showDownload)
     .then((session) => createOrganizer(session, () => (recorder?.pending() ?? 0) > 1))
     .catch((error) => {
       console.warn('No se pudo cargar la IA', error)
@@ -714,6 +767,7 @@ async function askAI() {
   } catch (error) {
     console.error('No se pudo ordenar', error)
   } finally {
+    if (ready) aiUsedAt = Date.now()
     await unloadAI()
   }
 }
@@ -721,7 +775,7 @@ async function askAI() {
 async function organizeTalk() {
   organizing = true
   $('outcome').textContent = ''
-  showLive('Preparando la IA…')
+  showLive(LOADING_AI)
   render()
   const startedAt = Date.now()
   const wasLoaded = Boolean(organizer)
@@ -734,6 +788,11 @@ async function organizeTalk() {
   if (answers) {
     draft.seconds = Math.round((Date.now() - startedAt) / 1000)
     applyAnswers(answers)
+    // Lo que sigue suele ser una corrección corta: con la IA y la voz ya cargadas, no se espera por ellas.
+    if (filledIds().length && canShareMemory()) {
+      loadCorrector()
+      if (isPrecise()) warmUpLocalVoice()
+    }
   }
   showLive(answers ? IDLE : (AI_FAILED[aiStatus] ?? AI_FAILED.available), answers ? '' : 'is-error')
   $('talk').open = !answers
@@ -751,6 +810,12 @@ const micPermission = () => navigator.permissions.query({ name: 'microphone' })
 
 const askPermission = () => chrome.tabs.create({ url: chrome.runtime.getURL('voice/permission.html') })
 
+/** No se dictó nada. */
+function stopFixing() {
+  fixing = false
+  if (!canShareMemory()) unloadCorrector()
+}
+
 async function toggleFix() {
   if (recorder) return recorder.stop()
   fixing = true
@@ -758,7 +823,7 @@ async function toggleFix() {
   $('outcome').textContent = ''
   await toggleRecording()
   // No se pudo abrir el micrófono.
-  if (!recorder) fixing = false
+  if (!recorder) stopFixing()
   render()
 }
 
@@ -772,8 +837,13 @@ async function toggleRecording() {
 }
 
 async function prepareRecording() {
-  if (!fixing && (!isPrecise() || navigator.deviceMemory >= MEMORY_FOR_BOTH || aiStatus !== 'available'))
-    loadAI()
+  const canLoadAI = canShareMemory() || aiStatus !== 'available'
+  if (fixing) {
+    if (canLoadAI || isAILoaded()) loadCorrector()
+  } else {
+    unloadCorrector()
+    if (canLoadAI) loadAI()
+  }
   await refresh() // La conversación queda atado al paciente que está en pantalla ahora.
 
   if ((await micPermission()).state !== 'granted') {
@@ -856,7 +926,7 @@ async function record(start, describe) {
       if (!fixing) draft.voice = describe()
       recorder = null
       if (fixing && dictation.length) return finishFix()
-      fixing = false
+      if (fixing) stopFixing()
       if (error && wasPrecise) checkPrecise()
       showLive(error ?? IDLE, error ? 'is-error' : '')
       render()
@@ -873,6 +943,8 @@ async function checkPrecise() {
   precise = await findLocalVoice()
   $('precise').hidden = precise !== 'downloadable'
   $('precise-choice').hidden = precise !== 'available'
+  $('ahead-choice').hidden = !isPrecise()
+  $('ahead').checked = workAhead
   $('precise-use').checked = usePrecise
   if (!downloading) $('precise-text').textContent = PRECISE_OFFER
 }
@@ -976,10 +1048,11 @@ async function refresh() {
 }
 
 async function start() {
-  const stored = await chrome.storage.local.get(['draft', 'autoFill', 'usePrecise'])
+  const stored = await chrome.storage.local.get(['draft', 'autoFill', 'usePrecise', 'workAhead'])
   draft = { ...draft, ...stored.draft }
   autoFill = stored.autoFill ?? autoFill
   usePrecise = stored.usePrecise ?? usePrecise
+  workAhead = stored.workAhead ?? workAhead
   $('auto').checked = autoFill
   buildFields()
   renderFixes()
@@ -1031,6 +1104,10 @@ async function start() {
     chrome.storage.local.set({ usePrecise })
     checkVoice()
   })
+  $('ahead').addEventListener('change', () => {
+    workAhead = $('ahead').checked
+    chrome.storage.local.set({ workAhead })
+  })
   $('reload').addEventListener('click', () => chrome.runtime.reload())
   $('report-image').addEventListener('click', () =>
     copyReport({ 'image/png': reportImage(buildReport()) }, 'Imagen copiada. Pégala con Ctrl+V.'),
@@ -1051,6 +1128,9 @@ async function start() {
       precise: isPrecise() ? 'en uso' : precise,
       voiceHints,
       ai: aiStatus,
+      memory: navigator.deviceMemory,
+      workAhead,
+      seconds: draft.seconds,
       page: await diagnosePage(),
     }
     await copy(JSON.stringify(report, null, 2), 'Diagnóstico copiado. Pégalo en un mensaje.', 'settings-done')

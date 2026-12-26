@@ -465,7 +465,7 @@ const clean = (line) =>
     .trim()
 
 /** Sin puntuación, para reconocer frases sin importar dónde puso las comas la voz. */
-const plain = (line) =>
+export const plain = (line) =>
   line
     .replace(/[¿?¡!…"]/g, '')
     .replace(/[,;:.](?!\d)/g, ' ')

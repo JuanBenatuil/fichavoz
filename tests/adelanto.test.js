@@ -155,3 +155,12 @@ test('una alergia o un remedio que se corrige mucho después no queda junto al n
   const ruledOut = ['Mi papá tuvo cáncer.', 'Esto no es cáncer, es una hiperplasia.']
   assert.deepEqual(repairTalk(ruledOut).lines, ruledOut)
 })
+
+test('de lo que no se habló no se pregunta', async () => {
+  const { lesson, asked } = fakeLesson({ [SYMPTOMS]: () => 'Dolor de espalda' })
+  const { fields } = await createOrganizer(lesson).finish(['Me duele la espalda.', 'Haga reposo.'])
+  assert.match(fields.anamnesis.text, /espalda/)
+  assert.ok(asked.includes(SYMPTOMS) && asked.includes(TREATMENT))
+  assert.ok(!asked.includes(askOf('¿Qué enfermedades tienen')))
+  assert.ok(!asked.includes(ALLERGY))
+})

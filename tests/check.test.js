@@ -520,3 +520,18 @@ test('corrige exámenes y frases médicas mal oídas sin tocar las que se parece
     'No, piscina no por dos semanas.',
   ])
 })
+
+test('un examen no se lleva la indicación que viene después', () => {
+  const exams = (line, answer = 'nada') =>
+    finish([{ id: 'examenes', answer }], ['Me arde al orinar.', line]).fields.examenes.text
+  const visit = 'Tienes una cistitis, te voy a pedir urocultivo, toma harta agua y te veo en una semana.'
+  for (const answer of ['nada', 'Urocultivo', 'Urocultivo toma harta agua', 'Urocultivo\nToma harta agua'])
+    assert.equal(exams(visit, answer), 'Urocultivo.')
+  assert.equal(exams('Le voy a pedir un hemograma evite el alcohol y vuelva en un mes'), 'Hemograma.')
+  assert.equal(exams('Le pido una ecografía renal, ándate tranquilo a la casa.'), 'Ecografía renal.')
+  assert.equal(
+    exams('Le pido una ecografía renal, vesical y prostática, y un hemograma.'),
+    'Ecografía renal vesicoprostática. Hemograma.',
+  )
+  assert.equal(exams('Tome un examen de orina y no haga fuerza.', 'Examen de orina'), 'Examen de orina.')
+})
