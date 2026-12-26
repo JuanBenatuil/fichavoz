@@ -644,7 +644,7 @@ export const CONSULTAS = [
       medicamentos: /losartán[^]*metformina/i,
     },
     never: {
-      anamnesis: /semana|septiembre|derecho|8,4|\b40\b|fuerte|vesícula/i,
+      anamnesis: /(^|\. )(refiere )?ardor|semana|septiembre|derecho|8,4|\b40\b|fuerte|vesícula/i,
       hipotesis: /cáncer/i,
       examenes: /escáner|8,4|4,8/i,
       tratamiento: /finasterida/i,
@@ -762,7 +762,8 @@ export const CONSULTAS = [
     },
     never: {
       motivo: /semana|resfrío/i,
-      anamnesis: /semana|septiembre|derecho|\b40\b|chorro fuerte|vesícula|niega[^.]*sangre/i,
+      anamnesis:
+        /(^|\. )(refiere )?ardor|semana|septiembre|derecho|\b40\b|chorro fuerte|vesícula|niega[^.]*sangre/i,
       hipotesis: /cáncer/i,
       examenes: /escáner|4,8|3,1/i,
       tratamiento: /finasterida|en la mañana/i,

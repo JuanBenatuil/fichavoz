@@ -8,7 +8,7 @@
 import { FIELDS } from '../fields.js'
 import { EXAMS } from './vocabulary.js'
 import { repairTalk } from './repair.js'
-import { isMixed, isPrescription } from './rescue.js'
+import { isDiagnosis, isMixed, isPrescription } from './rescue.js'
 import {
   NEGATIVE,
   answersNo,
@@ -99,6 +99,7 @@ const statementsOf = (answer) =>
         .replace(/\p{L}*[áéóú]\p{L}*[aei]rse(?!\p{L})/giu, (verb) =>
           verb.normalize('NFD').replace(/\u0301/g, ''),
         )
+        .replace(/(\d)\.(?=\d)/g, '$1,')
         .replace(/^sí, /i, '')
         .replace(/^presión( alta)?$/i, 'Hipertensión'),
     )
@@ -127,6 +128,8 @@ const tidy = {
       /^(?:(?:me|le|la|lo) )?(?:operaron|operad[oa]|sacaron) (?:de )?(?:la |el |las |los |una |un )?/i,
       '',
     ),
+  /** "Hipertensión: Losartán de 50." */
+  medicamentos: (text) => (drugsIn(text.split(': ')[0]).length ? text : text.replace(/^[\p{L} ]+: /u, '')),
   familiares: (text) =>
     text.replace(/^familiar: (.+) \((\p{L}+)\)$/iu, '$2: $1').replace(/^famili\p{L}+: (?=.+: )/iu, ''),
 }
@@ -276,6 +279,7 @@ const isRuledOut = (text, talk) => {
     common.length > 0 &&
     !/descart/.test(fold(text)) &&
     common.every((index) => {
+      if (isDiagnosis(talk.lines[index], text)) return false
       const near = fold(talk.lines.slice(index, index + 3).join(' '))
       return /\bno (me )?(parece|creo|pienso)\b/.test(near) || isAboutFamily(talk.lines[index])
     })
@@ -348,7 +352,9 @@ function problemOf(id, text, talk, sources, isFinding) {
       isDenied(index) ||
       // "Al ibuprofeno sí, a la penicilina no".
       ((id === 'alergias' || SYMPTOM.test(word)) &&
-        new RegExp(`\\b${word} no\\b(?! (mucho|tanto|se|mas))`).test(fold(talk.lines[index]))) ||
+        new RegExp(`\\b${word === 'ardor' ? 'ard\\w+' : word} no\\b(?! (mucho|tanto|se|mas))`).test(
+          fold(talk.lines[index]),
+        )) ||
       (SYMPTOM.test(word) &&
         new RegExp(`\\b(no|sin|ni) (\\w+ ){0,2}${word}\\b`).test(fold(talk.lines[index])))
     const isDeniedWord = (word) => placesOf(word).every(isDeniedAt(word))
@@ -398,7 +404,12 @@ export function checkAnswers(answers, lines) {
     const places = drugsIn(text).flatMap(talk.find)
     return places.length > 0 && places.every((index) => isPrescription(talk.lines[index]))
   }
-  for (const { id: asked, prefix = '', answer, extra = false, unsure = false } of answers) {
+  /** La IA puso entre las enfermedades de antes lo que el médico recién diagnosticó. */
+  const isNewDiagnosis = (text) => {
+    const places = sourcesOf(text, talk)
+    return places.length > 0 && places.every((index) => isDiagnosis(talk.lines[index], text))
+  }
+  for (const { id: asked, prefix = '', answer, extra = false, unsure = false, longer = false } of answers) {
     fields[asked] ??= { text: '', sources: [], doubts: [] }
     // Si parte de una lista es inventada, lo que sí se dijo no se pierde.
     const statements = statementsOf(fixHearing(answer)).flatMap((text) =>
@@ -414,7 +425,9 @@ export function checkAnswers(answers, lines) {
           ? 'examenes'
           : asked === 'tratamiento' && /^evit/i.test(statement)
             ? 'indicaciones'
-            : asked
+            : asked === 'enfermedades' && isNewDiagnosis(statement)
+              ? 'hipotesis'
+              : asked
       const field = (fields[id] ??= { text: '', sources: [], doubts: [] })
       const written =
         // Un resultado que trajo el paciente no es parte del examen que se pide.
@@ -438,7 +451,9 @@ export function checkAnswers(answers, lines) {
                   ? statement.replace(/^l[ao] ve[ro] en (.+?)(?: si .*)?$/i, 'Control en $1')
                   : id === 'enfermedades'
                     ? tidy.enfermedades(statement)
-                    : statement
+                    : id === 'medicamentos'
+                      ? tidy.medicamentos(statement)
+                      : statement
       if (!written || (id === 'anamnesis' && /^(ya )?(no|sí|si|eso|nada)$/i.test(written))) continue
       const text = written[0].toUpperCase() + written.slice(1)
       if (/^examen/i.test(prefix) && (!hasFinding(text) || /\bcalculos?\b/.test(fold(text)))) continue
@@ -448,7 +463,7 @@ export function checkAnswers(answers, lines) {
       // Repetido en el mismo campo, o un remedio que además aparece como indicación.
       if (others.includes(id) || (id === 'indicaciones' && others.includes('tratamiento'))) continue
       // Lo de la segunda vuelta que ya está dicho con otras palabras no se repite.
-      if (extra && id !== 'familiares' && !isNegative(text) && isKnown(id, text)) continue
+      if (extra && !longer && id !== 'familiares' && !isNegative(text) && isKnown(id, text)) continue
       if (id === 'indicaciones' && !isNegative(text) && !/^evit/i.test(text) && isPrescribed(text)) continue
       const sources = sourcesOf(text, talk)
       const problem = problemOf(id, text, talk, sources, /^examen/i.test(prefix))
@@ -465,7 +480,8 @@ export function checkAnswers(answers, lines) {
       if (problem) {
         // Si no se dijo ni una palabra de esto, no hay nada que confirmar.
         const isBaseless = contentOf(text).every((word) => isNumber(word) || !talk.find(word).length)
-        if (problem === 'invented' && (isBaseless || text === 'Toma alcohol') && !RISKY.has(id)) continue
+        const isShown = RISKY.has(id) && (id === 'alergias' || /\d/.test(text) || drugsIn(text).length)
+        if (problem === 'invented' && (isBaseless || text === 'Toma alcohol') && !isShown) continue
         if (!extra) field.doubts.push({ text, reason: REASONS[problem], sources })
         continue
       }

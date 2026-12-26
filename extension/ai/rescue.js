@@ -84,6 +84,14 @@ const SMOKED = /\b(fumaba|fume|dej[eo])\b/
 const NEXT_VISIT =
   /\b(nos vemos|control|controlo|vuelv[ae]|venga|l[ao] veo|volver)\b.*?\b(?:en|dentro de) ((?:\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince) (?:dias?|semanas?|mes(?:es)?|anos?))\b/
 
+/** El médico está diciendo qué cree que es, no lo que el paciente ya tenía. */
+const DIAGNOSED =
+  /\b(?:lo mas probable|probablemente|compatible con|esto (?:es|parece))\b.*|^(?:usted )?tiene una? .*/
+export const isDiagnosis = (line, text) => {
+  const said = /\bmi \w+/.test(fold(line)) ? '' : (fold(line).match(DIAGNOSED)?.[0] ?? '')
+  return Boolean(said) && contentOf(text).every((word) => words(said).some((w) => sameWord(word, w)))
+}
+
 /** Después de negar, nombró algo. */
 export const isMixed = (reply) => /\b(si|pero|salvo|excepto|solo|menos)\b/.test(reply)
 
@@ -143,6 +151,12 @@ export function rescue(texts, lines) {
   /** El médico sigue enumerando exámenes en la frase siguiente. */
   let ordering = false
   const has = (id, word) => words(texts[id] ?? '').some((other) => sameWord(word, other))
+  /** La IA anotó "antígeno" y se pidió "antígeno total y libre". */
+  const isLonger = (name) =>
+    (texts.examenes ?? '')
+      .split('. ')
+      .map((exam) => fold(exam).replace(/\.$/, ''))
+      .some((exam) => exam.length > 4 && exam.length < name.length && fold(name).includes(exam))
   const somewhere = (word) => Object.keys(texts).some((id) => has(id, word))
 
   lines.forEach((line, index) => {
@@ -297,9 +311,9 @@ export function rescue(texts, lines) {
         !/^(según|uf|hart|mucho|tanto|esos?|todos?)/i.test(name) &&
         EXAMS.test(fold(name)) &&
         topics.length < 6 &&
-        !topics.some((word) => has('examenes', word))
+        (!topics.some((word) => has('examenes', word)) || isLonger(name))
       )
-        found.push({ id: 'examenes', answer: name })
+        found.push({ id: 'examenes', answer: name, longer: isLonger(name) })
     }
 
     // Desde cuándo: lo primero que cuenta el paciente.
@@ -323,7 +337,7 @@ export function rescue(texts, lines) {
     if (suspected && !texts.hipotesis)
       found.push({ id: 'hipotesis', answer: `Descartar ${until(suspected)}` })
     // Un diagnóstico que la IA no vio se ofrece, pero lo confirma el médico.
-    const diagnosis = line.match(/(?:parece|puede ser|debe ser|tiene|es) (?:un |una )(.+)/i)?.[1]
+    const diagnosis = line.match(/(?:parece|puede ser|debe ser|tiene|sea|es) (?:un |una )(.+)/i)?.[1]
     if (
       diagnosis &&
       !texts.hipotesis &&
@@ -331,7 +345,11 @@ export function rescue(texts, lines) {
       !/\bmi \w+/.test(said) &&
       CONDITION.test(fold(until(diagnosis)))
     )
-      found.push({ id: 'hipotesis', answer: until(diagnosis), unsure: true })
+      found.push({
+        id: 'hipotesis',
+        answer: until(diagnosis).replace(/ (?:es|o sea|muy|bastante) .*/i, ''),
+        unsure: !isDiagnosis(line, until(diagnosis)),
+      })
 
     for (const [pattern, name, known] of DENIED_HERE)
       if (pattern.test(said) && !known.test(fold(texts.anamnesis ?? '')))

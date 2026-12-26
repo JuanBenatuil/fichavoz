@@ -356,3 +356,27 @@ test('agrega cuándo se toma un remedio si la IA lo dejó fuera', () => {
   const field = check('medicamentos', 'Losartán de 50\nMetformina de 850', talk('medicion'))
   assert.equal(field.text, 'Losartán de 50 en la mañana\nMetformina de 850')
 })
+
+test('lo que el médico recién diagnosticó va en Hipótesis, aunque la IA lo ponga entre las enfermedades', () => {
+  const { fields } = finish(
+    [{ id: 'enfermedades', answer: 'Hipertenso\nHiperplasia prostática benigna' }],
+    talk('medicion'),
+  )
+  assert.equal(fields.hipotesis.text, 'Hiperplasia prostática benigna.')
+  assert.doesNotMatch(fields.enfermedades.text, /hiperplasia/i)
+})
+
+test('no anota ardor si contestó "arder no" en la misma frase', () => {
+  assert.equal(check('anamnesis', 'Ardor', talk('correcciones')).text, '')
+})
+
+test('el diagnóstico queda aunque en la misma frase se descarte otra cosa', () => {
+  accepts('hipotesis', 'Hiperplasia prostática benigna', talk('correcciones'))
+})
+
+test('completa un examen que la IA dejó a medias', () => {
+  const { fields } = finish([{ id: 'examenes', answer: 'Antígeno\nUrocultivo' }], talk('medicion'))
+  assert.match(fields.examenes.text, /^Creatinina|Antígeno total y libre/)
+  assert.match(fields.examenes.text, /Orina completa con urocultivo/)
+  assert.doesNotMatch(fields.examenes.text, /Antígeno\.|(^|\. )Urocultivo/)
+})
