@@ -222,7 +222,8 @@
     if (number >= 1 && number <= 3)
       return `Control en ${number} ${number === 1 ? unit : unit === 'mes' ? 'meses' : 'semanas'}`
     if (/^control con (los )?examenes$/.test(said)) return 'Control con exámenes'
-    if (/^(tom(a|e|ar) |beber )?(abundantes?|muchos?|hartos?) liquidos?$/.test(said)) return 'Con abundante líquido'
+    if (/^(tom(a|e|ar) |beber )?(abundantes?|muchos?|hartos?) liquidos?$/.test(said))
+      return 'Con abundante líquido'
     if (/^(tom(a|e|ar) |beber )(abundante|mucha|harta) agua$/.test(said)) return 'Con abundante líquido'
     const [, cold] =
       said.match(/^(?:aplicar |poner(?:se)? |usar )?(hielo|calor)(?: local| en la zona)?$/) ?? []
