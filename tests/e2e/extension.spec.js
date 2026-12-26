@@ -102,10 +102,12 @@ const test = base.extend({
 })
 
 const box = (page, name) => page.locator(`[data-test=${name}]`)
+/** Lo que hay en una lista permanente de la ficha. */
+const items = (chart, list) => chart.locator(`.permanentInformationWidget-${list}Widget .objectDiv-label`)
 const field = (panel, name) => panel.getByLabel(name, { exact: true })
 const say = (panel, text, isFinal) => panel.evaluate(([t, f]) => globalThis.say(t, f), [text, isFinal])
 
-/** Lo que responderá la IA, por campo. Anamnesis tiene dos preguntas: lo que contó y el examen físico. */
+/** Lo que responderá la IA, por campo. Anamnesis tiene tres preguntas: lo que contó, sus hábitos y el examen físico. */
 const answer = (panel, byField) =>
   panel.evaluate(
     (answers) => Object.assign(globalThis.aiAnswers, answers),
@@ -128,10 +130,9 @@ const record = async (panel, ...phrases) => {
 
 test('reparte una conversación libre, la escribe en la ficha y pide revisar', async ({ chart, panel }) => {
   await expect(panel.getByRole('heading', { level: 1 })).toHaveText('Paciente Ficticia Uno')
-  const clicksBefore = await chart.evaluate(() => window.clicks.length)
   await answer(panel, {
     motivo: 'Nariz tapada',
-    anamnesis: ['Hace dos semanas\nNiega alergia a medicamentos', 'Tabique desviado a la derecha'],
+    anamnesis: ['Hace dos semanas\nNiega alergia a medicamentos', '', 'Tabique desviado a la derecha'],
     hipotesis: 'Sinusitis',
     examenes: 'Lavados nasales',
     tratamiento: 'Lavados nasales',
@@ -152,7 +153,7 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
 
   const review = panel.getByRole('alert')
   await expect(review).toContainText('Revisa todos los campos antes de terminar la consulta.')
-  await expect(review).toContainText('Falta pasar a mano: Hipótesis diagnóstica, Indicaciones, Alergias.')
+  await expect(review).toContainText('Lo que se escribió ya está en Philaxmed.')
   await expect(review).toContainText('Hay dudas marcadas abajo.')
   await panel.screenshot({ path: 'test-results/revision.png', fullPage: true })
 
@@ -161,20 +162,56 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
     'Hace dos semanas.\nExamen físico: Tabique desviado a la derecha.',
   )
   await expect(box(chart, 'tratamiento')).toHaveValue('Lavados nasales.')
-  for (const name of ['hipotesis', 'examenes', 'notas', 'permanente'])
-    await expect(box(chart, name)).toHaveValue('')
-  expect(await chart.evaluate(() => window.clicks.length)).toBe(clicksBefore)
+  await expect(box(chart, 'hipotesis')).toHaveText('• Sinusitis')
+  await expect(box(chart, 'indicaciones')).toHaveAttribute('title', 'Control en 10 días')
+  await expect(items(chart, 'allergies')).toHaveText(['• Penicilina, ronchas'])
+  await expect(items(chart, 'seriousDiseases')).toHaveCount(0)
+  for (const name of ['examenes', 'notas', 'permanente']) await expect(box(chart, name)).toHaveValue('')
+  // Solo aprieta botones que abren o guardan esos campos: nunca "Terminar Consulta" ni la receta.
+  expect(await chart.evaluate(() => window.clicks)).toEqual([
+    'new',
+    'objectDivWidget-addButton',
+    'newConsultation-focusButton',
+    'indications',
+  ])
 
   // Lo que la IA inventó no se escribe, pero se ve. Y cada dato muestra la frase de donde salió.
   await expect(panel.getByText('No escribí “Niega alergia a medicamentos”.')).toBeVisible()
   await expect(panel.getByText('No escribí “Diabetes”.')).toBeVisible()
   await expect(panel.getByText('“sí a la penicilina me salen ronchas”', { exact: true })).toBeVisible()
   await panel.getByText('Conversación', { exact: true }).click()
-  await expect(panel.locator('.is-unused')).toHaveText(['qué la trae por acá', 'es alérgica a algo'])
+  await expect(panel.locator('.is-unused')).toHaveText(['qué la trae por acá'])
 
   await panel.getByRole('button', { name: 'Ya revisé todo' }).click()
   await expect(field(panel, 'Motivo de la consulta')).toHaveValue('')
   await expect(panel.locator('#talk')).toBeHidden()
+})
+
+test('agrega a las listas sin repetir, y lo dudoso entra solo con "Agregar"', async ({ chart, panel }) => {
+  await answer(panel, {
+    enfermedades: ['Hipertensión\nAsma', 'Vesícula'],
+    familiares: 'Mamá: diabetes',
+    medicamentos: 'Losartán de 50',
+  })
+  await record(
+    panel,
+    'soy hipertensa tomo losartán de 50 y me operaron de la vesícula',
+    'mi mamá tiene diabetes',
+  )
+  await expect(panel.getByRole('alert')).toContainText('se borra ahí mismo')
+  await expect(items(chart, 'seriousDiseases')).toHaveText(['• Hipertensión', '• Operación: Vesícula'])
+  await expect(items(chart, 'familiarDiseases')).toHaveText(['• Madre: Diabetes'])
+  await expect(items(chart, 'medicineConsumption')).toHaveText(['• Losartán de 50'])
+  await expect(panel.getByText('Agregado a la lista')).toHaveCount(3)
+
+  await panel.getByRole('button', { name: 'Agregar “Asma” a Enfermedades y cirugías' }).click()
+  await expect(items(chart, 'seriousDiseases')).toHaveText([
+    '• Hipertensión',
+    '• Operación: Vesícula',
+    '• Asma',
+  ])
+  await expect(items(chart, 'medicineConsumption')).toHaveCount(1)
+  await expect(panel.getByText('No escribí “Asma”.')).toBeHidden()
 })
 
 test('al seguir grabando ordena todo de nuevo sin tocar lo corregido a mano', async ({ chart, panel }) => {
@@ -236,9 +273,9 @@ test('un borrador con algo sin pasar avisa al abrir otra consulta del mismo paci
   chart,
   panel,
 }) => {
-  await answer(panel, { motivo: 'Dolor de oído', hipotesis: 'Otitis' })
-  await record(panel, 'me duele el oído', 'es una otitis')
-  await expect(panel.getByRole('alert')).toContainText('Hipótesis diagnóstica')
+  await answer(panel, { motivo: 'Dolor de oído', examenes: 'Audiometría' })
+  await record(panel, 'me duele el oído', 'hágase una audiometría')
+  await expect(panel.getByRole('alert')).toContainText('Falta pasar a mano: Exámenes.')
   await chart.getByRole('button', { name: 'Terminar Consulta' }).click()
   await expect(panel.getByText('Estás viendo consultas anteriores')).toBeVisible()
   await chart.getByRole('button', { name: 'Nueva Consulta' }).click()

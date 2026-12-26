@@ -13,7 +13,9 @@ conviene usarla con pacientes reales.
 ## Qué hace
 
 - **Entiende una conversación.** Nadie nombra los campos: la IA de Chrome (Gemini Nano) responde una pregunta corta por dato, como “¿qué remedios recetó hoy el médico?”.
-- **Desconfía de la IA.** Cada dato se compara con lo que se dijo. Lo inventado, lo que nadie negó o lo que va en otro campo no se escribe: queda como duda.
+- **Desconfía de la IA.** Cada dato se compara con lo que se dijo. Las negaciones, remedios, dosis, alergias o diagnósticos que nadie dijo no se escriben: quedan como duda, y el médico los agrega con un botón si son correctos.
+- **Corrige lo mal oído.** “Nasofiroscopia” pasa a ser nasofibroscopía, y de “por siete no, por diez días” queda lo último.
+- **Llena también las listas.** Alergias, enfermedades, antecedentes familiares y medicamentos se agregan sin repetir lo que ya estaba.
 - **Muestra de dónde salió.** Bajo cada campo está la frase original, y en la conversación se destaca lo que no quedó en ningún campo.
 - **Transcribe en el equipo.** Usa el reconocimiento de voz local de Chrome. Si el computador no puede, lo dice y no escucha: nunca recurre a la nube.
 - **Escribe al terminar de grabar.** Quien prefiera revisar antes puede desmarcar esa opción y pasar el borrador con un botón.
@@ -28,7 +30,7 @@ Escribir en la ficha equivocada es peor que no escribir. Por eso FichaVoz:
 - llena solo campos vacíos, y relee cada uno para confirmar que quedó;
 - ofrece copiar el texto cuando un campo está bloqueado o no aparece;
 - después de escribir, muestra el borrador completo y pide revisarlo antes de terminar la consulta;
-- nunca hace clic en la página: terminar la consulta es del médico.
+- solo aprieta los botones que abren y guardan esos campos: recetas, órdenes y terminar la consulta son del médico.
 
 ## Cómo encuentra los campos
 

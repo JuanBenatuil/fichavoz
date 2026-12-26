@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkAnswers } from '../extension/ai/check.js'
+import { finish } from '../extension/ai/organizer.js'
 import { fixHearing, sameWord } from '../extension/ai/words.js'
 import { CONSULTAS } from './consultas.js'
 
@@ -46,6 +47,7 @@ test('acepta sinónimos, otras terminaciones y palabras mal oídas', () => {
     accepts('anamnesis', text, lines)
   accepts('examenes', 'Nasofiroscopia', lines)
   accepts('familiares', 'Papá: cáncer de laringe', lines)
+  assert.equal(check('familiares', 'Papá: laringe', lines).text, 'Papá: cáncer de laringe')
   for (const text of ['Reposo vocal', 'Control en dos semanas', 'Tomar harta agua'])
     accepts('indicaciones', text, lines)
 })
@@ -151,4 +153,52 @@ test('no pone como propio lo de un familiar, una alergia o un remedio que dejó'
   rejects('enfermedades', 'Alergia a los gatos', lines)
   rejects('medicamentos', 'Omeprazol', lines)
   accepts('medicamentos', 'Losartán de 50', talk('sinusitis'))
+})
+
+test('si el médico se corrige al hablar, vale lo último', () => {
+  assert.equal(fixHearing('una al día por siete no por diez días'), 'una al día por diez días')
+  assert.equal(fixHearing('3 gotas no perdón 4 gotas'), '4 gotas')
+  assert.equal(fixHearing('tuve 38 no dos días'), 'tuve 38 no dos días')
+})
+
+test('rescata remedios, operaciones, tabaco, familiares y el control que la IA se saltó', () => {
+  const texts = (id, answers = []) => {
+    const { fields } = finish(answers, talk(id))
+    return Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.text]))
+  }
+  const long = texts('larga')
+  assert.equal(long.medicamentos, 'Losartán de 50 en la mañana\nAtorvastatina de 20 en la noche')
+  assert.equal(long.familiares, 'Mamá: asmática\nHermano: pólipos en la nariz')
+  assert.match(long.tratamiento, /Levofloxacino de 500 una al día por diez días\./)
+  assert.equal(long.indicaciones, 'Control en tres semanas.')
+  assert.equal(long.alergias, undefined)
+  const heard = texts('ronquera-oida')
+  assert.equal(heard.anamnesis, 'Dejó de fumar hace cinco años.')
+  assert.equal(texts('disfonia').enfermedades, 'Dos cesáreas')
+  // Lo que la IA ya puso no se repite.
+  const known = [{ id: 'medicamentos', answer: 'Losartán de 50\nAtorvastatina de 20' }]
+  assert.equal(texts('larga', known).medicamentos, 'Losartán de 50\nAtorvastatina de 20')
+})
+
+test('descarta lo que la IA dice sobre la transcripción', () => {
+  const field = check('medicamentos', 'Esta información no se encontró en la transcripción.', talk('larga'))
+  assert.equal(field.text, '')
+  assert.deepEqual(field.doubts, [])
+})
+
+test('lo que se recetó hoy va en Tratamiento aunque la IA lo ponga entre los remedios de siempre', () => {
+  const { fields } = checkAnswers(
+    [{ id: 'medicamentos', answer: 'Omeprazol de 20 en ayunas por un mes' }],
+    talk('disfonia'),
+  )
+  assert.equal(fields.medicamentos.text, '')
+  assert.equal(fields.tratamiento.text, 'Omeprazol de 20 en ayunas por un mes.')
+})
+
+test('si negó alergias y después nombró una, avisa', () => {
+  const field = check('alergias', 'Ninguna que yo sepa', talk('ronquidos'))
+  assert.deepEqual(
+    field.doubts.map(({ reason }) => reason),
+    ['Se habló de alergias y no quedó nada anotado'],
+  )
 })

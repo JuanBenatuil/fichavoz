@@ -183,6 +183,11 @@ p.field__source,
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+.field__add {
+  display: block;
+  margin-top: 6px;
+}
+
 .field__doubt .field__source {
   color: inherit;
 }

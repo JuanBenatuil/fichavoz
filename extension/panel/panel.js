@@ -539,6 +539,7 @@ async function start() {
     render()
   })
   $('record').addEventListener('click', toggleRecording)
+  $('reload').addEventListener('click', () => chrome.runtime.reload())
   $('diagnose').addEventListener('click', async () => {
     const report = {
       version: chrome.runtime.getManifest().version,

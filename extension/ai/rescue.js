@@ -29,6 +29,9 @@ const SMOKED = /\b(fumaba|fume|dej[eo])\b/
 const NEXT_VISIT =
   /\b(nos vemos|control|controlo|vuelv[ae]|venga|l[ao] veo|volver)\b.*?\b(?:en|dentro de) ((?:\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince) (?:dias?|semanas?|mes(?:es)?|anos?))\b/
 
+/** El médico lo está recetando hoy; no es algo que el paciente ya tome. */
+export const isPrescription = (line) => PRESCRIBED.test(fold(line)) && !TAKEN.test(fold(line))
+
 /**
  * @param {Record<string, string>} texts lo que ya quedó en cada campo
  * @param {string[]} lines la conversación, ya corregida

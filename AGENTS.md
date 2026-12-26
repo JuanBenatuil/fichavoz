@@ -7,21 +7,21 @@ La usan médicos en consulta. Es una herramienta aparte de [SisMed](https://gith
 
 1. **El repositorio es público.** Nada de datos de pacientes, capturas de Philaxmed ni HTML copiado de ahí. Para probar está `demo/index.html`, con datos inventados.
 2. **Ni la voz ni el texto salen del computador.** Siempre `processLocally: true` y la IA local de Chrome (`LanguageModel`); si el equipo no puede, se avisa.
-3. **La extensión nunca hace clic en la página**, y solo escribe cuando el médico detiene la grabación o aprieta "Rellenar la ficha". Philaxmed guarda la consulta por su cuenta, así que lo escrito se trata como guardado: después de escribir, siempre se pide revisar. Terminar la consulta es del médico.
+3. **La extensión nunca aprieta “Terminar Consulta”, ni recetas ni órdenes.** Los únicos botones que toca son los que abren y guardan Hipótesis, Indicaciones y las listas permanentes (en `page/ficha.js`). Solo escribe cuando el médico detiene la grabación o aprieta "Rellenar la ficha" o "Agregar". Philaxmed guarda la consulta por su cuenta, así que lo escrito se trata como guardado: después de escribir, siempre se pide revisar. Terminar la consulta es del médico.
 4. **Ante la duda, no escribe.** Solo en una consulta nueva, del paciente esperado, en campos vacíos (o que escribió ella misma), y releyendo después.
-5. **La IA no se cree sola.** Todo lo que responde pasa por `ai/check.js`, y toda negación necesita una frase que la respalde.
+5. **La IA no se cree sola.** Todo lo que responde pasa por `ai/check.js`, y toda negación necesita una frase que la respalde. El médico siempre revisa, así que solo se frena lo peligroso: negaciones sin respaldo y remedios, dosis, alergias o diagnósticos inventados. Lo demás pasa, y lo frenado se muestra con “Agregar”.
 6. **No es un producto de Philaxmed** y no se presenta como tal.
 
 ## Estructura
 
-| Carpeta               | Qué hay                                                                                           |
-| --------------------- | ------------------------------------------------------------------------------------------------- |
-| `extension/fields.js` | Campos: rótulo en la página y pregunta para la IA. Si Philaxmed cambia un rótulo, se corrige aquí |
-| `extension/page/`     | Lo que se inyecta en la ficha: la reconoce, escribe y relee                                       |
-| `extension/ai/`       | `organizer.js` le pregunta a la IA; `check.js` descarta lo que no calza con lo que se dijo        |
-| `extension/voice/`    | Reconocimiento de voz y permiso del micrófono                                                     |
-| `extension/panel/`    | El panel lateral                                                                                  |
-| `demo/`, `tests/`     | Ficha de ejemplo y pruebas                                                                        |
+| Carpeta               | Qué hay                                                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `extension/fields.js` | Campos: rótulo en la página y pregunta para la IA. Si Philaxmed cambia un rótulo, se corrige aquí                                                                               |
+| `extension/page/`     | Lo que se inyecta en la ficha: la reconoce, escribe y relee                                                                                                                     |
+| `extension/ai/`       | `organizer.js` le pregunta a la IA; `check.js` descarta lo que no calza con lo que se dijo; `rescue.js` suma lo que se saltó; `words.js` compara palabras y corrige lo mal oído |
+| `extension/voice/`    | Reconocimiento de voz y permiso del micrófono                                                                                                                                   |
+| `extension/panel/`    | El panel lateral                                                                                                                                                                |
+| `demo/`, `tests/`     | Ficha de ejemplo y pruebas                                                                                                                                                      |
 
 La extensión es JavaScript sin compilar: la carpeta `extension/` se carga tal cual en Chrome.
 Los colores y la letra son los de la guía de diseño de SisMed.

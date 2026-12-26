@@ -63,7 +63,8 @@
         background: #fff;
         border: 1px solid #888;
       }
-      .popup input {
+      .popup input,
+      .popup textarea {
         width: 45%;
       }
       .is-hidden {
@@ -106,12 +107,10 @@
             <textarea class="editableTextArea" data-test="anamnesis"></textarea>
           </div>
         </div>
-        <div class="objectDivWidget">
+        <div class="objectDivWidget newConsultation-diagnosisInput">
           <div class="objectDivWidget-title">Hipótesis Diagnóstica</div>
-          <div><input class="inputWidget-input" /></div>
-          <div>
-            <textarea class="editableTextArea" readonly data-test="hipotesis"></textarea>
-          </div>
+          <button class="newConsultation-focusButton" data-window="diagnosis">+</button>
+          <div class="expandableTextArea-textArea" data-test="hipotesis"></div>
         </div>
         <div class="objectDivWidget">
           <div class="objectDivWidget-title">Exámenes</div>
@@ -128,7 +127,11 @@
         </div>
         <div class="objectDivWidget">
           <div class="objectDivWidget-title">Indicaciones / Alta Médica</div>
-          <div><input class="inputWidget-input" /></div>
+          <span class="newConsultation-indicationsButton">
+            <button data-window="indications">Indicaciones</button>
+          </span>
+          <span class="newConsultation-pharmacyButton"><button>Receta</button></span>
+          <div data-test="indicaciones"></div>
         </div>
         <div class="objectDivWidget">
           <div class="objectDivWidget-title">Notas Internas</div>
@@ -214,10 +217,45 @@
         document.querySelector('#lists').append(widget)
       }
 
+      // Hipótesis e Indicaciones se escriben en su propia ventana, y "Volver" guarda.
+      const windows = {
+        diagnosis: {
+          popup: 'diagnosisView',
+          input: 'diagnosisView-nameInput',
+          save: (texts) => (box('hipotesis').textContent += texts.map((text) => `• ${text} `).join('')),
+        },
+        indications: {
+          popup: 'medicalIndicationsView',
+          input: 'medicalIndicationGadget-textArea',
+          save(texts) {
+            box('indicaciones').textContent = texts.length ? 'Indicaciones Nº 1' : ''
+            box('indicaciones').title = texts.join(' | ')
+          },
+        },
+      }
+      const box = (name) => document.querySelector(`[data-test=${name}]`)
+      for (const button of document.querySelectorAll('[data-window]'))
+        button.addEventListener('mouseup', () => {
+          const { popup: name, input, save } = windows[button.dataset.window]
+          const popup = make('div', `popup popupView ${name}`)
+          const boxes = Array.from({ length: 5 }, () => make('textarea', input))
+          const back = make('button', '', 'Volver')
+          back.addEventListener('mouseup', () => {
+            save(boxes.map(({ value }) => value).filter(Boolean))
+            popup.remove()
+          })
+          popup.append(...boxes, back)
+          document.body.append(popup)
+        })
+
       window.clicks = []
       document.addEventListener('click', ({ target }) => {
         const { action } = target.dataset
-        window.clicks.push((action ?? target.title) || target.className || target.tagName)
+        window.clicks.push(
+          (action ?? (target.dataset.window === 'indications' ? 'indications' : target.title)) ||
+            target.className ||
+            target.tagName,
+        )
         if (action in views) show(action)
         if (action === 'finish') show('past')
         if (action === 'other-patient') {
@@ -227,8 +265,10 @@
             drawList(key)
           }
         }
-        if (action === 'other-patient' || action === 'finish')
+        if (action === 'other-patient' || action === 'finish') {
+          for (const name of ['hipotesis', 'indicaciones']) box(name).textContent = ''
           for (const box of document.querySelectorAll('.newConsultation textarea')) box.value = ''
+        }
       })
     </script>
   </body>

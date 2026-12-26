@@ -6,6 +6,7 @@
  * No entiende medicina: compara palabras (`words.js`).
  */
 import { FIELDS } from '../fields.js'
+import { isPrescription } from './rescue.js'
 import { contentOf, drugsIn, fixHearing, fold, isNumber, isSerious, sameWord, words } from './words.js'
 
 const NEGATIVE = /\b(no|sin|niega|niegan|ningun[oa]?|nunca|tampoco|nada|jamas)\b/
@@ -29,7 +30,10 @@ const EXAMS =
   /radiograf|escaner|\btac\b|resonancia|tomograf|ecograf|audiometr|impedanci|timpanometr|polisomno|poligraf|hemograma|examen|orina|cultivo|biopsia|endoscop|fibroscop|electro|\binr\b|glicemia|prick|\btest\b|perfil|nistagmo|\bvhit\b|potencial/
 const ORDERS = /\b(pedir|pido|pidamos|hagase|hacerse|tomese|solicito|solicitar|orden|examen)\b/
 
+const isExam = (text) => EXAMS.test(fold(text)) && !/examen/i.test(text) && contentOf(text).length < 3
+
 /** Listas de la ficha: van con un dato por línea, y ahí no se anota lo que el paciente niega. */
+const NONE_KNOWN = /^(no|ningun[oa]?|nada)( que (yo )?(sepa|recuerde))?$/
 const LISTS = new Set(FIELDS.filter((field) => field.list).map((field) => field.id))
 /** Campos donde un dato de más es peligroso: tienen que haberse dicho todas las palabras importantes. */
 const STRICT = new Set([
@@ -66,7 +70,16 @@ const statementsOf = (answer) =>
     .split(/\n+|(?<=[a-zñáéíóú)]{2})\.\s+/i)
     .map((text) => text.replace(/^[\s\-*•\d]*[.)\-*•]\s+|^[\s\-*•]+/, '').replace(/[\s.]+$/, ''))
     .map((text) => text.replace(/^(enfermedad|diagnóstico|remedio|medicamento|examen|hábito):\s*/i, ''))
+    .map((text) => text.replace(/ mejor$/i, '').replace(/^presión( alta)?$/i, 'Hipertensión'))
     .filter((text) => text && !NOTHING.test(fold(text).trim()) && !ABOUT_TALK.test(fold(text)))
+
+const ORGAN =
+  /^(\p{L}+: )(?:de |al? |a la )?(laringe|garganta|pulm[oó]n|mamas?|pr[oó]stata|est[oó]mago|colon|tiroides|lengua|h[ií]gado)$/iu
+/** "¿Alguien con cáncer?" "Mi papá, de laringe": la enfermedad quedó en la pregunta. */
+const withCancer = (text, lines) =>
+  ORGAN.test(text) && lines.some((line) => /\bcancer\b/.test(fold(line)))
+    ? text.replace(ORGAN, '$1cáncer de $2')
+    : text
 
 /** Conversación indexada para buscar rápido dónde se dijo cada cosa. */
 function readTalk(rawLines) {
@@ -182,22 +195,34 @@ export function checkAnswers(answers, lines) {
   const isKnown = (id, text) => {
     const places = id === 'enfermedades' ? [id, 'hipotesis'] : [id]
     const said = accepted.filter((item) => places.includes(item.id)).flatMap((item) => words(item.text))
-    const content = contentOf(text)
-    return content.length > 0 && content.every((word) => said.some((other) => sameWord(word, other)))
+    const content = contentOf(text).filter((word) => !isNumber(word))
+    const known = content.filter((word) => said.some((other) => sameWord(word, other)))
+    return content.length > 0 && known.length >= content.length / 2
   }
   /** El remedio ya está en Tratamiento, quizás con otra dosis si el médico se corrigió. */
   const isPrescribed = (text) =>
     drugsIn(text).some((drug) =>
       accepted.some((item) => item.id === 'tratamiento' && drugsIn(item.text).includes(drug)),
     )
-  for (const { id, prefix = '', answer, extra = false, unsure = false } of answers) {
-    const field = (fields[id] ??= { text: '', sources: [], doubts: [] })
+  /** La IA lo puso entre los remedios de siempre, pero solo se nombró al recetarlo. */
+  const onlyPrescribed = (text) => {
+    const places = drugsIn(text).flatMap(talk.find)
+    return places.length > 0 && places.every((index) => isPrescription(talk.lines[index]))
+  }
+  for (const { id: asked, prefix = '', answer, extra = false, unsure = false } of answers) {
+    fields[asked] ??= { text: '', sources: [], doubts: [] }
     // Si parte de una lista es inventada, lo que sí se dijo no se pierde.
     const statements = statementsOf(fixHearing(answer)).flatMap((text) =>
-      text.includes(', ') && isInvented(id, text, talk) ? text.split(/, +/) : [text],
+      text.includes(', ') && ((extra && LISTS.has(asked)) || isInvented(asked, text, talk))
+        ? text.split(/, +/)
+        : [text],
     )
     for (const statement of statements) {
-      const text = statement[0].toUpperCase() + statement.slice(1)
+      // Un examen que se pidió junto con los cuidados va en Exámenes.
+      const id = asked === 'indicaciones' && isExam(statement) ? 'examenes' : asked
+      const field = (fields[id] ??= { text: '', sources: [], doubts: [] })
+      const written = id === 'familiares' ? withCancer(statement, lines) : statement
+      const text = written[0].toUpperCase() + written.slice(1)
       const key = contentOf(text).join(' ') || fold(text)
       const others = seen.get(key) ?? []
       // Repetido en el mismo campo, o un remedio que además aparece como indicación.
@@ -215,12 +240,21 @@ export function checkAnswers(answers, lines) {
         field.doubts.push({ text, reason: REASONS.unsure, sources })
         continue
       }
+      if (id === 'medicamentos' && onlyPrescribed(text)) {
+        if (isPrescribed(text)) continue
+        const treatment = (fields.tratamiento ??= { text: '', sources: [], doubts: [] })
+        treatment.sources = merge(treatment.sources, sources)
+        accepted.push({ id: 'tratamiento', prefix: '', text })
+        continue
+      }
       seen.set(key, [...others, id])
       field.sources = merge(field.sources, sources)
       // "No tiene alergias" no es un ítem de la lista de alergias: se cuenta en la anamnesis.
       const denied = LISTS.has(id) && isNegative(text)
       if (denied) field.denied = true
-      accepted.push({ id: denied ? 'anamnesis' : id, prefix, text })
+      if (denied && NONE_KNOWN.test(fold(text))) {
+        if (id === 'alergias') accepted.push({ id: 'anamnesis', prefix, text: 'No refiere alergias' })
+      } else accepted.push({ id: denied ? 'anamnesis' : id, prefix, text })
     }
   }
   if (accepted.some(({ id }) => id === 'anamnesis'))
@@ -255,8 +289,13 @@ export function checkAnswers(answers, lines) {
 
   // Una alergia que se pierde es lo más grave: si se habló de alergias, tiene que verse algo.
   const allergies = fields.alergias
-  if (allergies && !allergies.text && !allergies.denied && !allergies.doubts.length) {
-    const sources = lines.flatMap((line, index) => (/alergi/.test(fold(line)) ? [index, index + 1] : []))
+  if (allergies && !allergies.text && !allergies.doubts.length) {
+    const sources = lines.flatMap((line, index) => {
+      if (!/alergi/.test(fold(line))) return []
+      // "No, ninguna que yo sepa, a los gatos sí": negó y después nombró una.
+      const isMixed = /\b(si|pero|salvo|excepto|solo|menos)\b/.test(fold(lines[index + 1] ?? ''))
+      return allergies.denied && !isMixed ? [] : [index, index + 1]
+    })
     if (sources.length)
       allergies.doubts.push({
         text: '',
