@@ -310,10 +310,10 @@
     const { popup: selector, input, save, withRelative } = LISTS[list]
     const values = withRelative ? splitRelative(text) : [clean(text)]
     if (!values) return 'manual'
+    const wanted = fold(values.join(': '))
+    // "Penicilina, ronchas" ya está si la lista dice "Penicilina", y "Hipertensión" si dice "Hipertensión arterial".
     const isThere = () =>
-      listItems(list).some(
-        (item) => item === fold(values.join(': ')) || item.startsWith(`${fold(values.join(': '))}:`),
-      )
+      listItems(list).some((item) => item.includes(wanted) || item === wanted.split(/[,(]/)[0].trim())
     if (isThere()) return 'filled'
     const button = addButton(list)
     if (!button) return 'missing'
