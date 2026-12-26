@@ -337,7 +337,10 @@ const clean = (line) =>
     )
     // "Fuerte era antes, ahora está débil."
     .replace(/^.*(?<!\p{L})(?:era|estaba|tenía) antes,? (?=ahora )/iu, '')
-    .replace(/^antes (?:era|eran|estaba|tenía) .*?(?=ahora )/iu, '')
+    .replace(
+      /^antes (?:era|eran|estaba|tenía) (?:.*(?<!\p{L})(vez|veces|gotas|horas) )?(?:.* )?(?=ahora )(.*)$/iu,
+      (all, unit, now) => (unit && /\d$/.test(now) ? `${now} ${unit}` : now),
+    )
     .replace(/^(?:perd[oó]n|digo|mentira|miento) (?=en |por |de |la |el |una |\d)/i, '')
     // "Izquierdo, era el izquierdo."
     .replace(/(?<!\p{L})(\p{L}{4,}) era (?:el|la) \1(?!\p{L})/giu, '$1')

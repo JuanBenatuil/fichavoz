@@ -8,7 +8,7 @@
 import { FIELDS } from '../fields.js'
 import { EXAMS } from './vocabulary.js'
 import { repairTalk } from './repair.js'
-import { isDiagnosis, isMixed, isPrescription } from './rescue.js'
+import { NEXT_EXAM, isDiagnosis, isMixed, isPrescription } from './rescue.js'
 import {
   NEGATIVE,
   answersNo,
@@ -32,7 +32,8 @@ const AVOID = /^(no|evit\w*|sin|nunca|deje|dejar)$/
 const RELATIVES =
   /\b(mama|madre|papa|padre|herman[oa]s?|abuel[oa]s?|tios?|tias?|hij[oa]s?|prim[oa]s?|familiar(es)?)\b/
 /** Revisar al paciente no es tratarlo. */
-const EXPLORED = /\bnormal(es)?$|percusion|\btacto\b|palpaci|auscult|otoscop|rinoscop/
+const EXPLORED =
+  /\babdomen\b|globo vesical|nodulos?\b|\bnormal(es)?$|percusion|\btacto\b|palpaci|auscult|otoscop|rinoscop/
 const SYMPTOM = /^(fiebre|dolor|sangre|nauseas?|vomitos?|mareos?|ardor|tos|acidez|reflujo)$/
 const ORDERS = /\b(pedir|pido|pidamos|hagase|hacerse|tomese|solicito|solicitar|orden|examen)\b/
 
@@ -261,6 +262,14 @@ const OPPOSITES = [
 const isInverted = (text, talk, sources) => {
   const plain = (line) => fold(line).replace(/\bmas o menos\b|\bno mas\b/g, '')
   const said = sources.map((index) => plain(talk.lines[index])).join(' ')
+  // "Tome menos líquido" no es "tomar líquido".
+  const less = said.match(/\bmenos (\p{L}{3,})/u)?.[1]
+  if (
+    less &&
+    words(text).some((word) => sameWord(word, less)) &&
+    !/\b(menos|no|sin|evit\w+|poc[oa]s?|reduc\w+|disminu\w+|limit\w+|restring\w+)\b/.test(fold(text))
+  )
+    return true
   return OPPOSITES.flatMap(([a, b]) => [
     [a, b],
     [b, a],
@@ -366,7 +375,14 @@ function problemOf(id, text, talk, sources, isFinding) {
   if (id === 'anamnesis' && /^(toma|bebe) alcohol$/.test(folded) && isAdvised('alcohol')) return 'invented'
   if (id === 'indicaciones' && !/\b(evit|dej|suspend)/.test(folded)) {
     // Manda la última vez que se habló de eso: los consejos van al final.
-    if (topics.some((word) => talk.find(word).length && talk.isAvoided(talk.find(word).at(-1), word)))
+    if (
+      topics.some(
+        (word) =>
+          !/^(puede|pueda|debe)$/.test(word) &&
+          talk.find(word).length &&
+          talk.isAvoided(talk.find(word).at(-1), word),
+      )
+    )
       return 'avoid'
   }
   return null
@@ -412,7 +428,13 @@ export function checkAnswers(answers, lines) {
   for (const { id: asked, prefix = '', answer, extra = false, unsure = false, longer = false } of answers) {
     fields[asked] ??= { text: '', sources: [], doubts: [] }
     // Si parte de una lista es inventada, lo que sí se dijo no se pierde.
-    const statements = statementsOf(fixHearing(answer)).flatMap((text) =>
+    const separated = statementsOf(fixHearing(answer)).flatMap((text) => {
+      if (asked === 'examenes') return text.replace(NEXT_EXAM, ', ')
+      // "Hiperplasia o cáncer": una de las dos se descartó.
+      const options = asked === 'hipotesis' ? text.split(/ o (?=\p{L}{4,})/iu) : [text]
+      return options.some((option) => isRuledOut(option, talk)) ? options : [text]
+    })
+    const statements = separated.flatMap((text) =>
       text.includes(', ') &&
       (asked === 'examenes' || (extra && LISTS.has(asked)) || isInvented(asked, text, talk))
         ? text.split(/, +(?!(?:una?o?|dos|tres|cada|\d+) )/)

@@ -334,6 +334,7 @@ test('junta el remedio que la voz partió, y si quedó lejos lo confirma el méd
 
 test('no deja una indicación con el sentido contrario', () => {
   rejects('indicaciones', 'Más líquido después de las 7', talk('correcciones'))
+  rejects('indicaciones', 'Darse líquido después de las 7', talk('correcciones'))
   accepts('indicaciones', 'Menos líquido después de las 7', talk('correcciones'))
 })
 
@@ -349,6 +350,10 @@ test('sin la IA, las conversaciones con correcciones no dejan ningún error grav
 test('preguntar si es cáncer no lo hace una hipótesis', () => {
   const field = check('hipotesis', 'Hiperplasia prostática benigna; cáncer (posible)', talk('medicion'))
   assert.equal(field.text, 'Hiperplasia prostática benigna.')
+  assert.equal(
+    check('hipotesis', 'Hiperplasia prostática benigna o cáncer', talk('medicion')).text,
+    'Hiperplasia prostática benigna.',
+  )
   accepts('hipotesis', 'Descartar cáncer', ['la voy a mandar a biopsia para descartar un cáncer'])
 })
 
