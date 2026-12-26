@@ -90,7 +90,7 @@ const ABOUT_TALK = /\b(transcripcion|informacion|importante notar|la consulta no
 const statementsOf = (answer) =>
   answer
     .split(/\n+|;\s+|(?<=[a-zñáéíóú)]{2})\.\s+/i)
-    .map((text) => text.replace(/^[\s\-*•\d]*[.)\-*•]\s+|^[\s\-*•]+/, '').replace(/[\s.]+$/, ''))
+    .map((text) => text.replace(/^[\s\-*•\d]*[.)\-*•]\s+|^[\s\-*•]+/, '').replace(/[\s.,]+$/, ''))
     .map((text) => text.replace(/^ex[aá]menes(?: \p{L}+)?:\s*/iu, ''))
     .map((text) => text.replace(/^(enfermedad|diagnóstico|remedio|medicamento|examen|hábito):\s*/i, ''))
     .map((text) =>
@@ -132,7 +132,12 @@ const tidy = {
   /** "Hipertensión: Losartán de 50." */
   medicamentos: (text) => (drugsIn(text.split(': ')[0]).length ? text : text.replace(/^[\p{L} ]+: /u, '')),
   familiares: (text) =>
-    text.replace(/^familiar: (.+) \((\p{L}+)\)$/iu, '$2: $1').replace(/^famili\p{L}+: (?=.+: )/iu, ''),
+    text
+      .replace(
+        /^(?:familiar: )?([^:]+) \((mam[aá]|pap[aá]|madre|padre|herman[oa]|abuel[oa]|t[ií][oa]|prim[oa]|hij[oa])\)$/iu,
+        '$2: $1',
+      )
+      .replace(/^famili\p{L}+: (?=.+: )/iu, ''),
 }
 
 /** "Nariz: nistagmo": la parte del cuerpo la puso la IA y no se dijo junto al hallazgo. */
@@ -455,7 +460,10 @@ export function checkAnswers(answers, lines) {
         // Un resultado que trajo el paciente no es parte del examen que se pide.
         id === 'examenes'
           ? statement
-              .replace(/\s*\((?:[^)]*\d[^)]*|por [^)]*)\)/g, '')
+              .replace(
+                /\s*\((?:[^)]*\d[^)]*|por [^)]*|[^)]*(?:pasado|anterior|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre))\)/g,
+                '',
+              )
               .replace(
                 / (?:de|en) (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)$/i,
                 '',

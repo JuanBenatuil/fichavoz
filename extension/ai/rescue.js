@@ -142,7 +142,7 @@ const EXPLORATION = [
 ]
 /** La voz no pone comas: "creatinina orina completa" son dos exámenes. */
 export const NEXT_EXAM =
-  /(?<!^|(?<!\p{L})(?:con|de|del|una?|y|la|el)) (?=(?:ant[ií]geno|creatinina|orina completa|examen de|urocultivo|ecograf[ií]a|uroflujometr[ií]a|cistoscop[ií]a|hemograma|glicemia|perfil|radiograf[ií]a|audiometr[ií]a|esc[aá]ner|resonancia)(?!\p{L}))/giu
+  /(?<!^|[,.(]|(?<!\p{L})(?:con|de|del|una?|y|la|el)) (?=(?:ant[ií]geno|creatinina|orina completa|examen de|urocultivo|ecograf[ií]a|uroflujometr[ií]a|cistoscop[ií]a|hemograma|glicemia|perfil|radiograf[ií]a|audiometr[ií]a|esc[aá]ner|resonancia)(?!\p{L}))/giu
 const RESULT =
   /((?:el |la )?(?:antigeno|psa|creatinina|glicemia|hemoglobina|urocultivo|volumen)(?: \w+){0,4}?) (?:me )?(?:salio|dio|esta en|estaba en|en|fue|era)(?: en)? (\d+(?:,\d+)?)/
 

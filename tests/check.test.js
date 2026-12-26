@@ -398,3 +398,21 @@ test('los remedios de siempre no se repiten en Tratamiento', () => {
   assert.equal(fields.tratamiento.text, 'Tamsulosina de 0,4 en la noche.')
   assert.match(fields.medicamentos.text, /Losartán 50.*\nMetformina 850/)
 })
+
+test('limpia la lista de exámenes y de familiares como la escriba la IA', () => {
+  const { fields } = checkAnswers(
+    [
+      {
+        id: 'examenes',
+        answer: 'Antígeno de próstata (noviembre), creatinina, orina completa con urocultivo, uroflujometría',
+      },
+      { id: 'familiares', answer: 'cáncer de próstata (papá)\nPapá: cáncer de próstata' },
+    ],
+    talk('medicion'),
+  )
+  assert.equal(
+    fields.examenes.text,
+    'Antígeno de próstata. Creatinina. Orina completa con urocultivo. Uroflujometría.',
+  )
+  assert.match(fields.familiares.text, /^papá: cáncer de próstata$/i)
+})
