@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import '../extension/page/catalog.js'
 
-const { codesFor, sameDiagnosis, withDetail, phraseFor, boxFor } = globalThis.fichaVozCatalog
+const { examsIn, codesFor, sameDiagnosis, withDetail, phraseFor, boxFor } = globalThis.fichaVozCatalog
 
 test('le pone a cada diagnóstico el código que le corresponde', () => {
   for (const [said, ...codes] of [
@@ -82,4 +82,55 @@ test('el próximo control va en su cuadro, y lo que dura hasta el control no', (
   assert.equal(boxFor('Te veo en dos semanas'), 4)
   assert.equal(boxFor('Volver en un mes'), 4)
   assert.equal(boxFor('Suspender aspirina hasta el control'), 0)
+})
+
+test('le pone a cada examen el código de su orden', () => {
+  const codes = (said) => examsIn(said).map((exam) => exam.codes.join('+'))
+  for (const [said, ...expected] of [
+    [
+      'Urocultivo. PCR en orina para clamidia. VIH. VDRL. TSH.',
+      '0306011',
+      '',
+      '0306112',
+      '0306042',
+      '0303024',
+    ],
+    ['Orina completa con urocultivo', '0309022', '0306011'],
+    ['Antígeno prostático total y libre', '0305104'],
+    ['Antígeno prostático, creatinina y perfil bioquímico', '0305070', '0302023', '0302075'],
+    ['Testosterona total', '0303022'],
+    ['Ecografía vesicoprostática', '0404009'],
+    ['Ecografía renal y testicular', '0404014+0404010'],
+    ['TAC de abdomen y pelvis con contraste', '0403020'],
+    ['PieloTAC y creatinina', '0403021', '0302023'],
+    ['Resonancia multiparamétrica de próstata', '0405011'],
+  ])
+    assert.deepEqual(codes(said), expected, said)
+})
+
+test('no pide lo que no está claro, lo condicional ni lo de más adelante', () => {
+  for (const said of [
+    'Si no baja la fiebre, hemograma',
+    'Repetir antígeno en 3 meses',
+    'Creatinina en orina de 24 horas',
+    'Ecografía renal y vesical',
+    'Ecografía transrectal de próstata',
+    'Radiografía de tórax',
+    'Audiometría',
+    'Nasofibroscopía',
+    'Uretrocistoscopía',
+    'Traer urocultivo',
+  ])
+    assert.deepEqual(
+      examsIn(said).flatMap((exam) => exam.codes),
+      [],
+      said,
+    )
+})
+
+test('lo que el código no dice va en Observaciones', () => {
+  const notes = (said) => examsIn(said).flatMap((exam) => (exam.isNote ? [exam.text] : []))
+  assert.deepEqual(notes('Urocultivo. Ecografía testicular izquierda'), ['Ecografía testicular izquierda'])
+  assert.deepEqual(notes('Resonancia de próstata'), ['Resonancia de próstata'])
+  assert.deepEqual(notes('Ecografía testicular'), [])
 })

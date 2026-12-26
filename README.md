@@ -37,7 +37,7 @@ Escribir en la ficha equivocada es peor que no escribir. Por eso FichaVoz:
 - llena solo campos vacíos, y relee cada uno para confirmar que quedó;
 - ofrece copiar el texto cuando un campo está bloqueado o no aparece;
 - después de escribir, muestra el borrador completo y pide revisarlo antes de terminar la consulta;
-- solo aprieta los botones que abren y guardan esos campos: recetas, órdenes y terminar la consulta son del médico.
+- solo aprieta los botones que abren y guardan esos campos: las recetas, imprimir las órdenes y terminar la consulta son del médico.
 
 ## Cómo encuentra los campos
 

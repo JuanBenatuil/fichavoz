@@ -186,7 +186,8 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
   await expect(box(chart, 'indicaciones')).toHaveAttribute('title', 'Control en 10 días')
   await expect(items(chart, 'allergies')).toHaveText(['• Penicilina, ronchas'])
   await expect(items(chart, 'seriousDiseases')).toHaveCount(0)
-  for (const name of ['examenes', 'notas', 'permanente']) await expect(box(chart, name)).toHaveValue('')
+  for (const name of ['notas', 'permanente']) await expect(box(chart, name)).toHaveValue('')
+  await expect(box(chart, 'examenes')).toHaveText('')
   // Solo aprieta botones que abren o guardan esos campos: nunca "Terminar Consulta" ni la receta.
   expect(await chart.evaluate(() => window.clicks)).toEqual([
     'new',
@@ -816,4 +817,41 @@ test('si la IA falla al corregir, no se pierde lo dictado ni cambia la ficha', a
   await fix(panel, 'es el oído izquierdo', '')
   await expect(panel.getByText('“es el oído izquierdo”')).toBeVisible()
   await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído.')
+})
+
+test('los exámenes con código van a su orden, sin imprimir ni tocar lo que pidió el médico', async ({
+  chart,
+  panel,
+}) => {
+  await reviewFirst(panel)
+  const fill = panel.getByRole('button', { name: 'Rellenar la ficha' })
+  const exams = field(panel, 'Exámenes')
+  await exams.fill('Urocultivo y creatinina. Ecografía testicular izquierda. Audiometría.')
+  await fill.click()
+  await expect(panel.getByText('Falta pedir a mano lo que no está en la orden')).toBeVisible(SLOW)
+  await expect(box(chart, 'examenes')).toHaveText(
+    '• ECOGRAFIA TESTICULAR (0404014) • UROCULTIVO, RECUENTO DE COLONIAS Y ANTIBIOGRAMA (0306011) • CREATININA EN SANGRE (0302023)',
+  )
+  expect(await chart.evaluate(() => window.orders.imaging.notes)).toBe('Ecografía testicular izquierda')
+
+  // Al corregir, saca solo lo suyo.
+  await exams.fill('Urocultivo. Orina completa. Ecografía testicular.')
+  await fill.click()
+  await expect(panel.getByText('En la orden, sin imprimir')).toBeVisible(SLOW)
+  await expect(box(chart, 'examenes')).toHaveText(
+    '• ECOGRAFIA TESTICULAR (0404014) • UROCULTIVO, RECUENTO DE COLONIAS Y ANTIBIOGRAMA (0306011) • ORINA COMPLETA (0309022)',
+  )
+  expect(await chart.evaluate(() => window.orders.imaging.notes)).toBe('')
+  expect(await chart.evaluate(() => window.clicks)).not.toContain('Imprimir órdenes')
+})
+
+test('no agrega exámenes a una orden que hizo el médico', async ({ chart, panel }) => {
+  await reviewFirst(panel)
+  await chart.evaluate(() => {
+    window.orders.lab.exams.push(['', '', 'EXAMEN DEL MEDICO'])
+  })
+  await field(panel, 'Exámenes').fill('Urocultivo')
+  await panel.getByRole('button', { name: 'Rellenar la ficha' }).click()
+  await expect(panel.getByText('La ficha ya tiene texto')).toBeVisible(SLOW)
+  await expect(box(chart, 'examenes')).not.toContainText('UROCULTIVO')
 })
