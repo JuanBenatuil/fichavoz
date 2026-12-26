@@ -22,6 +22,7 @@ conviene usarla con pacientes reales.
 - **Muestra la prueba completa.** Un botón copia una sola imagen, o un texto, con los campos, las dudas y la conversación. Queda en el portapapeles del computador.
 - **Transcribe en el equipo.** Tiene dos voces, y ninguna envía el audio. La precisa pone comas y signos de pregunta, y se descarga una sola vez con un botón (660 MB). Mientras no esté, usa el reconocimiento local de Chrome. Si el computador no puede con ninguna, lo dice y no escucha.
 - **Deja elegir y probar el micrófono.** En Ajustes, la prueba escucha una frase y muestra lo que entendió. Al grabar se ve el volumen, y avisa si no llega sonido.
+- **Guarda lo conversado.** La transcripción y lo escrito quedan 12 meses, solo texto, en una carpeta que se elige en “Historial de transcripciones”, con una versión nueva cada vez que se vuelve a ordenar. Se ven por fecha o por paciente, y se pueden borrar. Si esa carpeta está dentro de OneDrive o Google Drive, se respalda sola en esa cuenta. Son datos de salud: conviene avisar al paciente.
 - **Escribe al terminar de grabar.** Quien prefiera revisar antes puede desmarcar esa opción en Ajustes y pasar el borrador con un botón.
 - **Funciona sin internet.** El borrador queda guardado en el computador hasta que se borra, y se pasa a la ficha cuando esta vuelva a cargar.
 

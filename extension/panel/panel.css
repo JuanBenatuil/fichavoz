@@ -247,7 +247,7 @@ body {
   padding-inline: 6px;
   background: var(--primary-soft);
 }
-.link--clear {
+.link--quiet {
   align-self: flex-start;
   margin: 0 16px;
   padding: 12px 0;
@@ -388,7 +388,7 @@ body {
 body:not(.is-blank-draft) :is(.advice, .offer),
 .is-reviewing :is(.dock__row--edit, .dock__mic, .link--clear),
 body:not(.is-reviewing) .dock__row--review,
-:is(.is-recording, .is-organizing) :is(.fields, .blank, .offer, .advice, .link--clear, .dock__mic),
+:is(.is-recording, .is-organizing) :is(.fields, .blank, .offer, .advice, .link--quiet, .dock__mic),
 :is(.is-recording, .is-organizing) .talk summary {
   display: none;
 }
