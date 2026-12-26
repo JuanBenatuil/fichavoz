@@ -6,7 +6,7 @@ import { finish } from '../extension/ai/organizer.js'
 import { repairTalk } from '../extension/ai/repair.js'
 import { fixHearing } from '../extension/ai/words.js'
 import { cutInTwo } from '../extension/voice/segments.js'
-import { englishIn } from '../extension/voice/english.js'
+import { englishIn, isNoise } from '../extension/voice/english.js'
 
 const fill = (answers, lines) =>
   finish(
@@ -282,4 +282,41 @@ test('la alergia de un familiar no es del paciente, y su enfermedad no es del fa
   }
   const own = fill({}, ['Mi papá es alérgico al látex y yo soy alérgica a la penicilina.'])
   assert.match(own.alergias.text, /penicilina/i)
+})
+
+test('el médico suspende o mantiene un remedio sin que le pregunten', () => {
+  const cases = [
+    ['La aspirina suspéndala hasta el control.', 'Suspender aspirina hasta el control'],
+    ['Suspenda el naproxeno.', 'Suspender naproxeno'],
+    ['La losartán sigue igual.', 'Seguir con losartán'],
+    ['La metformina no la suspenda.', 'No suspender metformina'],
+  ]
+  for (const [line, expected] of cases)
+    assert.equal(textOf(fill({ indicaciones: '' }, [line]), 'indicaciones'), `${expected}.`)
+  const both = fill({}, ['La aspirina suspéndala hasta el control. La losartán sigue igual.'])
+  assert.match(both.indicaciones.text, /Suspender aspirina hasta el control/)
+  assert.match(both.indicaciones.text, /Seguir con losartán/)
+  const past = fill({}, ['Yo tomaba enalapril, pero me lo suspendieron.', 'La aspirina la dejé en marzo.'])
+  assert.doesNotMatch(textOf(past, 'indicaciones'), /suspender|seguir/i)
+})
+
+test('una enfermedad que se niega al final no se anota, y el día corregido es el último', () => {
+  const lines = ['¿Qué enfermedades tiene?', 'Artrosis y asma. Diabetes no tengo.']
+  const { enfermedades } = fill({ enfermedades: 'Artrosis\nAsma' }, lines)
+  assert.doesNotMatch(enfermedades.text, /diabetes/i)
+  assert.equal(
+    repairTalk(['Me duele desde el martes, no, desde el jueves.']).lines[0],
+    'Me duele desde el jueves.',
+  )
+})
+
+test('dos indicaciones distintas no se tapan entre sí', () => {
+  const lines = ['No te metas a la piscina por dos semanas.', 'Te quiero ver en dos semanas.']
+  const answer = 'No te metas a la piscina por dos semanas\nTe veo en dos semanas'
+  assert.match(fill({ indicaciones: answer }, lines).indicaciones.text, /piscina/)
+})
+
+test('el ruido no se escribe como si alguien hablara', () => {
+  for (const text of ['Yeah.', 'Mm-hmm.', 'Mm-hmm. Yeah.']) assert.ok(isNoise(text), text)
+  for (const text of ['Sí.', 'No.', 'Mmm, sí.', '']) assert.ok(!isNoise(text), text)
 })

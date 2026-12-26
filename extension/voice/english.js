@@ -9,5 +9,8 @@ const ENGLISH = new Set(
 )
 export const isEnglish = (word) => ENGLISH.has(word.toLowerCase())
 
+/** Lo que el modelo escribe cuando solo hay ruido: "Yeah.", "Mm-hmm." */
+export const isNoise = (text) => /^[^\p{L}]*((yeah|uh|um|hm+|m+-?hm+|huh)[^\p{L}]*)+$/iu.test(text)
+
 /** Cuántas palabras en inglés tiene un texto. */
 export const englishIn = (text) => (text.match(/[\p{L}']+/gu) ?? []).filter(isEnglish).length

@@ -100,6 +100,39 @@ const keepsTaking = (question, reply) => {
   if (pronoun) return !keeps
   return !asksToKeep
 }
+/** El médico lo dice sin que le pregunten: "la aspirina suspéndala hasta el control", "la losartán sigue igual". */
+const STOP_IT =
+  /\b(suspend[ae](l[oa]|mos)?|dejel[oa]|deje de (tomar|usar)|no (l[oa] )?(tomes?|uses?|sigas?) mas)\b/
+const KEEP_IT =
+  /\b(sig(a|ue|al[oa]|uel[oa])|mantenga(l[oa])?|manten(l[oa])?|continue|continua) (igual|tomando|con|como)\b/
+function toldAt(line) {
+  if (/[?]/.test(line)) return []
+  // Sin puntuación, cada "la aspirina…" empieza otra orden.
+  const parts = line.split(/[.;,]? +(?=(?:el|la) \p{L}+)/iu).reduce((all, part) => {
+    if (all.length && !(drugsIn(part.split(' ')[1] ?? '').length && drugsIn(all.at(-1)).length))
+      all.push(`${all.pop()} ${part}`)
+    else all.push(part)
+    return all
+  }, [])
+  const told = []
+  for (const part of parts) {
+    const said = fold(part)
+    const names = drugsIn(said)
+    if (names.length !== 1 || /\b(me|mi|yo)\b/.test(said)) continue
+    const [, no] = said.match(/\b(no )(?:l[oa] )?(?:suspend|dej)/) ?? []
+    if (!no && !STOP_IT.test(said) && !KEEP_IT.test(said)) continue
+    const keeps = Boolean(no) || !STOP_IT.test(said)
+    const name = part.split(/[^\p{L}]+/u).find((word) => fold(word) === names[0])
+    const until = said.match(/\bhasta (?:el (?:proximo )?control|que (?:nos veamos|vuelva))\b/)
+    const text = no ? 'No suspender' : keeps ? 'Seguir con' : 'Suspender'
+    told.push({
+      drug: names[0],
+      keeps,
+      text: `${text} ${name}${until && !keeps ? ` ${part.slice(until.index, until.index + until[0].length)}` : ''}`,
+    })
+  }
+  return told
+}
 /** "¿Y el losartán lo sigo?" "No, no lo sigas.": qué remedio, si se sigue tomando, y cómo se escribe. */
 function decisionAt(lines, index) {
   const said = fold(lines[index])
@@ -114,7 +147,8 @@ function decisionAt(lines, index) {
   const text = !keeps ? 'Suspender' : /\bno\b/.test(reply) ? 'No suspender' : 'Seguir con'
   return { drug, keeps, text: `${text} ${name}` }
 }
-export const decisionsIn = (lines) => lines.map((_, index) => decisionAt(lines, index)).filter(Boolean)
+export const decisionsIn = (lines) =>
+  lines.flatMap((line, index) => decisionAt(lines, index) ?? toldAt(line.normalize('NFC')))
 const DURATION = /\bdura(n)?\b/
 const LASTS =
   /(?:unos |como |medio |media |un |una |\d+ |dos |tres |cinco |diez )?(?:segundos?|minutos?|horas?|d[ií]as?)(?: (?:o )?(?:medio|media|un|una|dos|tres|\d+) (?:segundos?|minutos?|horas?))?/i
@@ -303,8 +337,8 @@ export function rescue(texts, lines, questions = []) {
     }
 
     const decision = decisionAt(lines, index)
-    if (decision && !/suspend/.test(fold(texts.indicaciones ?? '')))
-      found.push({ id: 'indicaciones', answer: decision.text })
+    for (const { drug, text } of decision ? [decision] : toldAt(line.normalize('NFC')))
+      if (!has('indicaciones', drug)) found.push({ id: 'indicaciones', answer: text })
 
     // Un remedio que la voz oyó a medias, dicho con su dosis: `check.js` lo deja en duda.
     const guess = isUnknownDrug(line) ? guessDrug(line) : null
@@ -335,7 +369,7 @@ export function rescue(texts, lines, questions = []) {
         (/\b(tengo|soy|sufro|(tomo|uso) .* (por|para) (el|la))\b/.test(said) ||
           topics[index] === 'disease') &&
         !/\bmi (?!s)\w+ (es|tiene|era|tenia|tuvo)\b/.test(said) &&
-        !new RegExp(`\\bno (\\w+ ){0,2}${chronic}`).test(said) &&
+        !new RegExp(`\\bno (\\w+ ){0,2}${chronic}|${chronic}\\w* no\\b`).test(said) &&
         !['enfermedades', 'anamnesis', 'hipotesis'].some((id) => has(id, chronic))
       )
         found.push({
@@ -694,17 +728,16 @@ export function rescue(texts, lines, questions = []) {
 
     // "¿Es alérgico a algo?" "A la dipirona."
     const allergen =
-      line.match(
-        /(?<!\p{L})(?:soy|es) al[eé]rgic[oa] (?:al?|a la|a los|a las) (?!alg)(\p{L}{4,})(?! no(?!\p{L}))/iu,
-      )?.[1] ??
+      [
+        ...line.matchAll(
+          /(?<!\p{L})(?:soy|es) al[eé]rgic[oa] (?:al?|a la|a los|a las) (?!alg)(\p{L}{4,})(?! no(?!\p{L}))/giu,
+        ),
+      ]
+        .map(([, name]) => name)
+        .find((name) => !isFamilyAllergy(line, name)) ??
       (/alergi/.test(before) &&
         line.match(/^(?:s[ií] )?(?:al|a la|a los|a las) (\p{L}{4,})(?! no(?!\p{L}))/iu)?.[1])
-    if (
-      allergen &&
-      !isFamilyAllergy(line, allergen) &&
-      !/\bno soy\b/.test(said) &&
-      !has('alergias', fold(allergen))
-    )
+    if (allergen && !/\bno soy\b/.test(said) && !has('alergias', fold(allergen)))
       found.push({ id: 'alergias', answer: allergen })
 
     const visit =
