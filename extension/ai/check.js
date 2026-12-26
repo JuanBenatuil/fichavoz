@@ -8,7 +8,7 @@
 import { FIELDS } from '../fields.js'
 import { EXAMS } from './vocabulary.js'
 import { repairTalk } from './repair.js'
-import { NEXT_EXAM, isDiagnosis, isMixed, isPrescription, topicsOf } from './rescue.js'
+import { NEXT_EXAM, doseAfter, isDiagnosis, isMixed, isPrescription, isRefused, topicsOf } from './rescue.js'
 import {
   NEGATIVE,
   answersNo,
@@ -70,6 +70,7 @@ const RISKY = new Set(['alergias', 'tratamiento', 'medicamentos'])
 const SAID_BY_DOCTOR = new Set(['hipotesis', 'examenes', 'tratamiento', 'indicaciones'])
 
 const REASONS = {
+  loose: 'Se oyó suelto, sin el resto de la frase. Confirma si lo hay',
   inverted: 'Se dijo al revés',
   invented: 'No encontré esto en la conversación',
   negation: 'Nadie lo negó así en la conversación',
@@ -236,10 +237,10 @@ const MOMENT =
 function withMoment(text, talk) {
   const [drug] = drugsIn(text)
   if (!drug || /\b(manana|noche|tarde|cada|ayunas|al dia|acostarse|si|sos)\b/.test(fold(text))) return text
-  const [moment] = talk.lines.flatMap((line) => {
+  const [moment] = talk.lines.flatMap((line, index) => {
     if (!drugsIn(line).includes(drug)) return []
     const rest = line.normalize('NFC').slice(fold(line).indexOf(drug) + drug.length)
-    return rest.match(MOMENT)?.[1] ?? []
+    return rest.match(MOMENT)?.[1] ?? (doseAfter(drug + rest, talk.lines[index + 1]).slice(2) || [])
   })
   return moment ? `${text} ${moment}` : text
 }
@@ -253,7 +254,7 @@ function drugDoubt(text, talk) {
   const drug =
     guess && /^\p{Lu}/u.test(heard) ? guess.drug[0].toUpperCase() + guess.drug.slice(1) : guess?.drug
   return {
-    text: withCondition(guess ? text.replace(heard, drug) : text, talk),
+    text: withCondition(withMoment(guess ? text.replace(heard, drug) : text, talk), talk),
     reason: `Se oyó “${heard}”. Confirma el remedio`,
   }
 }
@@ -336,6 +337,14 @@ function problemOf(id, text, talk, sources, isFinding) {
   )
     return 'relative'
   if (id === 'enfermedades' && /alergi/.test(folded)) return 'allergy'
+  if (
+    id === 'medicamentos' &&
+    drugsIn(text).some((drug) => {
+      const places = talk.find(drug)
+      return places.length && places.every((index) => isRefused(talk.lines[index], drug))
+    })
+  )
+    return 'denied'
   if (id === 'medicamentos' && sources.some((index) => STOPPED.test(fold(talk.lines[index]))))
     return 'stopped'
   if (
@@ -348,6 +357,14 @@ function problemOf(id, text, talk, sources, isFinding) {
     return 'drug'
   if (id === 'hipotesis' && isRuledOut(text, talk)) return 'denied'
   if (isInverted(text, talk, sources)) return 'inverted'
+  // "Nódulos", y nada más: la voz se pudo comer el "sin".
+  if (
+    isFinding &&
+    words(text).length === 1 &&
+    sources.length &&
+    sources.every((index) => words(talk.lines[index]).length < 3)
+  )
+    return 'loose'
   if (isNegative(text)) return negationProblem(id, text, talk)
   if (isInvented(id, text, talk, isFinding)) return 'invented'
   const topics = contentOf(text).filter((word) => !isNumber(word))
@@ -486,7 +503,11 @@ export function checkAnswers(answers, lines) {
                       : statement
       if (!written || (id === 'anamnesis' && /^(ya )?(no|sí|si|eso|nada)$/i.test(written))) continue
       const text = written[0].toUpperCase() + written.slice(1)
-      if (/^examen/i.test(prefix) && (!hasFinding(text) || /\bcalculos?\b/.test(fold(text)))) continue
+      if (
+        /^examen/i.test(prefix) &&
+        (!hasFinding(text) || /\bcalculos?\b|\bchorro\b|\bflujo\b/.test(fold(text)))
+      )
+        continue
       if (id === 'tratamiento' && (EXPLORED.test(fold(text)) || SYMPTOM.test(words(text)[0]))) continue
       const key = contentOf(text).join(' ') || fold(text)
       const others = seen.get(key) ?? []
@@ -511,6 +532,13 @@ export function checkAnswers(answers, lines) {
         // Si no se dijo ni una palabra de esto, no hay nada que confirmar.
         const isBaseless = contentOf(text).every((word) => isNumber(word) || !talk.find(word).length)
         const isShown = RISKY.has(id) && (id === 'alergias' || /\d/.test(text) || drugsIn(text).length)
+        // Un remedio que nadie nombró, ni parecido: no hay qué confirmar.
+        if (
+          problem === 'invented' &&
+          id !== 'alergias' &&
+          drugsIn(text).some((drug) => !talk.find(drug).length)
+        )
+          continue
         if (problem === 'invented' && (isBaseless || text === 'Toma alcohol') && !isShown) continue
         if (!extra) field.doubts.push({ text, reason: REASONS[problem], sources })
         continue
@@ -639,6 +667,15 @@ export function checkAnswers(answers, lines) {
         sources: merge(sources, []).filter((index) => index < lines.length),
       })
   }
+
+  // "Una ecografía y una…": pidió algo más y no se oyó.
+  const cut = talk.lines.findIndex((line) => EXAMS.test(fold(line)) && / y una?$/i.test(line))
+  if (cut >= 0)
+    (fields.examenes ??= { text: '', sources: [], doubts: [] }).doubts.push({
+      text: '',
+      reason: 'Parece que se pidió otro examen y no se oyó cuál',
+      sources: [cut],
+    })
 
   const used = new Set(
     Object.values(fields).flatMap((f) => [...f.sources, ...f.doubts.flatMap((d) => d.sources)]),

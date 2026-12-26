@@ -253,13 +253,22 @@ const WAS_OTHERS =
 
 /** "La alérgica a la penicilina es mi hija, yo no." */
 const IS_OTHERS = new RegExp(
-  `^(?:y |no )*(?:la|el) (?:al[eé]rgic[oa]|enferm[oa]|que (?:toma|tiene|usa|fuma)) .*(?:es|era) mi (?:${OTHERS}|${FAMILY}|hij[oa])(?: yo no)?(?!\\p{L})`,
+  `(?<!\\p{L})(?:y |no )*(?:la|el) (?:al[eé]rgi(?:c[oa]|a)|enferm[oa]|que (?:toma|tiene|usa|fuma)) .*(?:es|era) mi (?:${OTHERS}|${FAMILY}|hij[oa])(?: yo no)?(?!\\p{L})`,
   'iu',
 )
+
+/** "Mi señora [algo que se oyó mal] de la vesícula": basta con que la nombre junto a una operación o un remedio. */
+const NEAR_OTHERS = new RegExp(
+  `(?<!\\p{L})(?:y )?mi ${OTHERS} (?!dice|cree|piensa|not[oó]|me |quiere|insiste|est[aá] )${UNTIL_ME}`,
+  'iu',
+)
+const dropNearOthers = (line) =>
+  line.replace(NEAR_OTHERS, (said) => (OPERATED.test(fold(said)) || drugsIn(said).length ? '' : said))
 
 function dropOthers(lines) {
   return lines.map((line, index) => {
     let own = NOT_MINE.reduce((text, pattern) => text.replace(pattern, ''), line).replace(IS_OTHERS, '')
+    own = dropNearOthers(own)
     const [whole, before] = own.match(WAS_OTHERS) ?? []
     if (whole) {
       const kept = before.includes(' y ') ? before.slice(0, before.lastIndexOf(' y ')) : ''
@@ -328,8 +337,29 @@ function lastDurationWins(lines) {
   })
 }
 
+/** "Una hernia inguinal." "2016": la voz cortó el año. */
+const joinYears = (lines) => {
+  lines.forEach((line, index) => {
+    const [whole, year] = line.match(/^(?:(?:el|en) )?((?:19|20)\d\d)(?!\d) ?/) ?? []
+    const before = lines[index - 1] ?? ''
+    if (!whole || !OPERATED.test(fold(before)) || /\b(19|20)\d\d\b/.test(before)) return
+    lines[index - 1] = `${before} el ${year}`
+    lines[index] = line.slice(whole.length)
+  })
+  return lines
+}
+const OPERATED = /\b(operad\w+|operaron|operacion|sacaron|hernia|apendic\w+|vesicula|amigdal\w+|cesarea)\b/
+
 const clean = (line) =>
   line
+    // "Unos 40, yo diría 50 gramos": vale el que lleva la medida.
+    .replace(
+      /(?<!\p{L})(unos|unas|como) \d+ (?:(?!a |o |y |por |entre |hasta |de )\p{L}+ ){1,2}(?=\d+ (?:gramos|miligramos|mil[ií]metros|cent[ií]metros|kilos))/giu,
+      '$1 ',
+    )
+    .replace(/(?<=\p{L} )antes (?:era|estaba) \p{L}+ (?=ahora )/giu, '')
+    // El examen físico se dice de corrido: sin separarlo, "testículos normales al tacto rectal" cambia el sentido.
+    .replace(/(?<=\p{L}{3}) (?=al tacto rectal pr[oó]stata|test[ií]culos? (?:\p{L}+ )?normal)/giu, ', ')
     // "Hace tres días, cuatro."
     .replace(
       /(?<!\p{L})(?:\d+|\p{L}+) (d[ií]as|semanas|meses|años|horas|veces) (\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)$/iu,
@@ -339,7 +369,10 @@ const clean = (line) =>
     .replace(/^.*(?<!\p{L})(?:era|estaba|tenía) antes,? (?=ahora )/iu, '')
     .replace(
       /^antes (?:era|eran|estaba|tenía) (?:.*(?<!\p{L})(vez|veces|gotas|horas) )?(?:.* )?(?=ahora )(.*)$/iu,
-      (all, unit, now) => (unit && /\d$/.test(now) ? `${now} ${unit}` : now),
+      (all, unit, now) => {
+        const last = now.split(' ').at(-1)
+        return unit && (/^\d+$/.test(last) || numberOf.has(fold(last))) ? `${now} ${unit}` : now
+      },
     )
     .replace(/^(?:perd[oó]n|digo|mentira|miento) (?=en |por |de |la |el |una |\d)/i, '')
     // "Izquierdo, era el izquierdo."
@@ -353,7 +386,7 @@ const clean = (line) =>
  */
 export function repairTalk(spoken) {
   const heard = new Map()
-  const known = spoken.map((line) => repairDrugs(fixHearing(line), heard))
+  const known = joinYears(spoken.map((line) => repairDrugs(fixHearing(line), heard)))
   const steps = [dropCancelled, resolveCorrections, dropOthers, dropCancelled, lastDurationWins]
   const lines = steps.reduce((said, step) => step([...said]), known).map(clean)
   // Un adjetivo suelto termina el examen de la frase anterior: "ecografía renal" "y prostática".

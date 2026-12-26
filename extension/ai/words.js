@@ -89,6 +89,8 @@ export function fixHearing(line) {
         const [a, b] = [whole, part].map((word) => numberOf.get(fold(word)) ?? word)
         return /^\d+$/.test(a + b) ? `${a},${b}` : all
       })
+      // "0 4": la voz se comió la coma.
+      .replace(/(?<![\p{L}\d,])(?:0|cero) (\d)(?!\d)/giu, '0,$1')
       .replace(/ {2,}/g, ' ')
       .trim()
       .replace(/(\p{L}{3,}) (\p{L}{5,})/gu, (pair, a, b) => {
@@ -114,6 +116,22 @@ const soundOf = (text) =>
     .replace(/(.)\1+/g, '$1')
 const DRUG_SOUNDS = DRUGS.filter((drug) => drug.length > 7).map((drug) => [drug, soundOf(drug)])
 
+/** "Por mina de 850": solo se oyó el final de "metformina". Con la dosis al lado, se puede preguntar. */
+function drugEnding(parts) {
+  for (let start = 0; start < parts.length; start++)
+    for (let end = start + 1; end <= start + 2; end++) {
+      const said = parts.slice(start, end).join(' ')
+      const sound = soundOf(said)
+      if (sound.length < 6 || drugsIn(said).length || FOLDED_TERMS.has(fold(said))) continue
+      if (!/^(de )?\d/.test(parts.slice(end, end + 2).join(' '))) continue
+      const matches = DRUG_SOUNDS.filter(
+        ([, target]) => target.length > sound.length && distance(sound, target.slice(-sound.length)) <= 1,
+      )
+      if (matches.length === 1) return { start, end, said, drug: matches[0][0], away: 9 }
+    }
+  return null
+}
+
 /**
  * Junta los remedios que la voz partió en varias palabras. Los que quedan lejos se anotan en `heard`:
  * sirven para entender la frase, pero los confirma el médico.
@@ -135,14 +153,17 @@ export function repairDrugs(line, heard) {
               : target.length >= 9
                 ? 1
                 : 0
-            : target.length >= 9
-              ? 1
-              : 0
+            : target.length >= 10
+              ? 2
+              : target.length >= 9
+                ? 1
+                : 0
         if (Math.abs(sound.length - target.length) > allowed || sound.slice(-4) !== target.slice(-4)) continue
         const away = distance(sound, target)
         if (away <= allowed && away < (best?.away ?? 9)) best = { start, end, said, drug, away }
       }
     }
+  best ??= drugEnding(parts)
   if (!best) return line
   if (best.away > 1) heard.set(fold(best.drug), best.said)
   const fixed = [...parts.slice(0, best.start), best.drug, ...parts.slice(best.end)].join(' ')

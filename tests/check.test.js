@@ -12,6 +12,11 @@ const doubts = (field) => field.doubts.map((doubt) => doubt.text)
 const accepts = (id, text, lines) => assert.deepEqual(doubts(check(id, text, lines)), [], text)
 const rejects = (id, text, lines) => assert.deepEqual(doubts(check(id, text, lines)), [text])
 
+const drops = (id, text, lines) => {
+  const field = check(id, text, lines)
+  assert.deepEqual([field.text, field.doubts], ['', []], text)
+}
+
 test('escribe lo que se dijo, con puntos, y guarda de qué frase salió', () => {
   const field = check(
     'anamnesis',
@@ -96,7 +101,8 @@ test('no afirma algo que se contestó que no, ni aconseja lo que había que evit
 
 test('no escribe remedios, dosis, alergias ni diagnósticos inventados', () => {
   const lines = talk('ronquidos')
-  rejects('tratamiento', 'Budesonida en la noche', lines)
+  // Nadie la nombró, ni parecido: no se escribe ni se pregunta.
+  drops('tratamiento', 'Budesonida en la noche', lines)
   rejects('tratamiento', 'Mometasona 3 puff', lines)
   rejects('alergias', 'Penicilina', lines)
   rejects('enfermedades', 'Vesícula por laparotomía', lines)
@@ -325,6 +331,11 @@ test('no toca lo que no es una corrección', () => {
     assert.equal(repairTalk([line]).lines[0], line)
 })
 
+test('no confunde vértigo posicional con postmiccional', () => {
+  assert.equal(fixHearing('un vértigo posicional'), 'un vértigo posicional')
+  assert.equal(fixHearing('residuo post-inccional'), 'residuo postmiccional')
+})
+
 test('junta el remedio que la voz partió, y si quedó lejos lo confirma el médico', () => {
   assert.equal(repairTalk(['tan solo osina de cero coma 4']).lines[0], 'tamsulosina de 0,4')
   const { fields } = finish([], talk('correcciones'))
@@ -415,4 +426,23 @@ test('limpia la lista de exámenes y de familiares como la escriba la IA', () =>
     'Antígeno de próstata. Creatinina. Orina completa con urocultivo. Uroflujometría.',
   )
   assert.match(fields.familiares.text, /^papá: cáncer de próstata$/i)
+})
+
+test('con la voz de verdad, lo que se oyó llega a la ficha', () => {
+  const { fields } = finish([], talk('medicion-voz'))
+  const { must, never } = CONSULTAS.find(({ id }) => id === 'medicion-voz')
+  for (const id of ['anamnesis', 'examenes', 'indicaciones', 'alergias', 'enfermedades', 'familiares'])
+    assert.match(fields[id].text, must[id], id)
+  for (const [id, wrong] of Object.entries(never)) assert.doesNotMatch(fields[id]?.text ?? '', wrong, id)
+  assert.match(doubts(fields.tratamiento).join('\n'), /^Tamsulosina de 0,4,? en la noche por 30 días$/)
+  assert.deepEqual(doubts(fields.medicamentos), ['Metformina de 850'])
+})
+
+test('un hallazgo suelto o un remedio que dijo no tomar quedan en duda', () => {
+  const lines = talk('medicion-voz')
+  const exam = checkAnswers([{ id: 'anamnesis', prefix: 'Examen físico: ', answer: 'Nódulos' }], lines)
+  assert.equal(exam.fields.anamnesis.text, '')
+  assert.deepEqual(doubts(exam.fields.anamnesis), ['Nódulos'])
+  rejects('medicamentos', 'Clonazepam', lines)
+  drops('tratamiento', 'Tramadol de 0,4 mg por 30 días', lines)
 })
