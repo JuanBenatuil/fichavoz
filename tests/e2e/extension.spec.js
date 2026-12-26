@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { FIELDS } from '../../extension/fields.js'
 import { chromium, expect, test as base } from '@playwright/test'
@@ -421,6 +421,40 @@ test('si la mejor voz no se puede descargar, usa la siguiente', async ({ panel }
   await panel.getByRole('button', { name: 'Grabar' }).click()
   await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
   await expect(panel.locator('#check-voice')).toHaveText('Lista, sin internet. Nivel dictado')
+})
+
+test('copia la prueba completa en una imagen o como texto', async ({ context, panel }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await answer(panel, { motivo: 'Nariz tapada', alergias: 'Látex' })
+  await reviewFirst(panel)
+  await record(panel, 'hace una semana no mentira dos semanas ando con la nariz tapada', 'es alérgico a algo')
+  await panel.getByRole('button', { name: 'Copiar como texto' }).click()
+  await expect(panel.locator('#report-done')).toContainText('Texto copiado')
+  const text = await panel.evaluate(() => navigator.clipboard.readText())
+  for (const part of [
+    'FichaVoz 0.',
+    'Tardó',
+    'Nariz tapada.',
+    'No escribí “Látex”',
+    '› hace dos semanas ando',
+  ])
+    expect(text).toContain(part)
+  expect(text).not.toContain('Paciente Ficticia Uno')
+  await panel.getByRole('button', { name: 'Copiar imagen' }).click()
+  await expect(panel.locator('#report-done')).toContainText('Imagen copiada')
+  const image = await panel.evaluate(async () => {
+    const [item] = await navigator.clipboard.read()
+    const bytes = new Uint8Array(await (await item.getType('image/png')).arrayBuffer())
+    return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
+  })
+  await writeFile('test-results/prueba.png', Buffer.from(image, 'base64'))
+})
+
+test('no pierde lo último que se oyó si Chrome corta antes de confirmarlo', async ({ panel }) => {
+  await startRecording(panel)
+  await say(panel, 'me duele el oído', false)
+  await panel.evaluate(() => globalThis.silence())
+  await expect(panel.locator('#talk-lines p')).toHaveText(['me duele el oído'])
 })
 
 test('el diagnóstico no incluye nada de lo escrito', async ({ chart, context, panel }) => {

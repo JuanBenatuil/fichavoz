@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkAnswers } from '../extension/ai/check.js'
 import { finish } from '../extension/ai/organizer.js'
+import { repairTalk } from '../extension/ai/repair.js'
 import { fixHearing, sameWord } from '../extension/ai/words.js'
 import { CONSULTAS } from './consultas.js'
 
@@ -290,4 +291,57 @@ test('entiende consultas de urología', () => {
   assert.equal(fixHearing('un pielo tac y el pe ese a'), 'un pieloTAC y el PSA')
   accepts('anamnesis', 'Nicturia', talk('prostata'))
   accepts('examenes', 'PSA', talk('psa-elevado'))
+})
+
+test('cuando alguien se corrige, queda lo último, se diga como se diga', () => {
+  const cases = [
+    ['tomo losartán de 50 más bien de 100 en la mañana', 'tomo losartán de 100 en la mañana'],
+    ['me operaron el 2015 en realidad fue el 2016', 'me operaron el 2016'],
+    ['me duele el oído izquierdo me equivoqué el derecho', 'me duele el oído derecho'],
+    ['mi mamá tuvo cáncer de mama no perdón mi abuela', 'mi abuela tuvo cáncer de mama'],
+    ['me pusieron amoxicilina qué digo azitromicina', 'me pusieron azitromicina'],
+    ['tome dos litros de agua al día mejor tres', 'tome tres litros de agua al día'],
+    ['nos vemos en dos semanas no tres mejor un mes', 'nos vemos en un mes'],
+    ['50 no 100 no 75 miligramos', '75 miligramos'],
+    ['mi señora toma clonazepam pero yo ni loco', ''],
+  ]
+  for (const [said, meant] of cases) assert.equal(repairTalk([said]).lines[0], meant)
+})
+
+test('no toca lo que no es una corrección', () => {
+  for (const line of [
+    'tomo losartán no tomo enalapril',
+    'a la penicilina no al ibuprofeno tampoco',
+    'no tengo diabetes ni hipertensión',
+    'mi papá es diabético y mi mamá hipertensa',
+    'tiene fiebre no dolor sí',
+    'la ecografía no mostró nada',
+    'mi señora dice que ronco',
+    'lo tuve en marzo o abril',
+    'dos o tres veces',
+    'cumplí 60 años no fumo',
+    'hace dos meses no me duele',
+  ])
+    assert.equal(repairTalk([line]).lines[0], line)
+})
+
+test('junta el remedio que la voz partió, y si quedó lejos lo confirma el médico', () => {
+  assert.equal(repairTalk(['tan solo osina de cero coma 4']).lines[0], 'tamsulosina de 0,4')
+  const { fields } = finish([], talk('correcciones'))
+  assert.match(doubts(fields.medicamentos).join(), /^Desloratadina de 5$/)
+  assert.match(fields.tratamiento.text, /^Tamsulosina de 0,4/)
+})
+
+test('no deja una indicación con el sentido contrario', () => {
+  rejects('indicaciones', 'Más líquido después de las 7', talk('correcciones'))
+  accepts('indicaciones', 'Menos líquido después de las 7', talk('correcciones'))
+})
+
+test('sin la IA, las conversaciones con correcciones no dejan ningún error grave', () => {
+  for (const id of ['correcciones', 'medicion', 'infeccion-urinaria', 'dolor-testicular']) {
+    const { never } = CONSULTAS.find((consulta) => consulta.id === id)
+    const { fields } = finish([], talk(id))
+    for (const [name, wrong] of Object.entries(never))
+      assert.doesNotMatch(fields[name]?.text ?? '', wrong, id)
+  }
 })

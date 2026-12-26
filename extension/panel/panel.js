@@ -1,7 +1,9 @@
 import { findAI, organize, prepareAI } from '../ai/organizer.js'
+import { repairTalk } from '../ai/repair.js'
 import { FIELDS } from '../fields.js'
 import { findVoice, installVoice, startRecorder } from '../voice/recorder.js'
 import { diagnosePage, fillPage, readPage } from './page.js'
+import { reportImage, reportText } from './report.js'
 
 const $ = (id) => document.getElementById(id)
 const fieldOf = (id) => FIELDS.find((field) => field.id === id)
@@ -17,6 +19,7 @@ const isAdded = (id) => isList(id) || fieldOf(id).window === 'diagnosis'
  * - `notes`: por campo, las frases de donde salió y lo que quedó en duda. `unused`: frases sin campo.
  * - `edited`: campos corregidos a mano, que la IA ya no toca.
  * - `written`: lo que la extensión ya escribió en la ficha, por campo.
+ * - `seconds`: cuánto tardó en ordenarse. `voice`: con qué voz se transcribió.
  * - `results`: cómo quedó cada campo, hasta que se edite.
  */
 const emptyDraft = () => ({
@@ -29,6 +32,8 @@ const emptyDraft = () => ({
   edited: {},
   written: {},
   results: {},
+  seconds: null,
+  voice: null,
 })
 let draft = emptyDraft()
 /** Lo que hay en la pestaña: { view, patient, fields }. */
@@ -286,6 +291,7 @@ function render() {
   $('hint').hidden = autoFill || $('fill').disabled || $('outcome').textContent !== ''
   $('clear').disabled = !hasContent() || busy
   $('talk').hidden = !draft.lines.length
+  $('report').hidden = busy || !draft.lines.length
   document.body.classList.toggle('is-recording', Boolean(recorder))
   document.body.classList.toggle('is-organizing', organizing)
   $('record-label').textContent = recorder ? 'Detener' : 'Grabar'
@@ -306,6 +312,39 @@ function showLive(text, tone = '') {
 async function copy(text, done) {
   await navigator.clipboard.writeText(text)
   $('outcome').textContent = done
+}
+
+// ---------- Mostrar una prueba ----------
+
+function buildReport() {
+  const { lines } = repairTalk(draft.lines)
+  const unused = new Set(draft.organized ? draft.unused : [])
+  return {
+    version: chrome.runtime.getManifest().version,
+    details: [
+      new Date().toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }),
+      draft.voice,
+      draft.seconds !== null && `Tardó ${draft.seconds} segundos en ordenar`,
+    ].filter(Boolean),
+    fields: FIELDS.map(({ id, name }) => ({
+      name,
+      state: fieldState(id)[0] ?? '',
+      text: draft.texts[id]?.trim() ?? '',
+      doubts: (draft.notes[id]?.doubts ?? []).map(({ text, reason }) =>
+        text ? `No escribí “${text}”. ${reason}.` : `${reason}.`,
+      ),
+    })),
+    lines: draft.lines.map((said, index) => ({ said, understood: lines[index], unused: unused.has(index) })),
+  }
+}
+
+async function copyReport(item, done) {
+  try {
+    await navigator.clipboard.write([new ClipboardItem(item)])
+    $('report-done').textContent = `${done} Lleva todo lo conversado: úsalo solo con pacientes de prueba.`
+  } catch {
+    $('report-done').textContent = 'Chrome no dejó copiar. Haz clic en el panel e intenta de nuevo.'
+  }
 }
 
 // ---------- Rellenar ----------
@@ -391,6 +430,7 @@ async function organizeTalk() {
   $('outcome').textContent = ''
   showLive('Preparando la IA…')
   render()
+  const startedAt = Date.now()
   const session = await loadAI()
   let answers = null
   if (session) {
@@ -405,7 +445,10 @@ async function organizeTalk() {
   ai = null
   organizing = false
   await checkAI()
-  if (answers) applyAnswers(answers)
+  if (answers) {
+    draft.seconds = Math.round((Date.now() - startedAt) / 1000)
+    applyAnswers(answers)
+  }
   showLive(answers ? IDLE : (AI_FAILED[aiStatus] ?? AI_FAILED.available), answers ? '' : 'is-error')
   $('talk').open = !answers
   renderTalk()
@@ -460,6 +503,7 @@ async function toggleRecording() {
     onFinal: addLine,
     onStop(error) {
       voiceHints = recorder.usesHints()
+      draft.voice = `Voz ${VOICE_LEVELS[voice?.quality]}, ${voiceHints ? 'con' : 'sin'} vocabulario médico`
       recorder = null
       showLive(error ?? IDLE, error ? 'is-error' : '')
       render()
@@ -556,6 +600,13 @@ async function start() {
   })
   $('record').addEventListener('click', toggleRecording)
   $('reload').addEventListener('click', () => chrome.runtime.reload())
+  $('report-image').addEventListener('click', () =>
+    copyReport({ 'image/png': reportImage(buildReport()) }, 'Imagen copiada. Pégala con Ctrl+V.'),
+  )
+  $('report-text').addEventListener('click', () => {
+    const text = new Blob([reportText(buildReport())], { type: 'text/plain' })
+    return copyReport({ 'text/plain': text }, 'Texto copiado. Pégalo con Ctrl+V.')
+  })
   $('diagnose').addEventListener('click', async () => {
     const report = {
       version: chrome.runtime.getManifest().version,

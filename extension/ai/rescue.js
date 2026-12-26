@@ -36,7 +36,7 @@ const FAMILY =
   /\bmi (mam[aá]|pap[aá]|madre|padre|herman[oa]|abuel[oa]|t[ií][oa]|prim[oa]) (?:también )?(?:es|era|tiene|tuvo|tenía|murió de|ha tenido|han tenido|sufre de) (?:una? |el |la )?(.+?)(?= y (?:mi|yo) |$)/gi
 const FAMILY_CANCER =
   /\bmi (mam[aá]|pap[aá]|madre|padre|herman[oa]|abuel[oa]|t[ií][oa]|prim[oa]),? (?:tuvo |murió )?(?:cáncer )?(?:de|al?) (?:la |el )?(próstata|mama|colon|pulmón|estómago|vejiga|riñón|tiroides|laringe|garganta|hígado|páncreas|útero)/gi
-const FIRST_PERSON = /\b(me|tengo|siento|ando|estoy|escucho|vomite|tuve|amanezco)\b/
+const FIRST_PERSON = /\b(me|tengo|siento|ando|estoy|escucho|vomite|tuve|vi|bote|amanezco)\b/
 const FAMILY_FIRST = /^mi \w+ |\bme (operaron|sacaron)\b/
 /** Molestias que conviene no perder. El patrón también dice si ya están en la anamnesis. */
 const SYMPTOMS = [
@@ -72,6 +72,8 @@ const DENIABLE = [
 const CONDITION = new RegExp(`\\b(${CONDITIONS.map(fold).join('|')})\\b`)
 const SINCE =
   /desde (?:ayer|anoche)|(?:hace|desde hace) (?:como |unos |unas )?(?:\d+|una?|dos|tres|cuatro|cinco|seis|siete|ocho|diez) (?:d[ií]as?|semanas?|mes(?:es)?|años?)(?!\p{L})/iu
+const SINCE_REPLY =
+  /(?:desde (?:el|la) \p{L}+ )?(?:como |unos |unas )?(?:\d+|\p{L}+) (?:d[ií]as?|semanas?|mes(?:es)?|años?)(?!\p{L})/iu
 const TIME = /\b(dias?|semanas?|mes(es)?|anos?|ayer|anoche)\b/
 const KEEP = /^(y )?(el|la) \w+ (lo|la) (dejo|suspendo|sigo|saco|paro)\b/
 const DURATION = /\bdura(n)?\b/
@@ -119,10 +121,13 @@ const SIDE = /\b(rinon|testiculo|oido|lado|costado|ojo) (derech[oa]|izquierd[oa]
 /** "Arder, no", "fiebre no": lo negó en la misma frase. */
 const DENIED_HERE = [
   [/\b(arde\w*|ardor) no\b/, 'ardor al orinar', /\barde|ardor/],
-  [/\bfiebre no\b/, 'fiebre', /fiebre/],
-  [/\bsangre no\b/, 'sangre', /sangre/],
-  [/\bdolor no\b/, 'dolor', /dolor|duele/],
+  [/\bfiebre (no|nada)\b/, 'fiebre', /fiebre/],
+  [/\bsangre (no|nada)\b/, 'sangre', /sangre/],
+  [/\bdolor (no|nada)\b/, 'dolor', /dolor|duele/],
 ]
+/** La voz no pone comas: "creatinina orina completa" son dos exámenes. */
+const NEXT_EXAM =
+  /(?<!^|(?<!\p{L})(?:con|de|del|una?|y|la|el)) (?=(?:ant[ií]geno|creatinina|orina completa|examen de|urocultivo|ecograf[ií]a|uroflujometr[ií]a|cistoscop[ií]a|hemograma|glicemia|perfil|radiograf[ií]a|audiometr[ií]a|esc[aá]ner|resonancia)(?!\p{L}))/giu
 const RESULT =
   /((?:el |la )?(?:antigeno|psa|creatinina|glicemia|hemoglobina|urocultivo|volumen)(?: \w+){0,4}?) (?:me )?(?:salio|dio|esta en|estaba en|en|fue|era)(?: en)? (\d+(?:,\d+)?)/
 
@@ -219,8 +224,13 @@ export function rescue(texts, lines) {
     if (SMOKING.test(said) && !has('anamnesis', 'fuma') && !found.some(({ smoking }) => smoking)) {
       const reply = SMOKED.test(said) ? line : SMOKED.test(after) ? lines[index + 1] : null
       const since = reply?.match(/hace .*?años?|(?:el|en) \d{4}/i)?.[0]
+      const years = reply?.match(/fum[eé] (?:como |unos )?((?:\d+|\p{L}+) años)/iu)?.[1]
       if (reply)
-        found.push({ id: 'anamnesis', answer: `Dejó de fumar${since ? ` ${since}` : ''}`, smoking: true })
+        found.push({
+          id: 'anamnesis',
+          answer: `${years ? `Fumó ${years}, dejó` : 'Dejó'} de fumar${since ? ` ${since}` : ''}`,
+          smoking: true,
+        })
       else if (
         /\bfum[ao]\b/.test(said) &&
         !/\bno fum/.test(said) &&
@@ -251,11 +261,15 @@ export function rescue(texts, lines) {
     }
 
     // "¿Cómo andan las erecciones?" "Hace un año que me cuesta": el tema quedó en la pregunta.
-    const topic = before.match(/\b(erecciones|chorro)\b/)?.[1]
+    const topic = before.match(/\b(erecciones|ereccion|chorro)\b/)?.[1]
+    // "Más o menos." "Me cuesta mantenerla."
+    const reply = [line, words(line).length < 5 && after.startsWith('me ') && lines[index + 1]]
+      .filter(Boolean)
+      .join(', ')
     if (topic && !has('anamnesis', topic) && !answersNo(line) && !/^bien\b/.test(said))
       found.push({
         id: 'anamnesis',
-        answer: `${topic[0].toUpperCase()}${topic.slice(1)}: “${line}”`,
+        answer: `${topic === 'ereccion' ? 'Erección' : topic[0].toUpperCase() + topic.slice(1)}: “${reply}”`,
         quote: true,
       })
 
@@ -264,13 +278,17 @@ export function rescue(texts, lines) {
     else if (line && !EXAMS.test(said)) ordering = false
     const ordered =
       line.match(/(?<!\p{L})(?:pedir|pido|pidamos|h[aá]gase|solicit\p{L}+|quiero)(?!\p{L}) (.+)/iu)?.[1] ??
-      (ordering ? line.replace(/^pero s[ií] /i, '') : null)
-    for (const exam of ordered?.split(/,? (?:y )?(?=una? )| y (?!\p{L}+(?:ica|al|ar)(?: |$))|, /iu) ?? []) {
-      const pair = exam.match(/^(?:una? )?(.+ y \p{L}+(?:ica|al|ar))(?= |$)/iu)?.[1]
+      (ordering ? line.replace(/^(?:pero s[ií] |y (?:por .*? )?(?=una? ))/i, '') : null)
+    for (const exam of ordered
+      ?.replace(NEXT_EXAM, ', ')
+      .split(/,? (?:y )?(?=una? )| y (?!(?:\p{L}+(?:ica|al|ar)|libre)(?: |$))|, /iu) ?? []) {
+      const pair = exam.match(
+        /^(?:una? )?(.+ y (?:\p{L}+(?:ica|al|ar)|libre)(?: con \p{L}+(?: \p{L}+(?:al|ico|ario))?)?)(?= |$)/iu,
+      )?.[1]
       const name = pair ?? until(exam.replace(/^una? /i, '')).replace(/ por .*/i, '')
       const topics = contentOf(name)
       if (
-        !/^(según|hart|mucho|tanto|esos?|todos?)/i.test(name) &&
+        !/^(según|uf|hart|mucho|tanto|esos?|todos?)/i.test(name) &&
         EXAMS.test(fold(name)) &&
         topics.length < 6 &&
         !topics.some((word) => has('examenes', word))
@@ -279,8 +297,19 @@ export function rescue(texts, lines) {
     }
 
     // Desde cuándo: lo primero que cuenta el paciente.
-    const since = index < 10 && !SURGERY.test(said) && !STOPPED.test(said) && line.match(SINCE)?.[0]
-    if (since && FIRST_PERSON.test(said) && !TIME.test(fold(`${texts.motivo} ${texts.anamnesis}`)))
+    const isReply = /desde cuando|hace cuanto|cuanto tiempo/.test(
+      fold(lines.slice(Math.max(0, index - 3), index).join(' ')),
+    )
+    const since =
+      index < 12 &&
+      !SURGERY.test(said) &&
+      !STOPPED.test(said) &&
+      (line.match(SINCE)?.[0] ?? (isReply && line.match(SINCE_REPLY)?.[0]))
+    if (
+      since &&
+      (isReply || FIRST_PERSON.test(said)) &&
+      !TIME.test(fold(`${texts.motivo} ${texts.anamnesis}`))
+    )
       found.push({ id: 'anamnesis', answer: since })
 
     const suspected = line.match(/descartar (?:un |una |el |la )?(.+)/i)?.[1]
@@ -317,18 +346,21 @@ export function rescue(texts, lines) {
     )
       found.push({ id: 'anamnesis', answer: `Refiere: “${line}”`, quote: true })
 
-    const result = said.match(RESULT)
+    // "El antígeno de noviembre." "Salió 4,8."
+    const isAnswer = /^(me )?(salio|dio) (en )?\d/.test(said) && EXAMS.test(before)
+    const told = (isAnswer ? `${lines[index - 1]} ${line}` : line).normalize('NFC')
+    const result = fold(told).match(RESULT)
     if (result && !fold(texts.anamnesis ?? '').includes(result[2])) {
-      const start = said.indexOf(result[0])
-      const name = line
-        .normalize('NFC')
-        .slice(start, start + result[1].length)
-        .replace(/^(?:el|la) /i, '')
-      const other = after.match(/^(?:(?:el|la) .*)?(?:fue|era|estaba en|salio) (\d+(?:,\d+)?)$/)?.[1]
+      const start = fold(told).indexOf(result[0])
+      const name = told.slice(start, start + result[1].length).replace(/^(?:el|la) /i, '')
+      const [, when, other] =
+        lines[index + 1]?.match(
+          /^(?:(?:el|la) (?:del? |de la )?(.*?) ?)?(?:me )?(?:fue|era|estaba en|sali[oó]|hab[ií]a (?:salido|sido|dado)) (?:de |en )?(\d+(?:,\d+)?)$/i,
+        ) ?? []
       found.push({
         id: 'anamnesis',
         prefix: 'Resultados: ',
-        answer: `${name} ${result[2]}${other ? `. Otro valor: ${other}` : ''}`,
+        answer: `${name} ${result[2]}${other ? `. ${when ? `El ${when}` : 'Otro valor'}: ${other}` : ''}`,
       })
     }
 
@@ -362,6 +394,16 @@ export function rescue(texts, lines) {
     // "No, ninguna, a los gatos sí" no cuenta: ahí `check.js` avisa.
     if (/alergi/.test(said) && !texts.alergias && answersNo(lines[index + 1]) && !isMixed(after))
       found.push({ id: 'alergias', answer: 'No refiere alergias' })
+
+    // "¿Es alérgico a algo?" "A la dipirona."
+    const allergen =
+      line.match(
+        /(?<!\p{L})(?:soy|es) al[eé]rgic[oa] (?:al?|a la|a los|a las) (?!alg)(\p{L}{4,})(?! no(?!\p{L}))/iu,
+      )?.[1] ??
+      (/alergi/.test(before) &&
+        line.match(/^(?:s[ií] )?(?:al|a la|a los|a las) (\p{L}{4,})(?! no(?!\p{L}))/iu)?.[1])
+    if (allergen && !/\bno soy\b/.test(said) && !has('alergias', fold(allergen)))
+      found.push({ id: 'alergias', answer: allergen })
 
     const visit = said.match(NEXT_VISIT)
     const spoken = line.normalize('NFC')

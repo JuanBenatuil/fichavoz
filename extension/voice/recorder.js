@@ -55,6 +55,13 @@ export function startRecorder({ lang, quality, onInterim, onFinal, onStop }) {
   let current = null
   let useHints = Boolean(globalThis.SpeechRecognitionPhrase)
 
+  /** Lo que se oyó y Chrome todavía no confirma: si corta antes, igual se guarda. */
+  let pending = ''
+  const keepPending = () => {
+    if (pending.trim()) onFinal(pending)
+    pending = ''
+  }
+
   const listen = () => {
     const startedAt = Date.now()
     const recognition = new Recognition()
@@ -74,6 +81,8 @@ export function startRecorder({ lang, quality, onInterim, onFinal, onStop }) {
         if (event.results[i].isFinal) onFinal(transcript)
         else interim += transcript
       }
+      if (interim) pending = interim
+      else if (event.results[event.results.length - 1]?.isFinal) pending = ''
       onInterim(interim)
     }
     recognition.onerror = (event) => {
@@ -84,6 +93,7 @@ export function startRecorder({ lang, quality, onInterim, onFinal, onStop }) {
       }
     }
     recognition.onend = () => {
+      keepPending()
       quickEnds = Date.now() - startedAt < 1000 ? quickEnds + 1 : 0
       if (wanted && quickEnds >= MAX_QUICK_ENDS) {
         error = 'La voz se detiene apenas empieza. Cierra Chrome, ábrelo e intenta de nuevo.'

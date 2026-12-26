@@ -220,6 +220,21 @@ p.field__source,
   background: var(--primary-soft);
 }
 
+.report {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.report__text {
+  color: var(--muted);
+  font-size: 13px;
+}
+.report__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 /* Mientras se conversa solo importa que está escuchando. */
 :is(.is-recording, .is-organizing) :is(.fields, .help) {
   display: none;

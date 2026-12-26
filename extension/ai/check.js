@@ -36,6 +36,9 @@ const EXPLORED = /percusion|\btacto\b|palpaci|auscult|otoscop|rinoscop/
 const SYMPTOM = /^(fiebre|dolor|sangre|nauseas?|vomitos?|mareos?|ardor|tos|acidez|reflujo)$/
 const ORDERS = /\b(pedir|pido|pidamos|hagase|hacerse|tomese|solicito|solicitar|orden|examen)\b/
 
+/** Lo cuenta el paciente: no es una pregunta, aunque lo siguiente empiece con "no". */
+const TOLD = /\b(yo soy|soy|tengo|tuve|me (brot|hinch|sali|sale|dio|da|duele|arde|cuesta)\w*)\b/
+
 const isExam = (text) => EXAMS.test(fold(text)) && !/examen/i.test(text) && contentOf(text).length < 3
 
 /** "Nariz: aparece" nombra una parte del cuerpo, pero no dice qué se vio. */
@@ -120,7 +123,7 @@ const tidy = {
       '',
     ),
   familiares: (text) =>
-    text.replace(/^familiar: (.+) \((\p{L}+)\)$/iu, '$2: $1').replace(/^familiar(?:es)?: (?=.+: )/i, ''),
+    text.replace(/^familiar: (.+) \((\p{L}+)\)$/iu, '$2: $1').replace(/^famili\p{L}+: (?=.+: )/iu, ''),
 }
 
 /** "Nariz: nistagmo": la parte del cuerpo la puso la IA y no se dijo junto al hallazgo. */
@@ -144,7 +147,8 @@ function readTalk(rawLines) {
     /** Se dijo en una frase negativa, en una pregunta que se contestó "no", o como algo que ya dejó. */
     isDenied: (index) =>
       isNegative(lines[index]) || answersNo(lines[index + 1]) || STOPPED.test(fold(lines[index])),
-    isOnlyAsked: (index) => !isNegative(lines[index]) && answersNo(lines[index + 1]),
+    isOnlyAsked: (index) =>
+      !isNegative(lines[index]) && !TOLD.test(fold(lines[index])) && answersNo(lines[index + 1]),
     /** La palabra viene justo después de "no" o "evite". */
     isAvoided: (index, word) => {
       const at = spoken[index].findIndex((other) => sameWord(word, other))
@@ -374,7 +378,12 @@ export function checkAnswers(answers, lines) {
       const written =
         // Un resultado que trajo el paciente no es parte del examen que se pide.
         id === 'examenes'
-          ? statement.replace(/\s*\((?:[^)]*\d[^)]*|por [^)]*)\)/g, '')
+          ? statement
+              .replace(/\s*\((?:[^)]*\d[^)]*|por [^)]*)\)/g, '')
+              .replace(
+                / (?:de|en) (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)$/i,
+                '',
+              )
           : id === 'familiares'
             ? withCancer(tidy.familiares(statement), lines)
             : id === 'hipotesis'

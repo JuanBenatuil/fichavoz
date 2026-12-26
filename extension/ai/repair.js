@@ -30,7 +30,7 @@ const CONDITION_WORDS = new Set(CONDITIONS.map(fold))
 const STRONG = /^(perdon|perdone|mentira|miento|digo|esper\w+|aguard\w+|corrijo|tampoco)$/
 /** Se cuentan como "perdón": la forma de corregirse da lo mismo, importa que después venga otro valor. */
 const SORRY =
-  /(?<!\p{L})(m[aá]s bien|mejor dicho|en (?:realidad|verdad)|me equivoqu[eé]|me equivoco|me confund[ií]|qu[eé] digo|qui(?:se|ero) decir|al rev[eé]s|no es cierto|ahora que me acuerdo|pero (?:mejor|era|eran|es|son|fue))(?!\p{L})/giu
+  /(?<!\p{L})(m[aá]s bien|mejor dicho|en (?:realidad|verdad)|me equivoqu[eé]|me equivoco|me confund[ií]|qu[eé] digo|qui(?:se|ero) decir|al rev[eé]s|no es cierto|ahora que me acuerdo|yo dir[ií]a|pero (?:mejor|era|eran|es|son|fue))(?!\p{L})/giu
 const WEAK = /^(no|ay|uy|mejor|dicho|que|sabes?|bueno|me|al|o|sea)$/
 /** Palabras que pueden quedar entre la corrección y el dato nuevo. */
 const LINK = /^(que|en|el|la|los|las|al|a|de|del|por|como|unos|unas|cada|con|mi|su|son|es|fue|era|hace)$/
@@ -78,10 +78,12 @@ function connectorAt(tokens, at) {
   }
   if (
     !said.length ||
-    (/^(al|me|que|sabes?|bueno|dicho|o|tampoco)$/.test(said[0]) && !/^o sea no/.test(said.join(' ')))
+    (said.join(' ') !== 'bueno' &&
+      /^(al|me|que|sabes?|bueno|dicho|o|tampoco)$/.test(said[0]) &&
+      !said.join(' ').startsWith('o sea no'))
   )
     return null
-  if (!strong && !said.includes('no') && said.join(' ') !== 'mejor') return null
+  if (!strong && !said.includes('no') && !/^(mejor|bueno)$/.test(said.join(' '))) return null
   return { start: at, end, strong, said }
 }
 
@@ -165,6 +167,9 @@ function resolveOnce(tokens) {
       if (tokens[after.start].line - tokens[connector.start].line > 0) continue
       if (!connector.strong && before.gap > 0 && !after.repeated && !isDistant) continue
       if (connector.said.join(' ') === 'mejor' && ((before.gap && !isDistant) || after.gap > 1)) continue
+      // "Diabético, bueno, prediabético": solo si va pegado; "bueno" casi siempre es una muletilla.
+      if (connector.said.join(' ') === 'bueno' && (before.gap || after.gap || before.type === 'drug'))
+        continue
       if (crosses && !connector.strong && before.type !== 'number' && before.type !== 'year') continue
 
       if (((before.type === 'relative' || isDistant) && before.gap) || (crosses && after.gap <= 3)) {
@@ -246,9 +251,15 @@ const NOT_MINE = [
 const WAS_OTHERS =
   /^(.*?)\s*(?:(?:ay|uy|no|mentira|perd[oó]n|espere) )+(?:es[aeo] )(?:fue|es|era) (?:de |a )?(?:mi|la|el) \p{L}+(?!\p{L})/iu
 
+/** "La alérgica a la penicilina es mi hija, yo no." */
+const IS_OTHERS = new RegExp(
+  `^(?:y |no )*(?:la|el) (?:al[eé]rgic[oa]|enferm[oa]|que (?:toma|tiene|usa|fuma)) .*(?:es|era) mi (?:${OTHERS}|${FAMILY}|hij[oa])(?: yo no)?(?!\\p{L})`,
+  'iu',
+)
+
 function dropOthers(lines) {
   return lines.map((line, index) => {
-    let own = NOT_MINE.reduce((text, pattern) => text.replace(pattern, ''), line)
+    let own = NOT_MINE.reduce((text, pattern) => text.replace(pattern, ''), line).replace(IS_OTHERS, '')
     const [whole, before] = own.match(WAS_OTHERS) ?? []
     if (whole) {
       const kept = before.includes(' y ') ? before.slice(0, before.lastIndexOf(' y ')) : ''
@@ -265,6 +276,17 @@ const EXAM_CANCELLED =
   /(?:(?:el|la|un|una) )?(\p{L}{3,})(?: también)? no(?: sabes? qu[eé] (?:el|la) \1 no)?(?: (?:todav[ií]a|por ahora|a[uú]n|mejor)(?: no)?)(?!\p{L})/giu
 const DRUG_CANCELLED = /(\p{L}{5,})(?: de \d+)? no (?:mejor|perd[oó]n) no(?!\p{L})/giu
 
+/** "El escáner por ahora no", "la finasterida la vemos más adelante". */
+const POSTPONED = [
+  /(?:(?:el|la|un|una) )?(\p{L}{3,}) (?:por ahora|todav[ií]a|a[uú]n|de momento) no(?!\p{L})/giu,
+  /(?:(?:el|la|un|una) )?(\p{L}{3,}) l[oa] (?:vemos|veremos|dejamos|evaluamos|podemos ver) (?:para )?(?:m[aá]s adelante|despu[eé]s|otro d[ií]a)(?!\p{L})/giu,
+]
+/** "Antes tomaba enalapril, pero me lo cambiaron por losartán": vale lo de ahora. */
+const REPLACED =
+  /^.*?(?:tomaba|usaba|tomo|estaba con) (\p{L}{5,}).*? me l[oa] cambi(?:aron|[oó]) (?:por|a) (?:el |la )?/iu
+/** "El resfrío es de hace una semana, pero esto no": esa fecha es de otra molestia. */
+const OTHER_PROBLEM = /^.*?(?:hace|desde) .*? (?:pero|y) (?=(?:esto|lo otro|lo de ahora)(?!\p{L}))/iu
+
 const CHANGED_DRUG = /^(?:no )?(?:es[ae] )?me l[oa] (?:cambiaron|quitaron|suspendieron|sacaron)(?!\p{L})/iu
 
 /** Remedios y exámenes que se nombraron y se descartaron. */
@@ -273,6 +295,10 @@ function dropCancelled(lines) {
     line
       .replace(/(?<!\p{L})no sabes? qu[eé] (?=(?:el|la) )/iu, '')
       .replace(EXAM_CANCELLED, (all, name) => (EXAMS.test(fold(name)) ? '' : all))
+      .replace(POSTPONED[0], (all, name) => (EXAMS.test(fold(name)) || drugsIn(name).length ? '' : all))
+      .replace(POSTPONED[1], (all, name) => (EXAMS.test(fold(name)) || drugsIn(name).length ? '' : all))
+      .replace(REPLACED, (all, name) => (drugsIn(name).length ? '' : all))
+      .replace(OTHER_PROBLEM, '')
       .replace(DRUG_CANCELLED, (all, name) => (drugsIn(name).length ? '' : all))
       .replace(
         /(\p{L}{5,})(?: de \d+)? (?:no )?(?:es[ae] )?me l[oa] (?:cambiaron|quitaron|suspendieron)(?!\p{L})/iu,
@@ -312,6 +338,8 @@ const clean = (line) =>
     // "Fuerte era antes, ahora está débil."
     .replace(/^.*(?<!\p{L})(?:era|estaba|tenía) antes,? (?=ahora )/iu, '')
     .replace(/^(?:perd[oó]n|digo|mentira|miento) (?=en |por |de |la |el |una |\d)/i, '')
+    // "Izquierdo, era el izquierdo."
+    .replace(/(?<!\p{L})(\p{L}{4,}) era (?:el|la) \1(?!\p{L})/giu, '$1')
     .replace(/ {2,}/g, ' ')
     .trim()
 
