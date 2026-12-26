@@ -132,7 +132,7 @@
             <textarea class="editableTextArea" data-test="tratamiento"></textarea>
           </div>
         </div>
-        <div class="objectDivWidget">
+        <div class="objectDivWidget newConsultation-indicationsAndPharmacyInput">
           <div class="objectDivWidget-title">Indicaciones / Alta Médica</div>
           <span class="newConsultation-indicationsButton">
             <button data-window="indications">Indicaciones</button>
@@ -318,14 +318,24 @@
           input: 'diagnosisView-nameInput',
           make: diagnosisRow,
           extra: diagnosisSearch,
-          save: (texts) => (box('hipotesis').textContent = texts.map((text) => `• ${text} `).join('')),
+          save: (texts) =>
+            (box('hipotesis').textContent = texts
+              .filter(Boolean)
+              .map((text) => `• ${text} `)
+              .join('')),
         },
         indications: {
           popup: 'medicalIndicationsView',
           input: 'medicalIndicationGadget-textArea',
           save(texts) {
-            box('indicaciones').textContent = texts.length ? 'Indicaciones Nº 1' : ''
-            box('indicaciones').title = texts.join(' | ')
+            const labels = ['Indicaciones generales', 'Reposo', 'Ejercicios', 'Régimen', 'Próximo Control']
+            const written = texts.flatMap((text, index) => (text ? [`${labels[index]}: ${text}`] : []))
+            box('indicaciones').replaceChildren(
+              ...(written.length ? ['• Indicaciones Nº 1:', ...written] : []).map((text) =>
+                make('div', '', text),
+              ),
+            )
+            box('indicaciones').title = texts.filter(Boolean).join(' | ')
           },
         },
       }
@@ -340,7 +350,7 @@
           )
           const back = make('button', '', 'Volver')
           back.addEventListener('mouseup', () => {
-            save(boxes.map((item) => item.text?.() ?? item.value).filter(Boolean))
+            save(boxes.map((item) => item.text?.() ?? item.value))
             popup.remove()
           })
           popup.append(...boxes, ...(extra?.(popup) ?? []), back)

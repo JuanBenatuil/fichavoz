@@ -209,3 +209,10 @@ test('al preguntar de nuevo cambia solo el dato que lo saltado nombra', async ()
   const wrong = await retry('cambiar | Indicaciones | Tomar agua | Fuma 10 cigarros')
   assert.equal(wrong.texts.indicaciones, 'Tomar agua. Control en un mes.')
 })
+
+test('en una consulta que escribió el médico no se agrega un plan que no pidió', () => {
+  const add = [{ kind: 'add', id: 'examenes', prefix: '', from: '', to: 'Hemograma' }]
+  const texts = { anamnesis: 'Tos.' }
+  assert.equal(applyChanges(texts, add, { addsPlan: false }).anamnesis, 'Tos.')
+  assert.match(applyChanges(texts, add).anamnesis, /Plan: Hemograma/)
+})

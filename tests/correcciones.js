@@ -435,6 +435,94 @@ export const CIEGAS = [
   },
 ]
 
+/** Una consulta que escribió el médico, como la lee "Editar hablando" de Philaxmed. */
+export const MEDICO = {
+  motivo: 'Hematuria',
+  anamnesis:
+    'Hombre 68 años, hematuria total hace 3 días, sin coágulos. Fumador.\n\nEX FISICO: abdomen blando, próstata grado II lisa\nLABS: creatinina 1,1\n\nPLAN: uroTAC y control',
+  hipotesis: 'Hematuria, no especificada',
+  examenes: 'Orina completa',
+  tratamiento: '',
+  indicaciones: 'Toma harta agua. Control en 1 semana.',
+  alergias: 'Penicilina',
+  enfermedades: 'HTA\nDiabetes mellitus',
+  familiares: 'Padre: cáncer de próstata',
+  medicamentos: 'LOSARTÁN: 50 mg\nASPIRINA 100',
+}
+export const EDITAR = [
+  {
+    id: 'e1',
+    f: MEDICO,
+    d: ['agrega que tiene fiebre cambia el control a dos semanas y pide un hemograma'],
+    si: {
+      anamnesis: ['iebre', 'sin coágulos', 'LABS: creatinina 1,1'],
+      examenes: ['Orina completa', 'emograma'],
+      indicaciones: ['agua'],
+    },
+    re: { indicaciones: [/(2|dos) semanas/] },
+    no: { indicaciones: ['1 semana'] },
+  },
+  {
+    id: 'e2',
+    f: MEDICO,
+    d: ['la creatinina es uno coma cuatro', 'y también toma tamsulosina'],
+    si: {
+      anamnesis: ['1,4', 'próstata grado II', 'sin coágulos'],
+      medicamentos: ['LOSARTÁN: 50 mg', 'ASPIRINA 100', 'amsulosina'],
+    },
+    no: { anamnesis: ['1,1'] },
+  },
+  {
+    id: 'e3',
+    f: MEDICO,
+    d: ['ya no toma aspirina sácala y agrega alergia al yodo'],
+    si: { medicamentos: ['LOSARTÁN: 50 mg'], alergias: ['Penicilina', 'odo'] },
+    no: { medicamentos: ['ASPIRINA'] },
+  },
+  {
+    id: 'e4',
+    f: MEDICO,
+    d: ['la próstata es grado tres no grado dos y tiene un nódulo a la derecha'],
+    si: { anamnesis: ['ódulo', 'abdomen blando', 'sin coágulos'] },
+    re: { anamnesis: [/grado (3|III|tres)/i] },
+    no: {},
+  },
+  {
+    id: 'e5',
+    f: MEDICO,
+    d: ['cámbiame el diagnóstico por tumor vesical y pide una cistoscopía'],
+    si: { hipotesis: ['umor vesical'], examenes: ['Orina completa', 'istoscop'] },
+    no: { hipotesis: ['Hematuria'] },
+  },
+  {
+    id: 'e6',
+    f: MEDICO,
+    d: ['receta ciprofloxacino de 500 cada 12 horas por siete días y que evite el alcohol'],
+    si: {
+      tratamiento: ['iprofloxacino', '500', '12 horas', '7 días'],
+      indicaciones: ['alcohol', 'Toma harta agua', 'Control en 1 semana'],
+    },
+    no: {},
+  },
+  {
+    id: 'e7',
+    f: MEDICO,
+    d: ['la hematuria es hace cinco días y sí tiene coágulos'],
+    si: { anamnesis: ['5 días', 'coágulos', 'Fumador'] },
+    no: { anamnesis: ['3 días', 'sin coágulos'] },
+  },
+  {
+    id: 'e8',
+    f: MEDICO,
+    d: ['la mamá tuvo cáncer de vejiga', 'y lo operaron de apendicitis el 2001'],
+    si: {
+      familiares: ['Padre: cáncer de próstata', 'vejiga'],
+      enfermedades: ['HTA', 'Diabetes mellitus', 'pendicitis', '2001'],
+    },
+    no: {},
+  },
+]
+
 /** @returns {string[]} lo que quedó mal, o nada si la corrección salió perfecta */
 export function mistakes({ f, si, re = {}, no }, texts) {
   const bad = []

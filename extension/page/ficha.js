@@ -191,7 +191,7 @@
   const withBox = (fields) => fields.filter((field) => field.labels)
 
   /**
-   * Qué hay en pantalla. No devuelve nada de lo escrito en la ficha.
+   * Qué hay en pantalla. No devuelve nada de lo escrito en la ficha, solo si hay algo (`isWritten`).
    * @param {Record<string, string>} written lo que la extensión ya escribió en esta consulta, por campo
    */
   function read(fields, written) {
@@ -204,7 +204,8 @@
           ...fields.filter((f) => f.window).map((f) => [f.id, windowState(f.window, root, written[f.id])]),
         ])
       : {}
-    return { view, patient, fields: states }
+    const isWritten = Boolean(root) && Object.values(chartTexts(fields, root)).some(Boolean)
+    return { view, patient, fields: states, isWritten }
   }
 
   function write(box, text) {
@@ -279,7 +280,8 @@
     const isRow = (row, item) => {
       const codes = codesFor(item)
       const code = codeBox(row).value.trim()
-      return codes.length && code ? codes.includes(code) : fold(nameBox(row).value).includes(fold(item))
+      const name = fold(nameBox(row).value)
+      return name === fold(item) || (codes.length && code ? codes.includes(code) : name.includes(fold(item)))
     }
     await waitFor(() => visible(DIAGNOSIS_ROW, popup).length)
     for (const row of visible(DIAGNOSIS_ROW, popup))
@@ -420,6 +422,21 @@
       row: 'imaging',
     },
   ]
+  /** Los exámenes que muestra la ficha: "UROCULTIVO (0306011)". */
+  const shownExams = (root) =>
+    bullets(visible('.newConsultation-examsInput', root)[0]).map((line) => {
+      const [, code = ''] = line.match(/\((\d{7})\)/) ?? []
+      return { code, name: sentenceCase(clean(line.replace(/\(\d{7}\)/, ''))) }
+    })
+  /** Como `examsIn`, y además reconoce los nombres que ya muestra la ficha. */
+  const examsNamed = (text, shown) =>
+    text
+      .split(/\n+|\.(?:\s+|$)/)
+      .filter((sentence) => fold(sentence))
+      .flatMap((sentence) => {
+        const { code } = shown.find(({ name }) => fold(name) === fold(sentence)) ?? {}
+        return code ? [{ text: sentence, codes: [code], isNote: false }] : examsIn(sentence)
+      })
   const orderButton = ({ button }, root) => visible(button, root)[0]
   const orderedCodes = (root) =>
     [...(visible('.newConsultation-examsInput', root)[0]?.innerText ?? '').matchAll(/\((\d{7})\)/g)].map(
@@ -429,18 +446,29 @@
   function ordersState(root, ourText) {
     if (!ORDERS.every((order) => orderButton(order, root))) return 'missing'
     const ordered = orderedCodes(root)
-    const ours = ourText ? examsIn(ourText).flatMap(({ codes }) => codes) : []
+    const ours = ourText ? examsNamed(ourText, shownExams(root)).flatMap(({ codes }) => codes) : []
     return ours.some((code) => ordered.includes(code)) ? 'ours' : 'empty'
   }
 
   /**
    * Deja en las órdenes los exámenes de `text` que tienen código. Volver las guarda; imprimirlas es del médico.
-   * @param {string[]} added los códigos que agregó la extensión, y "03:…" o "04:…" con lo que puso en Observaciones
+   * @param {string} ourText lo que decía el campo: si el médico pidió editar la consulta, incluye lo que ya estaba
+   * @param {string[]} added los códigos que agregó la extensión o los nombres que el médico confirmó borrar, y
+   *   "03:…" o "04:…" con lo que puso en Observaciones
    * @returns {Promise<{ result: string, added: string[] }>}
    */
-  async function syncOrders(text, added = [], root, expectedPatient) {
-    const exams = examsIn(text)
-    let mine = added.filter((item) => item.includes(':') || orderedCodes(root).includes(item))
+  async function syncOrders(text, ourText = '', added = [], root, expectedPatient) {
+    const shown = shownExams(root)
+    const exams = examsNamed(text, shown)
+    // A lo que ya estaba cuando el médico pidió editar se le puede sumar, pero no se borra.
+    const known = shown
+      .filter(
+        ({ code, name }) =>
+          code && ourText.split(/\n+|\.(?:\s+|$)/).some((said) => fold(said) === fold(name)),
+      )
+      .map(({ code }) => code)
+    const codeOf = (item) => shown.find(({ code, name }) => code && fold(name) === fold(item))?.code ?? item
+    let mine = added.map(codeOf).filter((item) => item.includes(':') || orderedCodes(root).includes(item))
     const problems = []
     for (const order of ORDERS) {
       const isKind = (code) => code.startsWith(order.prefix)
@@ -454,7 +482,7 @@
       const ordered = orderedCodes(root).filter(isKind)
       const missing = wanted.filter((code) => !ordered.includes(code))
       const gone = ordered.filter((code) => mine.includes(code) && !wanted.includes(code))
-      const isForeign = ordered.some((code) => !mine.includes(code))
+      const isForeign = ordered.some((code) => !mine.includes(code) && !known.includes(code))
       // Lo que ya pidió el médico se deja como está.
       if (!missing.length && !gone.length && (note === oldNote || isForeign)) continue
       if (isForeign && missing.length) {
@@ -465,7 +493,11 @@
         problems.push('changed')
         break
       }
-      const result = await writeOrder(order, { missing, gone, note, oldNote, mine }, root)
+      const result = await writeOrder(
+        order,
+        { missing, gone, note, oldNote, mine: [...mine, ...known] },
+        root,
+      )
       if (result !== 'filled') problems.push(result)
       const now = orderedCodes(root)
       mine = [...mine, ...missing].filter((item) => (isKind(item) ? now.includes(item) : true))
@@ -495,7 +527,7 @@
     await waitFor(() => rows().length && notes())
     // Un examen sin código, o una nota del médico, no se ve desde afuera.
     const isOurs = rows().every((row) => isFree(row) || mine.includes(codeOf(row)))
-    const isNoteOurs = ['', oldNote].includes(notes()?.value.trim())
+    const isNoteOurs = note === oldNote || ['', oldNote].includes(notes()?.value.trim())
     let result = isOurs && isNoteOurs ? 'filled' : 'occupied'
     if (result === 'filled') {
       for (const code of gone) {
@@ -629,6 +661,7 @@
         .replace(/[:,]/g, '')
         .replace(/ de (?=\d)/g, ' ')
         .replace(/\s+/g, ' ')
+        .replace(/[ .]+$/, '')
     const find = () => wanted && rows().filter((row) => plain(label(row)) === plain(wanted))
     const found = find()
     if (!found?.length) return !rows().some((row) => isSameItem(list, label(row), wanted))
@@ -760,12 +793,76 @@
         results[id] = result
         mine[id] = now
       } else if (orders) {
-        const { result, added: now } = await syncOrders(text, added[id], root, expectedPatient)
+        const { result, added: now } = await syncOrders(text, written[id], added[id], root, expectedPatient)
         results[id] = result
         mine[id] = now
       } else results[id] = await fillWindow(name, text, root, written[id])
     }
     return { results, added: mine }
+  }
+
+  const capital = (text) => text[0].toUpperCase() + text.slice(1)
+  /** Los catálogos de Philaxmed vienen en mayúsculas. */
+  const sentenceCase = (text) => (text && !/\p{Ll}/u.test(text) ? capital(text.toLowerCase()) : text)
+  /** Las líneas con viñeta de un cuadro que Philaxmed llena desde una ventana. */
+  const bullets = (el) =>
+    (el?.innerText ?? '')
+      .split('•')
+      .slice(1)
+      .map((line) => clean(line.trim().split('\n')[0]))
+      .filter(Boolean)
+
+  const INDICATION_LABEL =
+    /^(indicaciones generales|reposo|ejercicios?|r[eé]gimen|pr[oó]ximo control)\s*:\s*/i
+  /** "Indicaciones Nº 1:" y debajo, una línea por cuadro. Al lado puede haber recetas y licencias. */
+  function shownIndications(root) {
+    const shown = visible('.newConsultation-indicationsAndPharmacyInput', root)[0]?.innerText ?? ''
+    return shown
+      .split('•')
+      .filter((block) => /^\s*indicaciones n[º°o]/i.test(block))
+      .flatMap((block) => block.trim().split('\n').slice(1))
+      .filter((line) => INDICATION_LABEL.test(line.trim()))
+      .map((line) => clean(line.trim().replace(INDICATION_LABEL, '')))
+      .filter(Boolean)
+  }
+
+  /** Todo lo que ya dice la consulta, lo haya escrito quien lo haya escrito, en los mismos campos del panel. */
+  function chartTexts(fields, root) {
+    const texts = {}
+    for (const [id, { box }] of findBoxes(root, withBox(fields), {}))
+      if (box)
+        texts[id] = box.value.trim() || (box.closest('.expandableTextArea-textArea')?.innerText ?? '').trim()
+    for (const { id, list, window: name, orders } of fields) {
+      if (list)
+        texts[id] = [
+          ...(listWidget(list)?.querySelectorAll(
+            '.objectDivWidget-divsContainer > .objectDiv .objectDiv-label',
+          ) ?? []),
+        ]
+          // Un remedio sin dosis se muestra como "LOSARTÁN: .".
+          .map((el) => clean(el.textContent.replace(/^[\s•]+/, '')).replace(/[\s:.]+$/, ''))
+          .filter(Boolean)
+          .join('\n')
+      if (orders)
+        texts[id] = shownExams(root)
+          .map(({ name: exam }) => exam)
+          .join('\n')
+      if (name === 'indications')
+        texts[id] = shownIndications(root)
+          .map((line) => line.replace(/\.?$/, '.'))
+          .join(' ')
+      if (name === 'diagnosis')
+        texts[id] = bullets(visible(WINDOWS.diagnosis.shown, root)[0])
+          .map((line) => sentenceCase(line.replace(/^[A-Z]?\d[A-Z\d]* - /i, '')))
+          .join('\n')
+    }
+    return texts
+  }
+
+  /** @returns {Record<string, string> | null} lo que dice la consulta, o null si ya no es la de ese paciente */
+  function readChart(fields, expectedPatient) {
+    const { view, patient, root } = readView()
+    return view === 'new' && patient === expectedPatient ? chartTexts(fields, root) : null
   }
 
   /** Lo que dicen ahora los cuadros de texto que se pueden escribir: el médico pudo cambiarlos en la ficha. */
@@ -807,5 +904,5 @@
     }
   }
 
-  globalThis.fichaVoz = { version, read, readTexts, fill, diagnose }
+  globalThis.fichaVoz = { version, read, readTexts, readChart, fill, diagnose }
 })()

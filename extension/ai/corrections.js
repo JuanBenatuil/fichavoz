@@ -548,23 +548,36 @@ const removeText = (text, start, length) => {
     .replace(/^\n+|\n+$/g, '')
 }
 
+/** El plan puede decir "Control en una semana" y la ficha "Control en 1 semana". */
+function samePhrase(plan, from) {
+  const wordsOf = (text) => words(text).map((word) => (/^un[oa]?$/.test(word) ? '1' : word))
+  const known = wordsOf(from)
+  const alike = itemsOf({ plan }).filter(({ text }) => wordsOf(text).every((word) => known.includes(word)))
+  return alike.length === 1 ? alike[0].text : null
+}
+
 /** Un plan distinto al que escribió la extensión es del médico: ahí solo se cambia el mismo dato. */
 function fixPlan(anamnesis, changes) {
   const at = anamnesis.indexOf(PLAN)
   let plan = anamnesis.slice(at + PLAN.length)
   for (const { kind, id, from, to } of changes) {
-    const place = kind !== 'add' && /^(tratamiento|examenes|indicaciones)$/.test(id) ? plan.indexOf(from) : -1
-    if (place < 0) continue
+    if (kind === 'add' || !/^(tratamiento|examenes|indicaciones)$/.test(id)) continue
+    const said = plan.includes(from) ? from : samePhrase(plan, from)
+    if (!said) continue
+    const place = plan.indexOf(said)
     plan =
       kind === 'remove'
-        ? removeText(plan, place, from.length)
-        : plan.slice(0, place) + to + plan.slice(place + from.length)
+        ? removeText(plan, place, said.length)
+        : plan.slice(0, place) + to + plan.slice(place + said.length)
   }
   return (anamnesis.slice(0, at) + (plan.trim() ? PLAN + plan : '')).trim()
 }
 
-/** Aplica los cambios. El plan de la anamnesis se rehace si nadie lo tocó a mano. */
-export function applyChanges(texts, changes) {
+/**
+ * Aplica los cambios. El plan de la anamnesis se rehace si nadie lo tocó a mano.
+ * `addsPlan`: si no hay plan, lo empieza. En una consulta que escribió el médico no se agrega lo que no pidió.
+ */
+export function applyChanges(texts, changes, { addsPlan = true } = {}) {
   const result = { ...texts }
   const before = planOf(texts)
   for (const change of changes) {
@@ -591,8 +604,7 @@ export function applyChanges(texts, changes) {
   if (before && anamnesis.endsWith(before))
     result.anamnesis = (anamnesis.slice(0, -before.length) + after).trim()
   else if (anamnesis.includes(PLAN)) result.anamnesis = fixPlan(anamnesis, changes)
-  else if (!before && !anamnesis.includes(PLAN))
-    result.anamnesis = [anamnesis, after].filter(Boolean).join('\n\n')
+  else if (addsPlan && !before) result.anamnesis = [anamnesis, after].filter(Boolean).join('\n\n')
   return result
 }
 

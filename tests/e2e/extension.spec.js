@@ -741,12 +741,12 @@ test('la hipótesis usa el código de Philaxmed y las indicaciones sus frases', 
 })
 
 /** Dicta una corrección; `answer` es lo que entendió la IA. */
-const fix = async (panel, said, understood) => {
+const fix = async (panel, said, understood, verb = 'corregir') => {
   await panel.evaluate((text) => (globalThis.aiFixes = [text]), understood)
-  await panel.getByRole('button', { name: 'Corregir hablando' }).click()
-  await expect(panel.getByRole('button', { name: 'Listo, corregir' })).toBeVisible()
+  await panel.getByRole('button', { name: `${verb} hablando` }).click()
+  await expect(panel.getByRole('button', { name: `Listo, ${verb}` })).toBeVisible()
   await say(panel, said)
-  await panel.getByRole('button', { name: 'Listo, corregir' }).click()
+  await panel.getByRole('button', { name: `Listo, ${verb}` }).click()
 }
 
 test('corrige varias cosas de una frase en la ficha, y cada una se puede deshacer', async ({
@@ -902,4 +902,102 @@ test('no agrega exámenes a una orden que hizo el médico', async ({ chart, pane
   await panel.getByRole('button', { name: 'Rellenar la ficha' }).click()
   await expect(panel.getByText('La ficha ya tiene texto')).toBeVisible(SLOW)
   await expect(box(chart, 'examenes')).not.toContainText('UROCULTIVO')
+})
+
+/** Una consulta que el médico ya escribió a mano, sin la extensión. */
+const writeByHand = (chart) =>
+  chart.evaluate(() => {
+    document.querySelector('[data-test=motivo]').value = 'Ardor al orinar'
+    document.querySelector('[data-test=anamnesis]').value =
+      'Hombre de 60 años.\n\nEX FISICO: abdomen blando.\n\nPlan: Control en una semana.'
+    document.querySelector('[data-test=hipotesis]').textContent = '• N309 - CISTITIS, NO ESPECIFICADA'
+    window.orders.lab.exams.push(['0306011', 'X', 'UROCULTIVO, RECUENTO DE COLONIAS Y ANTIBIOGRAMA'])
+    drawOrders()
+    saved.allergies = ['Penicilina', 'Látex']
+    drawList('allergies')
+    saved.medicineConsumption = ['LOSARTÁN: .']
+    drawList('medicineConsumption')
+  })
+
+test('edita hablando una consulta que ya estaba escrita, sin tocar lo que no se nombra', async ({
+  chart,
+  panel,
+}) => {
+  const edit = panel.getByRole('button', { name: 'Editar hablando' })
+  await expect(panel.getByRole('button', { name: 'Grabar' })).toBeEnabled()
+  await expect(edit).toBeHidden()
+  await writeByHand(chart)
+  await expect(edit).toBeVisible()
+  await panel.screenshot({ path: 'test-results/editar.png' })
+
+  await fix(
+    panel,
+    'agrega que tiene fiebre pide una creatinina no es cistitis es una otorrea y saca la penicilina',
+    `agregar | Anamnesis | Tiene fiebre
+agregar | Exámenes pedidos | Creatinina
+cambiar | Diagnóstico | Cistitis, no especificada | Otorrea
+borrar | Alergias | Penicilina`,
+    'editar',
+  )
+  await expect(panel.getByRole('heading', { name: 'Cambié estas 3 cosas' })).toBeVisible(SLOW)
+  // Lo que ya estaba no se borra sin confirmarlo.
+  await expect(panel.getByText('¿Borro “Penicilina” de Alergias?')).toBeVisible()
+  await expect(box(chart, 'hipotesis')).toHaveText('• H921 - OTORREA', SLOW)
+  await expect(box(chart, 'examenes')).toHaveText(
+    '• UROCULTIVO, RECUENTO DE COLONIAS Y ANTIBIOGRAMA (0306011) • CREATININA EN SANGRE (0302023)',
+    SLOW,
+  )
+  await expect(box(chart, 'anamnesis')).toHaveValue(
+    'Hombre de 60 años. Tiene fiebre.\n\nEX FISICO: abdomen blando.\n\nPlan: Control en una semana.',
+  )
+  await expect(box(chart, 'motivo')).toHaveValue('Ardor al orinar')
+  await expect(items(chart, 'allergies')).toHaveText(['• Penicilina', '• Látex'])
+  await expect(items(chart, 'medicineConsumption')).toHaveText(['• LOSARTÁN: .'])
+  await panel.evaluate(() => scrollTo(0, 0))
+  await panel.screenshot({ path: 'test-results/editado.png' })
+
+  await panel.getByRole('button', { name: 'Sí', exact: true }).click()
+  await expect(items(chart, 'allergies')).toHaveText(['• Látex'], SLOW)
+  await panel
+    .getByRole('listitem')
+    .filter({ hasText: 'Creatinina' })
+    .getByRole('button', { name: 'Deshacer' })
+    .click()
+  await expect(box(chart, 'examenes')).toHaveText(
+    '• UROCULTIVO, RECUENTO DE COLONIAS Y ANTIBIOGRAMA (0306011)',
+    SLOW,
+  )
+  expect(await chart.evaluate(() => window.clicks)).not.toContain('finish')
+})
+
+test('al editar, una indicación ya guardada queda para el médico y grabar empieza de cero', async ({
+  chart,
+  panel,
+}) => {
+  await writeByHand(chart)
+  await chart.evaluate(() => windows.indications.save(['Tomar agua', '', '', '', 'Control en 1 semana']))
+  await fix(
+    panel,
+    'el control es en dos semanas',
+    'cambiar | Indicaciones | Control en 1 semana | Control en 2 semanas',
+    'editar',
+  )
+  await expect(panel.getByText('Cámbialo tú en Philaxmed')).toBeVisible(SLOW)
+  await expect(box(chart, 'indicaciones')).toHaveAttribute('title', 'Tomar agua | Control en 1 semana')
+  await expect(box(chart, 'anamnesis')).toHaveValue(/Plan: Control en 2 semanas\.$/)
+
+  await panel.getByRole('button', { name: 'Seguir editando' }).click()
+  await answer(panel, { motivo: 'Otra cosa' })
+  await record(panel, 'vengo por otra cosa')
+  await expect(field(panel, 'Motivo de la consulta')).toHaveValue('Otra cosa.', SLOW)
+  await expect(box(chart, 'motivo')).toHaveValue('Ardor al orinar')
+})
+
+test('si no se dicta nada al editar, el panel vuelve a quedar vacío', async ({ chart, panel }) => {
+  await writeByHand(chart)
+  await panel.getByRole('button', { name: 'Editar hablando' }).click()
+  await panel.getByRole('button', { name: 'Listo, editar' }).click()
+  await expect(panel.getByRole('button', { name: 'Editar hablando' })).toBeVisible()
+  await expect(panel.locator('#fields')).not.toContainText('Ardor')
+  await expect(box(chart, 'motivo')).toHaveValue('Ardor al orinar')
 })

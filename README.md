@@ -25,6 +25,7 @@ conviene usarla con pacientes reales.
 - **Deja elegir y probar el micrófono.** En Ajustes, la prueba escucha una frase y muestra lo que entendió. Al grabar se ve el volumen, y avisa si no llega sonido.
 - **Guarda lo conversado.** La transcripción y lo escrito quedan 12 meses, solo texto, en una carpeta que se elige en “Historial de transcripciones”, con una versión nueva cada vez que se vuelve a ordenar. Se ven por fecha o por paciente, y se pueden borrar. Si esa carpeta está dentro de OneDrive o Google Drive, se respalda sola en esa cuenta. Son datos de salud: conviene avisar al paciente.
 - **Se corrige hablando.** Con la ficha ya escrita, “Corregir hablando” recibe varias correcciones en una frase (“el antibiótico es por 10 días, y falta que es alérgico al látex”), las pasa a Philaxmed y muestra qué cambió, con un “Deshacer” por cada una. Lo que no entendió lo pregunta o lo dice.
+- **También edita lo que ya estaba escrito.** En una consulta nueva que ya tiene datos, “Editar hablando” hace lo mismo sin haber grabado antes. Lo que no se nombra no se toca, y antes de borrar algo que ya estaba, pregunta. Una indicación ya guardada todavía se cambia a mano.
 - **Escribe al terminar de grabar.** Quien prefiera revisar antes puede desmarcar esa opción en Ajustes y pasar el borrador con un botón.
 - **Funciona sin internet.** El borrador queda guardado en el computador hasta que se borra, y se pasa a la ficha cuando esta vuelva a cargar.
 

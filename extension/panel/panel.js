@@ -26,7 +26,7 @@ import {
 import { doubtCards } from './doubts.js'
 import { element } from './dom.js'
 import { askItems, changeItems } from './fixes.js'
-import { diagnosePage, fillPage, readPage, readTexts } from './page.js'
+import { diagnosePage, fillPage, readChart, readPage, readTexts } from './page.js'
 import { reportImage, reportText } from './report.js'
 
 const $ = (id) => document.getElementById(id)
@@ -44,6 +44,8 @@ const isList = (id) => Boolean(fieldOf(id).list)
  * - `added`: por lista, lo que agregó la extensión y por eso puede borrar.
  * - `dictated`: las correcciones que dictó el médico. `fixes`: qué cambió con ellas, lo más nuevo primero, y qué
  *   falta aclarar.
+ * - `fromPage`: no viene de una grabación, sino de lo que ya decía la consulta cuando el médico pidió editarla. Ahí
+ *   `written` es lo que decía, y de eso solo se borra lo que el médico confirma.
  * - `seconds`: cuánto tardó en ordenarse. `voice`: con qué voz se transcribió.
  * - `results`: cómo quedó cada campo, hasta que se edite.
  */
@@ -54,6 +56,7 @@ const emptyDraft = () => ({
   patient: null,
   lines: [],
   organized: true,
+  fromPage: false,
   notes: {},
   unused: [],
   texts: {},
@@ -143,6 +146,8 @@ const FIELD_STATES = {
   ordered: ['En la orden, sin imprimir', 'is-ok'],
   partial: ['Falta pedir a mano lo que no está en la orden', 'is-warn', true],
   byHand: ['Haz tú la orden. Está en Anamnesis', 'is-warn', true],
+  yours: ['Cámbialo tú en Philaxmed', 'is-warn', true],
+  order: ['Haz tú la orden', 'is-warn', true],
   manual: ['Anótalo a mano', 'is-warn', true],
   missing: ['No está en la ficha', 'is-warn', true],
   changed: ['No quedó igual, revísalo', 'is-warn', true],
@@ -171,9 +176,12 @@ const filledIds = () => Object.keys(draft.texts).filter((id) => draft.texts[id].
 const hasContent = () => draft.lines.length > 0 || filledIds().length > 0
 /** Escrito en la ficha y después borrado aquí: también hay que borrarlo allá. */
 const erasedIds = () => Object.keys(draft.written).filter((id) => !draft.texts[id]?.trim())
+const isUntouched = (id) => draft.fromPage && (draft.texts[id] ?? '') === (draft.written[id] ?? '')
 const textsToFill = () =>
   Object.fromEntries(
-    [...filledIds(), ...erasedIds()].map((id) => [id, draft.texts[id]?.trim() ? draft.texts[id] : '']),
+    [...filledIds(), ...erasedIds()]
+      .filter((id) => !isUntouched(id))
+      .map((id) => [id, draft.texts[id]?.trim() ? draft.texts[id] : '']),
   )
 const pendingFields = () =>
   [...filledIds(), ...erasedIds()].filter((id) => !['filled', 'stale', 'copied'].includes(draft.results[id]))
@@ -247,9 +255,32 @@ function setTexts(texts) {
   }
 }
 
+/** Trae al borrador lo que dice la consulta abierta. Lo que quedó sin poder escribirse no se pierde. */
+async function takeChart() {
+  const { patient } = page
+  const texts = await readChart(patient)
+  if (!texts) return
+  Object.assign(draft, { fromPage: true, patient })
+  leftConsultation = false
+  for (const [id, text] of Object.entries(texts)) {
+    if (draft.results[id] && draft.results[id] !== 'filled') continue
+    draft.texts[id] = text
+    draft.written[id] = text
+    draft.results[id] = 'filled'
+    fieldView(id).text.value = text
+    // Philaxmed cambia mayúsculas y puntos: lo propio sigue siendo propio como lo muestra ahora.
+    if (isList(id) && draft.added[id])
+      draft.added[id] = text
+        .split('\n')
+        .filter((line) => draft.added[id].some((item) => words(item).join() === words(line).join()))
+  }
+  save()
+}
+
 /** El médico pudo escribir en la misma ficha después: se corrige sobre lo que dice ahora. */
 async function takeFromPage() {
   if (page?.view !== 'new' || conflict() || draft.patient !== page.patient) return
+  if (draft.fromPage) return takeChart()
   const now = (await readTexts(page.patient)) ?? {}
   for (const [id, text] of Object.entries(now)) {
     if (draft.written[id] === undefined || !text.trim() || text === draft.written[id]) continue
@@ -269,8 +300,29 @@ function settleDoubts(changes) {
     })
 }
 
+const change = (texts, changes) => applyChanges(texts, changes, { addsPlan: !draft.fromPage })
+
+/** Listas y órdenes: ahí Philaxmed borra el dato entero, así que solo se borra lo propio o lo confirmado. */
+const isGuarded = (id) => isList(id) || Boolean(fieldOf(id).orders)
+
+/** Al editar lo que ya estaba en la consulta, borrar algo que no escribió la extensión se pregunta primero. */
+function askBeforeErasing({ changes, asks, ignored }) {
+  if (!draft.fromPage) return { changes, asks, ignored }
+  const isOurs = ({ id, from }) => draft.fixes.changes.some((other) => other.id === id && other.to === from)
+  const needsYes = (item) => item.from && !isOurs(item) && (item.kind === 'remove' || isGuarded(item.id))
+  const held = changes
+    .filter(needsYes)
+    .map((item) => ({ ...item, reason: 'Ya estaba escrito en la consulta' }))
+  return { changes: changes.filter((item) => !needsYes(item)), asks: [...held, ...asks], ignored }
+}
+
+/** El médico confirmó: desde ahora la extensión puede borrar ese dato de la lista. */
+function allowErasing({ id, prefix, from }) {
+  if (from && draft.fromPage && isGuarded(id)) draft.added[id] = [...(draft.added[id] ?? []), prefix + from]
+}
+
 async function applyFix(changes) {
-  setTexts(applyChanges(draft.texts, changes))
+  setTexts(change(draft.texts, changes))
   draft.fixes.changes.unshift(...changes)
   save()
   renderFixes()
@@ -284,13 +336,13 @@ async function updatePage() {
 }
 
 const INVERSE = { add: 'remove', remove: 'add', replace: 'replace' }
-async function undoFix(change) {
-  const { kind, from, to } = change
-  const texts = applyChanges(draft.texts, [{ ...change, kind: INVERSE[kind], from: to, to: from }])
+async function undoFix(fix) {
+  const { kind, from, to } = fix
+  const texts = change(draft.texts, [{ ...fix, kind: INVERSE[kind], from: to, to: from }])
   const isSame = FIELDS.every(({ id }) => (texts[id] ?? '') === (draft.texts[id] ?? ''))
   if (isSame) return ($('outcome').textContent = 'Eso ya cambió otra vez. Corrígelo a mano en el campo.')
   setTexts(texts)
-  draft.fixes.changes = draft.fixes.changes.filter((other) => other !== change)
+  draft.fixes.changes = draft.fixes.changes.filter((other) => other !== fix)
   save()
   renderFixes()
   await updatePage()
@@ -319,6 +371,7 @@ function renderFixes() {
       dismiss: dismissAsk,
       accept(ask) {
         draft.fixes.asks = draft.fixes.asks.filter((other) => other !== ask)
+        allowErasing(ask)
         return applyFix([ask])
       },
     }),
@@ -360,7 +413,7 @@ async function finishFix() {
     render()
     return showLive('La IA no respondió. Lo que dictaste quedó arriba.', 'is-error')
   }
-  const { changes, asks, ignored } = result
+  const { changes, asks, ignored } = askBeforeErasing(result)
   Object.assign(draft.fixes, { asks, ignored })
   settleDoubts(changes)
   renderDoubts()
@@ -488,8 +541,15 @@ function fieldState(id) {
   if (!draft.texts[id]?.trim()) return []
   if (draft.results[id] === 'filled' && isList(id)) return FIELD_STATES.added
   if (draft.results[id] === 'filled' && fieldOf(id).orders) return FIELD_STATES.ordered
+  if (draft.fromPage && draft.results[id] === 'occupied') return FIELD_STATES.yours
+  if (draft.fromPage && draft.results[id] === 'byHand') return FIELD_STATES.order
   const state = draft.results[id] || (page?.view === 'new' && page.fields[id])
   return FIELD_STATES[state] || []
+}
+
+const HELP = {
+  fix: 'Di qué está mal y cómo va, todo junto: “el antibiótico es por 10 días, y falta que es alérgico al látex”.',
+  edit: 'Di qué cambiar, todo junto: “agrega que tiene fiebre, cambia el control a dos semanas y pide un hemograma”.',
 }
 
 const MIC_NEEDED = {
@@ -607,10 +667,23 @@ function render() {
   $('report').hidden = busy || !draft.lines.length
   document.body.classList.toggle('is-recording', Boolean(recorder))
   document.body.classList.toggle('is-fixing', fixing)
-  const canFix = draft.organized && filledIds().length > 0 && aiStatus !== 'unavailable' && !problem
+  // Sin borrador, se puede editar hablando lo que ya dice la consulta abierta.
+  const isEditing = draft.fromPage || !hasContent()
+  const canFix =
+    draft.organized &&
+    (hasContent() ? filledIds().length > 0 : ready && page.isWritten) &&
+    aiStatus !== 'unavailable' &&
+    !problem
   $('fix').parentElement.hidden = fixing ? !recorder && !opening : !canFix || busy
   $('fix').disabled = !started || opening
-  $('fix-label').textContent = fixing && recorder ? 'Listo, corregir' : 'Corregir hablando'
+  $('fix-label').textContent = isEditing
+    ? fixing && recorder
+      ? 'Listo, editar'
+      : 'Editar hablando'
+    : fixing && recorder
+      ? 'Listo, corregir'
+      : 'Corregir hablando'
+  $('fix-help').textContent = isEditing ? HELP.edit : HELP.fix
   document.body.classList.toggle('is-organizing', organizing)
   $('record-label').textContent = recorder ? 'Detener' : 'Grabar'
   $('record').disabled = !started || opening || organizing || filling
@@ -814,6 +887,8 @@ const askPermission = () => chrome.tabs.create({ url: chrome.runtime.getURL('voi
 /** No se dictó nada. */
 function stopFixing() {
   fixing = false
+  // Nada cambió: la consulta sigue siendo solo del médico.
+  if (draft.fromPage && !draft.dictated.length) clearDraft()
   if (!canShareMemory()) unloadCorrector()
 }
 
@@ -822,6 +897,18 @@ async function toggleFix() {
   fixing = true
   dictation = []
   $('outcome').textContent = ''
+  if (!hasContent()) {
+    // Un segundo clic mientras se lee la ficha abriría dos grabaciones.
+    opening = true
+    render()
+    await takeChart()
+    opening = false
+    if (!draft.fromPage) {
+      fixing = false
+      render()
+      return showLive('No pude leer la consulta. Aprieta de nuevo.', 'is-error')
+    }
+  }
   await toggleRecording()
   // No se pudo abrir el micrófono.
   if (!recorder) stopFixing()
@@ -830,6 +917,8 @@ async function toggleFix() {
 
 async function toggleRecording() {
   if (recorder) return recorder.stop()
+  // Una conversación nueva no se mezcla con lo que ya decía la consulta: eso sigue en Philaxmed.
+  if (draft.fromPage && !fixing) clearDraft()
   // Un segundo clic mientras se prepara abriría dos grabaciones.
   opening = true
   $('record').disabled = true
