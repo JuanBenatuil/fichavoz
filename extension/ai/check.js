@@ -34,6 +34,7 @@ const EXAMS =
   /radiograf|escaner|\btac\b|resonancia|tomograf|ecograf|audiometr|impedanci|timpanometr|polisomno|poligraf|hemograma|examen|orina completa|^orina$|cultivo|\bpsa\b|antigeno|uroflujo|cistoscop|espermiogram|\w+tac\b|creatinina|urodinam|cintigra|biopsia|endoscop|fibroscop|electro|\binr\b|glicemia|prick|\btest\b|perfil|nistagmo|\bvhit\b|potencial/
 /** Revisar al paciente no es tratarlo. */
 const EXPLORED = /percusion|\btacto\b|palpaci|auscult|otoscop|rinoscop/
+const SYMPTOM = /^(fiebre|dolor|sangre|nauseas?|vomitos?|mareos?|ardor|tos|acidez|reflujo)$/
 const ORDERS = /\b(pedir|pido|pidamos|hagase|hacerse|tomese|solicito|solicitar|orden|examen)\b/
 
 const isExam = (text) => EXAMS.test(fold(text)) && !/examen/i.test(text) && contentOf(text).length < 3
@@ -276,7 +277,14 @@ function problemOf(id, text, talk, sources, isFinding) {
       const told = places.filter((index) => !isAdvice(index))
       return told.length ? told : places
     }
-    if (topics.every((word) => placesOf(word).every(isDenied))) return 'denied'
+    // "Fiebre no", "no he tenido fiebre".
+    const isDeniedAt = (word) => (index) =>
+      isDenied(index) ||
+      (SYMPTOM.test(word) &&
+        new RegExp(`\\b${word} no\\b(?! (mucho|tanto|se|mas))|\\b(no|sin|ni) (\\w+ ){0,2}${word}\\b`).test(
+          fold(talk.lines[index]),
+        ))
+    if (topics.every((word) => placesOf(word).every(isDeniedAt(word)))) return 'denied'
   }
   // "Evite el alcohol" no es que tome.
   const isAdvised = (word) => talk.find(word).every((index) => /\bevit/.test(fold(talk.lines[index])))
