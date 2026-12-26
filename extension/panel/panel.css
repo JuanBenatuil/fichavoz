@@ -1,0 +1,219 @@
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--surface);
+}
+
+/* De quién es la ficha: lo único que no se puede confundir. */
+.chart {
+  padding: 14px 16px;
+  background: var(--navy);
+  color: #fff;
+}
+.chart__title {
+  overflow: hidden;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chart__detail {
+  color: var(--nav-text);
+  font-size: 13px;
+}
+
+.notice {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  overflow-wrap: anywhere;
+}
+.notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.voice {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.voice__live {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 60px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+}
+.voice__live.is-speech {
+  color: var(--text);
+  font-size: 14px;
+}
+.voice__live.is-error {
+  max-height: none;
+  color: var(--danger);
+}
+.button--record {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.button--record svg {
+  width: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 2;
+}
+.is-recording .button--record {
+  border-color: var(--rec);
+  color: var(--danger);
+}
+.is-recording .button--record rect {
+  fill: var(--rec);
+  stroke: var(--rec);
+}
+
+.fields {
+  flex: 1;
+}
+.field {
+  padding: 8px 16px 10px 13px;
+  border-bottom: 1px solid var(--border);
+  border-left: 3px solid transparent;
+}
+.field.is-active {
+  border-left-color: var(--primary);
+}
+.is-recording .field.is-active {
+  border-left-color: var(--rec);
+  background: var(--primary-soft);
+}
+.field__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 24px;
+}
+.field__name {
+  flex: none;
+  font-weight: 600;
+}
+.field__state {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+.field__state.is-ok {
+  color: var(--success-text);
+}
+.field__state.is-warn {
+  color: var(--warn-text);
+}
+.field__copy {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--primary-hover);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.field__text {
+  display: block;
+  width: 100%;
+  min-height: 38px;
+  max-height: 220px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  field-sizing: content;
+  resize: none;
+}
+
+.help {
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+}
+.help summary {
+  padding: 12px 0;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.help > :not(summary) {
+  margin-bottom: 12px;
+}
+.help b {
+  color: var(--text);
+  font-weight: 600;
+}
+.help__example {
+  padding-left: 10px;
+  border-left: 3px solid var(--border);
+}
+.checks {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+}
+.checks dt {
+  color: var(--text);
+}
+.checks .is-ok {
+  color: var(--success-text);
+}
+.checks .is-warn {
+  color: var(--warn-text);
+}
+
+.actions {
+  position: sticky;
+  bottom: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.actions__outcome {
+  font-size: 13px;
+}
+.actions__outcome:not(:empty) {
+  margin-bottom: 10px;
+}
+.actions__row {
+  display: flex;
+  gap: 8px;
+}
+.actions .button--primary {
+  flex: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "fichavoz",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Extensión de Chrome que llena una ficha clínica web dictando. La voz se transcribe en el equipo.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "test:e2e": "playwright test",
+    "lint": "oxlint && prettier --check .",
+    "format": "prettier --write .",
+    "demo": "node scripts/demo.js",
+    "zip": "node scripts/zip.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "oxlint": "^1.99.0",
+    "prettier": "^3.10.3"
+  }
+}

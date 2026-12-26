@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "FichaVoz",
+  "version": "0.1.0",
+  "description": "Llena la ficha clínica de Philaxmed dictando. La voz se transcribe en este computador.",
+  "minimum_chrome_version": "150",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkRbv2l9+idfWAGbWsCWxXG4ChZF2r+4wfzYxL2a7agpjX7B47zUxAtIhkSefxrjr1H2H1ZR/7o6B+xCabQfKrznMx4D/T25/th2dDMhZQrioyuGSYudQLFeCCS2snK3DuH+LxCVBEhm2UeMFApXDfSVsCY+jtws1yJRxLuXNq2yRxmCuPO3ZrRwvkDeVt43g2vKCV5IwsY3sl5N+JGneUu/xsdagu/ezshk1E9VFpkP1nBSd5kX3/IyvKwIs4kZWzWTuGv9cEmonZU5Ay13U8TBJt2zEOYdVz+sQuzSVDP8J78f+KsftMt/qmAWKv+Wp2E+jaaicj3xs2JY9F2kRQQIDAQAB",
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": { "default_title": "Abrir FichaVoz" },
+  "background": { "service_worker": "background.js" },
+  "side_panel": { "default_path": "panel/panel.html" },
+  "permissions": ["sidePanel", "scripting", "storage"],
+  "host_permissions": ["https://*.philaxmed.cl/*"]
+}

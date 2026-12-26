@@ -1,0 +1,108 @@
+/**
+ * Dictado con el reconocimiento de voz de Chrome, SOLO en el equipo (`processLocally`).
+ * Si el equipo no puede, avisa y no escucha: nunca recurre al servicio en la nube.
+ */
+const LANGS = ['es-CL', 'es-419', 'es-US', 'es-MX', 'es-ES']
+const QUALITIES = ['dictation', 'command']
+const HINTS = [
+  'motivo de consulta',
+  'anamnesis',
+  'hipótesis diagnóstica',
+  'exámenes',
+  'tratamiento',
+  'indicaciones',
+]
+
+const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition
+
+/** Mejor combinación de idioma y calidad que este equipo puede transcribir, o null. */
+export async function findVoice() {
+  if (!Recognition?.available) return null
+  for (const quality of QUALITIES) {
+    for (const lang of LANGS) {
+      const options = { langs: [lang], processLocally: true, quality }
+      const status = await Recognition.available(options).catch(() => 'unavailable')
+      if (status !== 'unavailable') return { lang, quality, status }
+    }
+  }
+  return null
+}
+
+/** Descarga la voz (una sola vez). Hay que llamarla desde un clic. */
+export function installVoice({ lang, quality }) {
+  return Recognition.install({
+    langs: [lang],
+    processLocally: true,
+    quality,
+  }).catch(() => false)
+}
+
+const FATAL = {
+  'not-allowed': 'Chrome no tiene permiso para usar el micrófono.',
+  'service-not-allowed': 'Chrome no permitió transcribir en este computador.',
+  'audio-capture': 'No se encontró un micrófono conectado.',
+  'language-not-supported': 'La voz en español no está instalada en este computador.',
+}
+const MAX_QUICK_ENDS = 5
+
+/**
+ * Empieza a escuchar y sigue hasta `stop()`. Chrome corta solo tras un silencio largo, así que se reanuda.
+ * @param {{ lang: string, quality: string, onInterim(text: string): void, onFinal(text: string): void,
+ *   onStop(error: string | null): void }} options
+ */
+export function startRecorder({ lang, quality, onInterim, onFinal, onStop }) {
+  let wanted = true
+  let error = null
+  let useHints = Boolean(globalThis.SpeechRecognitionPhrase)
+  let quickEnds = 0
+  let current = null
+
+  const listen = () => {
+    const startedAt = Date.now()
+    const recognition = new Recognition()
+    current = recognition
+    recognition.lang = lang
+    recognition.processLocally = true
+    recognition.quality = quality
+    recognition.continuous = true
+    recognition.interimResults = true
+    if (useHints) recognition.phrases = HINTS.map((hint) => new SpeechRecognitionPhrase(hint, 3))
+
+    recognition.onresult = (event) => {
+      quickEnds = 0
+      let interim = ''
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const { transcript } = event.results[i][0]
+        if (event.results[i].isFinal) onFinal(transcript)
+        else interim += transcript
+      }
+      onInterim(interim)
+    }
+    recognition.onerror = (event) => {
+      if (event.error === 'phrases-not-supported') useHints = false
+      else if (FATAL[event.error]) {
+        error = FATAL[event.error]
+        wanted = false
+      }
+    }
+    recognition.onend = () => {
+      quickEnds = Date.now() - startedAt < 1000 ? quickEnds + 1 : 0
+      if (wanted && quickEnds >= MAX_QUICK_ENDS) {
+        error = 'La voz se detiene apenas empieza. Cierra Chrome, ábrelo e intenta de nuevo.'
+        wanted = false
+      }
+      if (wanted) listen()
+      else onStop(error)
+    }
+    recognition.start()
+  }
+
+  listen()
+  return {
+    /** Termina y entrega lo último que se dijo antes de avisar por `onStop`. */
+    stop() {
+      wanted = false
+      current.stop()
+    },
+  }
+}

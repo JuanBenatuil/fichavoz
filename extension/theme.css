@@ -1,0 +1,87 @@
+/* Mismos tokens "Navy" de SisMed: son herramientas de la misma consulta. */
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('fonts/atkinson-hyperlegible-next.woff2') format('woff2');
+  font-weight: 200 800;
+}
+
+:root {
+  color-scheme: light;
+  --navy: #12436b;
+  --nav-text: #c7dcea;
+  --bg: #eef2f6;
+  --surface: #ffffff;
+  --border: #dce3ea;
+  --field-border: #8595a6;
+  --text: #16283a;
+  --muted: #53647a;
+  --primary: #0b7c86;
+  --primary-hover: #0a5e66;
+  --primary-soft: #e1f1f3;
+  --warn-bg: #fff1dc;
+  --warn-text: #7a4100;
+  --warn-border: #f3d19c;
+  --danger: #b42318;
+  --success-text: #0a6b4f;
+  --rec: #e2483a;
+  --radius-control: 4px;
+}
+
+*,
+*::before {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+/* En `body`: Chrome le pone su propia letra, más chica, a las páginas de las extensiones. */
+body {
+  font:
+    14px/1.45 'Atkinson Hyperlegible Next',
+    system-ui,
+    sans-serif;
+  color: var(--text);
+}
+body,
+h1,
+p,
+dl,
+dd {
+  margin: 0;
+}
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+.button:hover {
+  background: var(--bg);
+  border-color: var(--field-border);
+}
+.button--primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+.button--primary:hover {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+}
+.button:disabled {
+  border-color: var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  cursor: default;
+}

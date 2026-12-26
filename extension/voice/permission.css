@@ -1,0 +1,19 @@
+body {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  background: var(--bg);
+}
+main {
+  max-width: 460px;
+  padding: 24px;
+}
+h1 {
+  color: var(--navy);
+  font-size: 24px;
+  line-height: 1.25;
+}
+p {
+  margin: 12px 0 20px;
+  font-size: 15px;
+}

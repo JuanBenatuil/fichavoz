@@ -1,0 +1,59 @@
+# FichaVoz
+
+Extensión de Chrome para llenar la ficha clínica de Philaxmed dictando. El médico habla, el texto aparece
+repartido por campos en un panel al costado y, con un clic, pasa a la ficha.
+
+![Panel de FichaVoz junto a una ficha de ejemplo](docs/fichavoz.png)
+
+_La imagen usa la ficha de ejemplo de este repositorio, con datos inventados._
+
+**Estado:** prueba de concepto. Dictado por campos y rellenado listos; falta probarlos en consulta.
+
+## Qué hace
+
+- **Dicta por campos.** “Motivo de consulta dolor de oído. Anamnesis hace tres días…” queda separado en dos campos. Las palabras comunes en medio de una frase (“ha tenido tratamiento con…”) no cambian de campo.
+- **Transcribe en el equipo.** Usa el reconocimiento de voz local de Chrome. Si el computador no puede, lo dice y no escucha: nunca recurre a la nube.
+- **Funciona sin internet.** El borrador queda guardado en el computador hasta que se borra, y se pasa a la ficha cuando esta vuelva a cargar.
+
+## Cómo evita errores
+
+Escribir en la ficha equivocada es peor que no escribir. Por eso FichaVoz:
+
+- escribe solo en una consulta nueva, no en las anteriores;
+- ata el borrador al paciente que estaba en pantalla y se detiene si cambia;
+- llena solo campos vacíos, y relee cada uno para confirmar que quedó;
+- ofrece copiar el texto cuando un campo está bloqueado o no aparece;
+- nunca hace clic en la página: guardar es decisión del médico.
+
+## Cómo encuentra los campos
+
+La ficha está hecha con Google Web Toolkit y sus campos no tienen `id` ni `name`. FichaVoz parte de cada cuadro de
+texto y sube por la página hasta el rótulo más cercano que lo anteceda. Si ese rótulo es de otro campo, o si dos
+cuadros empatan, no escribe. Los rótulos están en [`extension/fields.js`](extension/fields.js).
+
+## Instalar
+
+1. Descomprime el zip en una carpeta fija, por ejemplo `Documentos\FichaVoz`.
+2. Abre `chrome://extensions` y activa **Modo de desarrollador**, arriba a la derecha.
+3. Aprieta **Cargar descomprimida** y elige la carpeta `FichaVoz` (la que contiene `manifest.json`).
+
+Para actualizar, reemplaza el contenido de esa carpeta y aprieta ↻ en `chrome://extensions`. Necesita Chrome 150 o posterior.
+
+## Desarrollo
+
+```bash
+npm install
+npm test           # reparto del dictado
+npm run test:e2e   # extensión en Chrome con la ficha de ejemplo
+npm run demo       # probarla a mano, sin Philaxmed
+npm run zip        # dist/fichavoz-<versión>.zip
+```
+
+JavaScript sin compilar ni dependencias en la extensión. Las pruebas usan una voz simulada: la calidad de la
+transcripción real depende del computador y del micrófono.
+
+---
+
+Proyecto independiente, sin relación con Philaxmed. La letra es
+[Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next), con licencia
+[OFL](extension/fonts/LICENSE.txt).

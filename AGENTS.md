@@ -1,0 +1,34 @@
+# AGENTS.md: guía para quien trabaje en FichaVoz
+
+FichaVoz es una extensión de Chrome (Manifest V3) que llena la ficha clínica de Philaxmed dictando.
+La usan médicos en consulta. Es una herramienta aparte de [SisMed](https://github.com/JuanBenatuil/sismed-v3).
+
+## Reglas sin excepción
+
+1. **El repositorio es público.** Nada de datos de pacientes, capturas de Philaxmed ni HTML copiado de ahí. Para probar está `demo/index.html`, con datos inventados.
+2. **La voz no sale del computador.** Siempre `processLocally: true`; si el equipo no puede, se avisa y no se escucha.
+3. **La extensión nunca hace clic en la página.** Guardar y terminar la consulta es del médico.
+4. **Ante la duda, no escribe.** Solo en una consulta nueva, del paciente esperado, en campos vacíos (o que escribió ella misma), y releyendo después.
+5. **No es un producto de Philaxmed** y no se presenta como tal.
+
+## Estructura
+
+| Carpeta               | Qué hay                                                                                               |
+| --------------------- | ----------------------------------------------------------------------------------------------------- |
+| `extension/fields.js` | Campos: rótulo en la página y palabras para dictarlos. Si Philaxmed cambia un rótulo, se corrige aquí |
+| `extension/page/`     | Lo que se inyecta en la ficha: la reconoce, escribe y relee                                           |
+| `extension/voice/`    | Reconocimiento de voz, reparto por campos y permiso del micrófono                                     |
+| `extension/panel/`    | El panel lateral                                                                                      |
+| `demo/`, `tests/`     | Ficha de ejemplo y pruebas                                                                            |
+
+La extensión es JavaScript sin compilar: la carpeta `extension/` se carga tal cual en Chrome.
+Los colores y la letra son los de la guía de diseño de SisMed.
+
+## Comandos
+
+`npm test`, `npm run test:e2e` (Chrome real con la ficha de ejemplo), `npm run lint`, `npm run format`,
+`npm run demo` y `npm run zip`.
+
+Para publicar una versión: sube `version` en `extension/manifest.json` y `package.json`, haz commit y `npm run zip`.
+
+Textos, documentación y commits en español; nombres en el código en inglés.

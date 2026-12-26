@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ficha de ejemplo</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body {
+        margin: 0;
+        font:
+          14px/1.4 Arial,
+          sans-serif;
+        color: #222;
+        background: #f4f4f4;
+      }
+      .patientTopBar {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        padding: 10px 16px;
+        background: #fff;
+        border-bottom: 1px solid #ccc;
+      }
+      .patientTopBar-nameLabel {
+        font-size: 18px;
+        font-weight: bold;
+        margin-right: auto;
+      }
+      main {
+        display: grid;
+        grid-template-columns: 2fr 1fr;
+        gap: 16px;
+        padding: 16px;
+      }
+      .objectDivWidget,
+      .side {
+        background: #fff;
+        border: 1px solid #ccc;
+        padding: 10px;
+        margin-bottom: 10px;
+      }
+      textarea {
+        box-sizing: border-box;
+        width: 100%;
+        height: 48px;
+        margin-top: 6px;
+        font: inherit;
+      }
+      textarea[readonly] {
+        background: #eee;
+      }
+      .is-hidden {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Página propia con datos inventados. Imita cómo se organiza una ficha hecha con Google Web Toolkit:
+         campos sin id ni name, que solo se reconocen por su rótulo. -->
+    <div class="patientTopBar">
+      <div class="gwt-Label patientTopBar-nameLabel">Paciente Ficticia Uno</div>
+      <button data-action="other-patient">Otro paciente</button>
+      <button data-action="past">Consultas Anteriores</button>
+      <button data-action="new">Nueva Consulta</button>
+      <button data-action="finish">Terminar Consulta</button>
+    </div>
+
+    <main class="lastConsultation">
+      <div>
+        <div class="objectDivWidget">
+          <div class="objectDivWidget-title">Motivo de la Consulta</div>
+          <div><textarea class="expandableTextArea-textArea"></textarea></div>
+        </div>
+      </div>
+    </main>
+
+    <main class="newConsultation is-hidden">
+      <div>
+        <div class="objectDivWidget">
+          <div class="objectDivWidget-title">Motivo de la Consulta:</div>
+          <div>
+            <textarea class="editableTextArea" data-test="motivo"></textarea>
+          </div>
+        </div>
+        <div class="objectDivWidget">
+          <div class="gwt-Label">Anamnesis / Examen Físico / Otros</div>
+          <div>
+            <div class="inputWidget-titleLabel">Texto:</div>
+            <textarea class="editableTextArea" data-test="anamnesis"></textarea>
+          </div>
+        </div>
+        <div class="objectDivWidget">
+          <div class="objectDivWidget-title">Hipótesis Diagnóstica</div>
+          <div><input class="inputWidget-input" /></div>
+          <div>
+            <textarea class="editableTextArea" readonly data-test="hipotesis"></textarea>
+          </div>
+        </div>
+        <div class="objectDivWidget">
+          <div class="objectDivWidget-title">Exámenes</div>
+          <div><input class="inputWidget-input" /></div>
+          <div>
+            <textarea class="editableTextArea" readonly data-test="examenes"></textarea>
+          </div>
+        </div>
+        <div class="objectDivWidget">
+          <div class="objectDivWidget-title">Tratamiento (Procedimientos y Fármacos)</div>
+          <div>
+            <textarea class="editableTextArea" data-test="tratamiento"></textarea>
+          </div>
+        </div>
+        <div class="objectDivWidget">
+          <div class="objectDivWidget-title">Indicaciones / Alta Médica</div>
+          <div><input class="inputWidget-input" /></div>
+        </div>
+        <div class="objectDivWidget">
+          <div class="objectDivWidget-title">Notas Internas</div>
+          <div>
+            <textarea class="editableTextArea" data-test="notas"></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="side permanentInformationWidget">
+        <div>Información de Carácter Permanente</div>
+        <textarea class="permanentInformationWidget-additionalInfoTextArea" data-test="permanente"></textarea>
+      </div>
+    </main>
+
+    <script>
+      const views = { past: '.lastConsultation', new: '.newConsultation' }
+      const show = (view) => {
+        for (const [name, selector] of Object.entries(views))
+          document.querySelector(selector).classList.toggle('is-hidden', name !== view)
+      }
+      window.clicks = []
+      document.addEventListener('click', ({ target }) => {
+        const { action } = target.dataset
+        window.clicks.push(action ?? target.tagName)
+        if (action in views) show(action)
+        if (action === 'other-patient') {
+          document.querySelector('.patientTopBar-nameLabel').textContent = 'Paciente Ficticio Dos'
+          for (const box of document.querySelectorAll('.newConsultation textarea')) box.value = ''
+        }
+      })
+    </script>
+  </body>
+</html>

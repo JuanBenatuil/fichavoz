@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>FichaVoz</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <link rel="stylesheet" href="panel.css" />
+    <script type="module" src="panel.js"></script>
+  </head>
+  <body>
+    <header class="chart">
+      <h1 id="chart-title" class="chart__title"></h1>
+      <p id="chart-detail" class="chart__detail"></p>
+    </header>
+
+    <section id="mismatch" class="notice" role="alert" hidden>
+      <p id="mismatch-text"></p>
+      <div class="notice__actions">
+        <button id="mismatch-clear" class="button" type="button">Borrar borrador</button>
+        <button id="mismatch-keep" class="button" type="button">Usarlo en esta ficha</button>
+      </div>
+    </section>
+
+    <section class="voice" aria-label="Dictado">
+      <button id="record" class="button button--record" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+        </svg>
+        <span id="record-label">Grabar</span>
+      </button>
+      <p id="live" class="voice__live"></p>
+    </section>
+
+    <main id="fields" class="fields"></main>
+
+    <details class="help">
+      <summary>Cómo se dicta</summary>
+      <p>Di el nombre del campo y sigue hablando. También puedes hacer clic en un campo para dictar ahí.</p>
+      <p class="help__example">
+        “<b>Motivo de consulta</b> dolor de oído. <b>Anamnesis</b> hace tres días, sin fiebre.
+        <b>Diagnóstico</b> otitis externa. <b>Tratamiento</b> gotas por siete días.”
+      </p>
+      <p>
+        Otras palabras que cambian de campo: <b>exámenes</b> e <b>indicaciones</b>. Dilas al empezar una frase
+        o con “campo” antes: “campo exámenes”. Para saltar de línea, di “punto aparte”.
+      </p>
+    </details>
+
+    <details class="help">
+      <summary>Comprobar que todo funciona</summary>
+      <dl class="checks">
+        <dt>Ficha</dt>
+        <dd id="check-chart"></dd>
+        <dt>Micrófono</dt>
+        <dd id="check-mic"></dd>
+        <dt>Voz en español</dt>
+        <dd id="check-voice"></dd>
+      </dl>
+      <p>
+        Si un campo no se llena, copia el diagnóstico y envíalo. Lleva los rótulos de la ficha, nunca lo
+        escrito.
+      </p>
+      <button id="diagnose" class="button" type="button">Copiar diagnóstico</button>
+      <p class="version">FichaVoz <span id="version"></span></p>
+    </details>
+
+    <footer class="actions">
+      <p id="outcome" class="actions__outcome" role="status"></p>
+      <div class="actions__row">
+        <button id="clear" class="button" type="button">Borrar borrador</button>
+        <button id="fill" class="button button--primary" type="button">Rellenar la ficha</button>
+      </div>
+    </footer>
+
+    <template id="field-template">
+      <section class="field">
+        <div class="field__head">
+          <label class="field__name"></label>
+          <span class="field__state"></span>
+          <button class="field__copy" type="button" hidden>Copiar</button>
+        </div>
+        <textarea class="field__text" rows="1" maxlength="8000"></textarea>
+      </section>
+    </template>
+  </body>
+</html>
