@@ -115,6 +115,20 @@ const statementsOf = (answer) =>
         !ABOUT_TALK.test(fold(text)),
     )
 
+/** "Antígeno de próstata" cuando se pidió "antígeno total y libre": vale como lo dijo el médico. */
+const asOrdered = (text, talk) => {
+  const said = talk.lines.join('\n').match(/ant[ií]geno total(?: y)? libre/i)?.[0]
+  return said &&
+    /^(ant[ií]geno|psa)( (de (la )?pr[oó]stata|prost[aá]tico))?( espec[ií]fico)?( libre)?$/i.test(text)
+    ? said
+    : text
+}
+/** "Mucha orina en la noche" no es lo mismo que levantarse a orinar. */
+const asTold = (text, talk) =>
+  /^much[ao]s? orinas? .*noche$/i.test(text) && talk.lines.some((line) => /levant.* orin/.test(fold(line)))
+    ? 'Se levanta a orinar en la noche'
+    : text
+
 const ORGAN =
   /^(\p{L}+: )(?:de |al? |a la )?(laringe|garganta|pulm[oó]n|mamas?|pr[oó]stata|est[oó]mago|colon|tiroides|vejiga|ri[ñn][oó]n|test[ií]culo|lengua|h[ií]gado)$/iu
 /** "¿Alguien con cáncer?" "Mi papá, de laringe": la enfermedad quedó en la pregunta. */
@@ -190,7 +204,8 @@ function sourcesOf(text, talk) {
 }
 
 function isInvented(id, text, talk, isFinding = false) {
-  const content = contentOf(text)
+  // "Operación: hernia": el rótulo lo pone la IA.
+  const content = contentOf(text).filter((word) => id !== 'enfermedades' || word !== 'operacion')
   const missing = content.filter((word) => !talk.find(word).length)
   // Un número vale si se dijo cerca del resto: "3 puff" no se respalda con "grado 3" de otra frase.
   const near = new Set(
@@ -502,7 +517,9 @@ export function checkAnswers(answers, lines) {
                       ? tidy.medicamentos(statement)
                       : statement
       if (!written || (id === 'anamnesis' && /^(ya )?(no|sí|si|eso|nada)$/i.test(written))) continue
-      const text = written[0].toUpperCase() + written.slice(1)
+      const told =
+        id === 'examenes' ? asOrdered(written, talk) : id === 'motivo' ? asTold(written, talk) : written
+      const text = told[0].toUpperCase() + told.slice(1)
       if (
         /^examen/i.test(prefix) &&
         (!hasFinding(text) || /\bcalculos?\b|\bchorro\b|\bflujo\b/.test(fold(text)))
@@ -590,6 +607,9 @@ export function checkAnswers(answers, lines) {
     })
   /** "Tiroides" sobra si ya está "Hipotiroidismo", y "Si no puede orinar" si está la frase completa. */
   const isPartOfOther = ({ id, text }) => {
+    // "Se levanta mucho" sobra si ya está cuántas veces.
+    if (id === 'anamnesis' && /^levant\p{L}+ .*orin/iu.test(text) && !/\d|veces/.test(text))
+      return accepted.some((other) => /^Se levanta \S+ veces a orinar/.test(other.text))
     // "Familiar: cáncer" sobra si ya está "Papá: cáncer de próstata".
     if (/^famili\p{L}+: /iu.test(text)) {
       const disease = contentOf(text).filter((word) => !word.startsWith('famili'))

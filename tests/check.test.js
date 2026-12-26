@@ -423,7 +423,7 @@ test('limpia la lista de exámenes y de familiares como la escriba la IA', () =>
   )
   assert.equal(
     fields.examenes.text,
-    'Antígeno de próstata. Creatinina. Orina completa con urocultivo. Uroflujometría.',
+    'Antígeno total y libre. Creatinina. Orina completa con urocultivo. Uroflujometría.',
   )
   assert.match(fields.familiares.text, /^papá: cáncer de próstata$/i)
 })
@@ -445,4 +445,29 @@ test('un hallazgo suelto o un remedio que dijo no tomar quedan en duda', () => {
   assert.deepEqual(doubts(exam.fields.anamnesis), ['Nódulos'])
   rejects('medicamentos', 'Clonazepam', lines)
   drops('tratamiento', 'Tramadol de 0,4 mg por 30 días', lines)
+})
+
+test('lo que contestó la IA con la voz de verdad queda completo y sin errores graves', () => {
+  const lines = talk('medicion-voz')
+  const { must, never } = CONSULTAS.find(({ id }) => id === 'medicion-voz')
+  const { fields } = finish(
+    [
+      { id: 'motivo', answer: 'Mucha orina por la noche' },
+      { id: 'anamnesis', answer: 'Levantando con mucha orina en la noche\nManeja un camión' },
+      {
+        id: 'anamnesis',
+        prefix: 'Examen físico: ',
+        answer: 'Abdomen blando\nPróstata de unos 40-50 gramos\nNódulos\nFlujo débil',
+      },
+      { id: 'hipotesis', answer: 'Hiperplasia prostática benigna' },
+      { id: 'examenes', answer: 'Antígeno de próstata\nOrina completa con urococultivo\nCistoscopía' },
+      { id: 'tratamiento', answer: 'Tramadol de 0,4 mg por 30 días\nTamsulosina de 0 4' },
+      { id: 'enfermedades', answer: 'Hipertenso\nPrediabético\nOperación: Hernia inguinal (2016)' },
+      { id: 'medicamentos', answer: 'Losartán 50 en la mañana\nDesloratadina de 5\nClonazepam' },
+    ],
+    lines,
+  )
+  assert.equal(fields.motivo.text, 'Se levanta a orinar en la noche.')
+  for (const [id, right] of Object.entries(must)) assert.match(fields[id].text, right, id)
+  for (const [id, wrong] of Object.entries(never)) assert.doesNotMatch(fields[id]?.text ?? '', wrong, id)
 })

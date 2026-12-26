@@ -26,7 +26,7 @@ La usan médicos en consulta. Es una herramienta aparte de [SisMed](https://gith
 La extensión es JavaScript sin compilar: la carpeta `extension/` se carga tal cual en Chrome.
 Los colores y la letra son los de la guía de diseño de SisMed.
 
-La extensión se mide con la consulta `medicion` de `tests/consultas.js`. No ajustes el código solo a ella: las
+La extensión se mide con la consulta `medicion` de `tests/consultas.js`, y `medicion-voz` es la misma leída en voz alta. No ajustes el código solo a ella: las
 demás consultas se corrigen de otras maneras y tienen que seguir bien.
 
 ## Comandos

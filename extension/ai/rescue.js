@@ -340,7 +340,7 @@ export function rescue(texts, lines) {
       const earlier = fold(lines[index - 2] ?? '')
       const next = lines.slice(index + 1, index + 3).map(fold)
       const complaint = known.test(noted()) ? null : find({ line, said, before, earlier, next })
-      if (complaint) found.push({ id: 'anamnesis', answer: complaint })
+      if (complaint) found.push({ id: 'anamnesis', answer: complaint, longer: true })
     }
 
     // Lo que el paciente contó con sus palabras y no quedó: va citado.
