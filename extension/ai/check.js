@@ -1,76 +1,55 @@
 /**
- * Revisa lo que respondió la IA contra lo que de verdad se dijo. La IA puede inventar, así que cada dato
- * se escribe solo si sus palabras están en la conversación; lo demás se muestra como duda.
+ * Revisa lo que respondió la IA contra lo que de verdad se dijo. Todo lo revisa después el médico, así que
+ * aquí solo se frena lo peligroso: negaciones que nadie dijo, y remedios, dosis, alergias o diagnósticos
+ * inventados. Los sinónimos y las palabras mal oídas pasan.
  *
- * No entiende medicina: compara palabras. Por eso el médico siempre revisa.
+ * No entiende medicina: compara palabras (`words.js`).
  */
+import { FIELDS } from '../fields.js'
+import { contentOf, fixHearing, fold, isNumber, isSerious, sameWord, words } from './words.js'
 
-export const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+const NEGATIVE = /\b(no|sin|niega|niegan|ningun[oa]?|nunca|tampoco|nada|jamas)\b/
+/** "Un día no más" quiere decir "solo un día". */
+const withoutNoMas = (text) => fold(text).replace(/\bno mas\b/g, '')
+const isNegative = (text) => NEGATIVE.test(withoutNoMas(text))
+const answersNo = (line = '') =>
+  /^\s*(?:(?:doctora?|mm+|eh+|ah+|a|uy|pucha) )*(no|ningun[oa]?|nunca|tampoco|nada)\b/.test(
+    withoutNoMas(line),
+  )
+const STOPPED = /\b(deje|dejo|dejado|tomaba|usaba|suspendi\w*|ya no (lo |la )?(tomo|uso))\b/
+/** Consejos al revés: "evite acostarse de lado" no es "acostarse de lado". */
+const AVOID = /^(no|evit\w*|sin|nunca|deje|dejar)$/
 
-/** Palabras que dicen lo mismo en la ficha y al conversar. */
-const SYNONYMS = [
-  'dolor duele duelen dolia doler adolorido',
-  'nasal nasales nariz',
-  'facial cara',
-  'auditivo auditiva oido oidos oreja escucha escucho oye oigo',
-  'mama madre',
-  'papa padre',
-  'esposa senora mujer',
-  'esposo marido',
-  'cirugia cirugias operacion operaciones operado operada operaron sacaron extirpada extirpado extirpacion extirpan',
-  'control controlar controlo volver vuelve vuelva vemos veo trae',
-  'medicamento medicamentos remedio remedios',
-  'derecho derecha',
-  'izquierdo izquierda',
-  'spray espray',
-  'tabaco tabaquismo fuma fumo fume fumar fumaba',
-  'hipertension presion hipertensa hipertenso',
-  'fallecio murio',
-  'congestion tapada tapado',
-  'nocturno nocturna noche',
-].map((group) => group.split(' '))
-const canonical = new Map(SYNONYMS.flatMap((group) => group.map((word) => [word, group[0]])))
-
-const NUMBERS =
-  'cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve veinte'
-    .split(' ')
-    .map((word, value) => [word, String(value)])
-const numberOf = new Map([...NUMBERS, ['treinta', '30'], ['media', '5'], ['medio', '5']])
-
-/** Palabras de redacción: que no se hayan dicho no significa que el dato sea inventado. */
-const FILLER = new Set(
-  `alergia alergias alergico alergica antecedente antecedentes aproximadamente cada como con consulta cuando
-  desde despues dias durante ella ello entre episodio episodios esta estan este esto fisico examen hace hacia
-  hasta indica leve lado mucho mucha muy niega ningun ninguna ninguno ninguna nunca paciente padece para pero
-  por porque presenta previa previo que refiere realizar segun siente sobre sufre tambien tiene toma tomar
-  tuvo una unos unas usar usa uso veces los las del sus debe solo sin mas`.split(/\s+/),
-)
-
-const words = (text) => fold(text).match(/\d+|[a-zñ]+/g) ?? []
-const keyOf = (word) => numberOf.get(word) ?? canonical.get(word) ?? word
-/** Lo que hay que encontrar en la conversación: números, y palabras con contenido. */
-const contentOf = (text) =>
-  words(text)
-    .filter((word) => /\d/.test(word) || numberOf.has(word) || (word.length > 3 && !FILLER.has(word)))
-    .map(keyOf)
-
-/** Misma palabra aunque cambie la terminación: "roncando" y "ronca", pero no "ronquera". */
-function sameWord(a, b) {
-  if (a === b) return true
-  if (/\d/.test(a) || /\d/.test(b)) return false
-  const shorter = Math.min(a.length, b.length)
-  let shared = 0
-  while (shared < shorter && a[shared] === b[shared]) shared++
-  return shared >= 4 && shared >= shorter * 0.65
-}
-
-const NEGATIVE = /\b(no|sin|niega|niegan|ningun[oa]?|nunca|tampoco|nada)\b/
-const isNegative = (text) => NEGATIVE.test(fold(text).replace(/\bno mas\b/g, ''))
-const STARTS_NEGATIVE = /^\s*(?:doctora? )?(no|ningun[oa]?|nunca|tampoco|nada)\b(?! mas\b)/
-const answersNo = (line = '') => STARTS_NEGATIVE.test(fold(line))
-
+const RELATIVES =
+  /\b(mama|madre|papa|padre|herman[oa]s?|abuel[oa]s?|tios?|tias?|hij[oa]s?|prim[oa]s?|familiar(es)?)\b/
 const EXAMS =
-  /radiograf|escaner|\btac\b|resonancia|tomograf|ecograf|audiometr|impedanci|timpanometr|polisomno|poligraf|hemograma|sangre|orina|cultivo|biopsia|endoscop|fibroscop|electro|\binr\b|glicemia|prick|test|examen|perfil|vectonisto|\bvhit\b|potencial/
+  /radiograf|escaner|\btac\b|resonancia|tomograf|ecograf|audiometr|impedanci|timpanometr|polisomno|poligraf|hemograma|examen|orina|cultivo|biopsia|endoscop|fibroscop|electro|\binr\b|glicemia|prick|\btest\b|perfil|nistagmo|\bvhit\b|potencial/
+const ORDERS = /\b(pedir|pido|pidamos|hagase|hacerse|tomese|solicito|solicitar|orden|examen)\b/
+
+/** Listas de la ficha: van con un dato por línea, y ahí no se anota lo que el paciente niega. */
+const LISTS = new Set(FIELDS.filter((field) => field.list).map((field) => field.id))
+/** Campos donde un dato de más es peligroso: tienen que haberse dicho todas las palabras importantes. */
+const STRICT = new Set([
+  'tratamiento',
+  'hipotesis',
+  'examenes',
+  'alergias',
+  'enfermedades',
+  'familiares',
+  'medicamentos',
+])
+
+const REASONS = {
+  invented: 'No encontré esto en la conversación',
+  negation: 'Nadie lo negó así en la conversación',
+  denied: 'En la conversación la respuesta fue “no”',
+  avoid: 'Se dijo que lo evitara',
+  exam: 'Parece un examen, no un tratamiento',
+  'not-exam': 'No parece un examen',
+  relative: 'Parece de un familiar',
+  allergy: 'Las alergias van en su campo',
+  stopped: 'Parece que ya no lo toma',
+}
 
 const NOTHING = /^(nada|ningun[oa]?|no|no se (dijo|menciona|indica).*|no hay .*|no aplica)$/
 const statementsOf = (answer) =>
@@ -79,64 +58,35 @@ const statementsOf = (answer) =>
     .map((text) => text.replace(/^[\s\-*•\d]*[.)\-*•]\s+|^[\s\-*•]+/, '').replace(/[\s.]+$/, ''))
     .filter((text) => text && !NOTHING.test(fold(text).trim()))
 
-/** Si parte de una lista es inventada, lo que sí se dijo no se pierde. */
-const splitDoubtful = (text, isInvented) =>
-  isInvented(text) && text.includes(', ') ? text.split(/, +/) : [text]
-
-const REASONS = {
-  invented: 'No encontré estas palabras en la conversación',
-  negation: 'Nadie lo negó así en la conversación',
-  denied: 'En la conversación la respuesta fue “no”',
-  exam: 'Parece un examen, no un tratamiento',
-  'not-exam': 'No parece un examen',
-  relative: 'Parece de un familiar',
-  allergy: 'Las alergias van en su campo',
-  stopped: 'Parece que ya no lo toma',
-}
-
-const RELATIVES =
-  /\b(mama|madre|papa|padre|herman[oa]s?|abuel[oa]s?|tios?|tias?|hij[oa]s?|prim[oa]s?|familiar(es)?)\b/
-const STOPPED = /\b(deje|dejo|tomaba|usaba|suspendi\w*|ya no (lo |la )?(tomo|uso))\b/
-
-/** Una letra de diferencia en una palabra larga: la IA escribió mal algo que sí se dijo. */
-function isTypo(a, b) {
-  if (Math.min(a.length, b.length) < 7 || Math.abs(a.length - b.length) > 1) return false
-  let start = 0
-  while (start < a.length && a[start] === b[start]) start++
-  let end = 0
-  while (end < Math.min(a.length, b.length) - start && a.at(-1 - end) === b.at(-1 - end)) end++
-  return Math.max(a.length, b.length) - start - end === 1
-}
-
-/** Corrige los errores de tipeo de la IA con la palabra tal como se dijo. */
-function fixTypos(text, lines) {
-  const spoken = lines.flatMap((line) => line.match(/\p{L}{7,}/gu) ?? [])
-  return text.replace(/\p{L}{7,}/gu, (word) => {
-    if (spoken.some((other) => sameWord(fold(word), fold(other)))) return word
-    return spoken.find((other) => isTypo(fold(word), fold(other))) ?? word
-  })
-}
-
 /** Conversación indexada para buscar rápido dónde se dijo cada cosa. */
-function readLines(lines) {
-  const spoken = lines.map((line) => words(line).map(keyOf))
-  const says = (index, word) => spoken[index]?.some((other) => sameWord(word, other)) ?? false
+function readTalk(rawLines) {
+  const lines = rawLines.map(fixHearing)
+  const spoken = lines.map(words)
   return {
-    find: (word) => spoken.flatMap((_, index) => (says(index, word) ? [index] : [])),
-    /** Se dijo en una frase negativa, o en una pregunta que se contestó "no". */
-    isDenied: (index) => isNegative(lines[index]) || answersNo(lines[index + 1]),
+    lines,
+    find: (word) =>
+      spoken.flatMap((said, index) => (said.some((other) => sameWord(word, other)) ? [index] : [])),
+    /** Se dijo en una frase negativa, en una pregunta que se contestó "no", o como algo que ya dejó. */
+    isDenied: (index) =>
+      isNegative(lines[index]) || answersNo(lines[index + 1]) || STOPPED.test(fold(lines[index])),
     isOnlyAsked: (index) => !isNegative(lines[index]) && answersNo(lines[index + 1]),
+    /** La palabra viene justo después de "no" o "evite". */
+    isAvoided: (index, word) => {
+      const at = spoken[index].findIndex((other) => sameWord(word, other))
+      return spoken[index].slice(Math.max(0, at - 3), at).some((before) => AVOID.test(before))
+    },
   }
 }
 
-/** Las frases que respaldan un dato, de la que más palabras comparte a la que menos. */
-function sourcesOf(content, talk) {
-  const left = new Set(content)
+/** Las frases que respaldan un dato, en el orden en que se dijeron. */
+function sourcesOf(text, talk) {
+  const left = new Set(contentOf(text))
   const sources = []
   while (left.size && sources.length < 3) {
     const score = new Map()
     for (const word of left)
-      for (const index of talk.find(word)) score.set(index, (score.get(index) ?? 0) + 1)
+      for (const index of talk.find(word))
+        score.set(index, (score.get(index) ?? 0) + (isNumber(word) ? 0.5 : 1))
     const [best] = [...score].sort((a, b) => b[1] - a[1] || a[0] - b[0])
     if (!best) break
     sources.push(best[0])
@@ -145,70 +95,137 @@ function sourcesOf(content, talk) {
   return sources.sort((a, b) => a - b)
 }
 
-function problemOf(text, kind, talk, lines, sources) {
+function isInvented(id, text, talk) {
   const content = contentOf(text)
+  const missing = content.filter((word) => !talk.find(word).length)
+  // Un número vale si se dijo cerca del resto: "3 puff" no se respalda con "grado 3" de otra frase.
+  const near = new Set(
+    content
+      .filter((word) => !isNumber(word))
+      .flatMap((word) => talk.find(word).flatMap((at) => [at - 1, at, at + 1])),
+  )
+  if (near.size && content.some((word) => isNumber(word) && !talk.find(word).some((at) => near.has(at))))
+    return true
+  if (!missing.length) return false
+  if (missing.length === content.length || missing.some((word) => isNumber(word) || isSerious(word)))
+    return true
+  return STRICT.has(id) && missing.some((word) => word.length > 5)
+}
+
+function negationProblem(text, talk) {
+  const topics = words(text).filter(
+    (word) =>
+      word.length > 3 &&
+      !isNumber(word) &&
+      !NEGATIVE.test(word) &&
+      !/^(paciente|tiene|refiere|presenta|desde|hace|anos|meses|semanas|dias|otros?|otras?|problemas?|para|como)$/.test(
+        word,
+      ),
+  )
+  return topics.length && topics.every((word) => talk.find(word).some(talk.isDenied)) ? null : 'negation'
+}
+
+function problemOf(id, text, talk, sources) {
   const folded = fold(text)
-  if (kind === 'treatment' && EXAMS.test(folded)) return 'exam'
-  if (kind === 'exam' && !EXAMS.test(folded)) return 'not-exam'
-  if (kind === 'history' && RELATIVES.test(folded)) return 'relative'
-  if (kind === 'history' && /alergi/.test(folded)) return 'allergy'
-  if (kind === 'current' && sources.some((index) => STOPPED.test(fold(lines[index])))) return 'stopped'
-  if (isNegative(text)) {
-    // Las palabras de relleno aquí importan: "niega alergia" tiene que apoyarse en que se negó una alergia.
-    const topics = words(text)
-      .filter(
-        (word) =>
-          word.length > 3 &&
-          !NEGATIVE.test(word) &&
-          !['niega', 'paciente', 'tiene', 'refiere', 'presenta'].includes(word),
-      )
-      .map(keyOf)
-    const denied = (word) => talk.find(word).some(talk.isDenied)
-    return topics.length && topics.every(denied) ? null : 'negation'
-  }
-  if (content.some((word) => !talk.find(word).length)) return 'invented'
-  const topics = content.filter((word) => !/\d/.test(word))
+  if (id === 'tratamiento' && EXAMS.test(folded)) return 'exam'
+  if (
+    id === 'examenes' &&
+    !EXAMS.test(folded) &&
+    !sources.some((index) => ORDERS.test(fold(talk.lines[index])))
+  )
+    return 'not-exam'
+  if (id === 'enfermedades' && RELATIVES.test(folded)) return 'relative'
+  if (id === 'enfermedades' && /alergi/.test(folded)) return 'allergy'
+  if (id === 'medicamentos' && sources.some((index) => STOPPED.test(fold(talk.lines[index]))))
+    return 'stopped'
+  if (isNegative(text)) return negationProblem(text, talk)
+  if (isInvented(id, text, talk)) return 'invented'
+  const topics = contentOf(text).filter((word) => !isNumber(word))
   if (topics.length && topics.every((word) => talk.find(word).every(talk.isOnlyAsked))) return 'denied'
+  if (id === 'indicaciones' && !/\b(evit|dej|suspend)/.test(folded)) {
+    // Manda la última vez que se habló de eso: los consejos van al final.
+    if (topics.some((word) => talk.find(word).length && talk.isAvoided(talk.find(word).at(-1), word)))
+      return 'avoid'
+  }
   return null
 }
 
 /**
- * @param {{ id: string, kind?: string, prefix: string, answer: string }[]} answers
+ * @param {{ id: string, prefix?: string, answer: string, extra?: boolean }[]} answers en orden de escritura.
+ *   `extra`: de la segunda vuelta; si queda en duda se descarta, porque la frase igual se ve destacada.
  * @param {string[]} lines
  * @returns {{ fields: Record<string, { text: string, sources: number[],
- *   doubts: { text: string, reason: string, sources: number[] }[] }>, unused: number[] }}
+ *   doubts: { text: string, reason: string, sources: number[] }[], denied?: boolean }>, unused: number[] }}
  */
 export function checkAnswers(answers, lines) {
-  const talk = readLines(lines)
+  const talk = readTalk(lines)
   const fields = {}
-  for (const { id, kind, prefix, answer } of answers) {
+  const seen = new Map()
+  const merge = (a, b) => [...new Set([...a, ...b])].sort((x, y) => x - y)
+
+  const accepted = []
+  for (const { id, prefix = '', answer, extra = false } of answers) {
     const field = (fields[id] ??= { text: '', sources: [], doubts: [] })
-    const accepted = []
-    const isInvented = (text) => contentOf(fixTypos(text, lines)).some((word) => !talk.find(word).length)
-    for (const statement of statementsOf(answer).flatMap((text) => splitDoubtful(text, isInvented))) {
-      const raw = fixTypos(statement, lines)
-      const text = raw[0].toUpperCase() + raw.slice(1)
-      const sources = sourcesOf(contentOf(text), talk)
-      const problem = problemOf(text, kind, talk, lines, sources)
-      if (problem) field.doubts.push({ text, reason: REASONS[problem], sources })
-      else if (!accepted.includes(text) && !field.text.includes(text)) {
-        accepted.push(text)
-        field.sources = [...new Set([...field.sources, ...sources])].sort((a, b) => a - b)
+    // Si parte de una lista es inventada, lo que sí se dijo no se pierde.
+    const statements = statementsOf(fixHearing(answer)).flatMap((text) =>
+      text.includes(', ') && isInvented(id, text, talk) ? text.split(/, +/) : [text],
+    )
+    for (const statement of statements) {
+      const text = statement[0].toUpperCase() + statement.slice(1)
+      const key = contentOf(text).join(' ') || fold(text)
+      const others = seen.get(key) ?? []
+      // Repetido en el mismo campo, o un remedio que además aparece como indicación.
+      if (others.includes(id) || (id === 'indicaciones' && others.includes('tratamiento'))) continue
+      const sources = sourcesOf(text, talk)
+      const problem = problemOf(id, text, talk, sources)
+      if (problem) {
+        if (!extra) field.doubts.push({ text, reason: REASONS[problem], sources })
+        continue
       }
+      seen.set(key, [...others, id])
+      field.sources = merge(field.sources, sources)
+      // "No tiene alergias" no es un ítem de la lista de alergias: se cuenta en la anamnesis.
+      const denied = LISTS.has(id) && isNegative(text)
+      if (denied) field.denied = true
+      accepted.push({ id: denied ? 'anamnesis' : id, prefix, text })
     }
-    if (accepted.length)
-      field.text = [field.text, `${prefix}${accepted.join('. ')}.`].filter(Boolean).join('\n')
   }
+  if (accepted.some(({ id }) => id === 'anamnesis'))
+    fields.anamnesis ??= { text: '', sources: [], doubts: [] }
+  for (const [id, field] of Object.entries(fields)) {
+    const own = accepted.filter((item) => item.id === id)
+    const prefixes = [...new Set(own.map(({ prefix }) => prefix))].sort((a, b) => a.length - b.length)
+    field.text = LISTS.has(id)
+      ? own.map(({ text }) => text).join('\n')
+      : prefixes
+          .map((prefix) => own.filter((item) => item.prefix === prefix).map(({ text }) => text))
+          .map((texts, index) => `${prefixes[index]}${texts.join('. ')}.`)
+          .join('\n')
+  }
+
+  // Un dato puesto en el campo equivocado no es una duda si además quedó en el correcto.
+  const isElsewhere = (id, text) =>
+    Object.entries(fields).some(([other, field]) => {
+      const content = contentOf(text)
+      return (
+        other !== id &&
+        content.length &&
+        content.every((word) => words(field.text).some((w) => sameWord(word, w)))
+      )
+    })
+  const MISPLACED = new Set(['exam', 'not-exam', 'relative', 'allergy'].map((key) => REASONS[key]))
+  for (const [id, field] of Object.entries(fields))
+    field.doubts = field.doubts.filter(({ text, reason }) => !MISPLACED.has(reason) || !isElsewhere(id, text))
 
   // Una alergia que se pierde es lo más grave: si se habló de alergias, tiene que verse algo.
   const allergies = fields.alergias
-  if (allergies && !allergies.text && !allergies.doubts.length) {
+  if (allergies && !allergies.text && !allergies.denied && !allergies.doubts.length) {
     const sources = lines.flatMap((line, index) => (/alergi/.test(fold(line)) ? [index, index + 1] : []))
     if (sources.length)
       allergies.doubts.push({
         text: '',
         reason: 'Se habló de alergias y no quedó nada anotado',
-        sources: [...new Set(sources)].filter((index) => index < lines.length),
+        sources: merge(sources, []).filter((index) => index < lines.length),
       })
   }
 

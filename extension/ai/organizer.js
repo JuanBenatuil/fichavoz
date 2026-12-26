@@ -5,6 +5,7 @@
  */
 import { FIELDS } from '../fields.js'
 import { checkAnswers } from './check.js'
+import { contentOf, fixHearing, fold } from './words.js'
 
 const LANGUAGE = [{ type: 'text', languages: ['es'] }]
 const MODEL = { expectedInputs: LANGUAGE, expectedOutputs: LANGUAGE }
@@ -14,26 +15,59 @@ const MAX_BLOCK_WORDS = 1200
 
 const RULES = `Ayudas a un otorrino a llenar la ficha. Te doy la transcripción automática de una consulta, frase por frase, y respondes preguntas cortas.
 Usa las mismas palabras que se dijeron. No agregues, supongas ni expliques nada. Escribe un dato por línea. Si no se dijo, responde solo: nada.
-La transcripción no dice quién habla. El médico pregunta, examina e indica; el paciente cuenta y responde.`
+La transcripción no dice quién habla y a veces pega la pregunta con la respuesta. El médico pregunta, examina e indica; el paciente cuenta y responde.
+Ignora la conversación que no es de salud.`
 
 const EXAMPLE = [
   'hola cómo está qué le pasó',
   'doctor me duele el oído derecho hace tres días',
   'y fue a la piscina o algo así',
   'sí empezó después de ir a la piscina y me despierto en la noche por el dolor',
-  'ha tenido fiebre',
-  'no',
+  'ha tenido fiebre no',
+  'trabaja en qué en una construcción harto calor uf sí me imagino',
+  'fuma fumaba lo dejé hace dos años',
   'es alérgico a algo',
   'a la dipirona me hincho entero',
   'enfermedades operaciones',
-  'tengo asma uso salbutamol y me operaron de apendicitis el 2012 mi papá es sordo',
+  'tengo asma uso salbutamol y enalapril de 10 y me operaron de apendicitis el 2012',
+  'alguien en la familia con sordera',
+  'mi papá',
   'a ver el conducto derecho está rojo e hinchado es una otitis externa',
-  'le voy a dejar gotas de ciprofloxacino 4 gotas cada 12 horas por 7 días',
+  'le voy a dejar gotas de ciprofloxacino 3 gotas no perdón 4 gotas cada 12 horas por 7 días',
   'no se moje el oído hágase una audiometría y nos vemos en una semana',
 ]
 
-const conversation = (lines) => `Consulta:\n${lines.map((line) => `- ${line}`).join('\n')}`
 const questions = FIELDS.flatMap((field) => field.questions.map((question) => ({ field, ...question })))
+const list = (lines) => lines.map((line) => `- ${line}`).join('\n')
+const conversation = (lines) => `Consulta:\n${list(lines)}`
+
+/** Segunda vuelta: a dónde va lo que la primera se saltó. */
+const LEFTOVER_FIELDS = {
+  molestia: { id: 'anamnesis' },
+  habito: { id: 'anamnesis' },
+  hallazgo: { id: 'anamnesis', prefix: 'Examen físico: ' },
+  receta: { id: 'tratamiento' },
+  cuidado: { id: 'indicaciones' },
+  alergia: { id: 'alergias' },
+  enfermedad: { id: 'enfermedades' },
+  familiar: { id: 'familiares' },
+  toma: { id: 'medicamentos' },
+}
+const askLeftovers = (lines) =>
+  `Estas frases no quedaron en la ficha:\n${list(lines)}\nEscribe solo los datos de salud que tengan, así: tipo: dato. Tipos: molestia, hábito, hallazgo, receta, cuidado, alergia, enfermedad, familiar, toma. Si no hay, responde: nada.`
+const LEFTOVERS_EXAMPLE = [
+  {
+    role: 'user',
+    content: askLeftovers(['hola cómo está qué le pasó', 'fuma fumaba lo dejé hace dos años']),
+  },
+  { role: 'assistant', content: 'hábito: dejó de fumar hace dos años' },
+]
+const readLeftovers = (answer) =>
+  answer.split('\n').flatMap((line) => {
+    const [, type, text] = line.match(/^[\s\-*•]*(\p{L}+)\s*:\s*(.+)$/u) ?? []
+    const target = type && LEFTOVER_FIELDS[fold(type)]
+    return target ? [{ ...target, answer: text, extra: true }] : []
+  })
 
 /** 'available' | 'downloadable' | 'downloading' | 'unavailable' */
 export async function findAI() {
@@ -61,6 +95,7 @@ function startSession(lines) {
         { role: 'user', content: ask },
         { role: 'assistant', content: example },
       ]),
+      ...LEFTOVERS_EXAMPLE,
       {
         role: 'user',
         content: `Ahora otra consulta, de otro paciente. Olvida la anterior.\n${conversation(lines)}`,
@@ -85,30 +120,44 @@ function splitBlocks(lines) {
   return blocks
 }
 
+async function answerTo(session, ask) {
+  const turn = await session.clone()
+  try {
+    return await turn.prompt(ask, { signal: AbortSignal.timeout(QUESTION_TIMEOUT) })
+  } finally {
+    turn.destroy()
+  }
+}
+
 /**
- * @param {string[]} lines la conversación, una frase por pausa
+ * @param {string[]} spoken la conversación, una frase por pausa
  * @param {(done: number, total: number, name: string) => void} onProgress
  * @returns {Promise<ReturnType<typeof checkAnswers>>}
  */
-export async function organize(lines, onProgress = () => {}) {
-  const blocks = splitBlocks(lines)
-  const total = blocks.length * questions.length
+export async function organize(spoken, onProgress = () => {}) {
+  const blocks = splitBlocks(spoken.map(fixHearing))
+  const total = blocks.length * (questions.length + 1)
   const answers = []
+  const extras = []
   let done = 0
   for (const block of blocks) {
     onProgress(done, total, questions[0].field.name)
     const session = await startSession(block)
     try {
-      for (const { field, ask, prefix = '' } of questions) {
+      const found = []
+      for (const { field, ask, prefix } of questions) {
         onProgress(done++, total, field.name)
-        const turn = await session.clone()
-        const answer = await turn.prompt(ask, { signal: AbortSignal.timeout(QUESTION_TIMEOUT) })
-        turn.destroy()
-        answers.push({ id: field.id, kind: field.kind, prefix, answer })
+        found.push({ id: field.id, prefix, answer: await answerTo(session, ask) })
       }
+      onProgress(done++, total, 'lo que falta')
+      const missed = checkAnswers(found, block)
+        .unused.map((index) => block[index])
+        .filter((line) => contentOf(line).length > 1)
+      if (missed.length) extras.push(...readLeftovers(await answerTo(session, askLeftovers(missed))))
+      answers.push(...found)
     } finally {
       session.destroy()
     }
   }
-  return checkAnswers(answers, lines)
+  return checkAnswers([...answers, ...extras], spoken)
 }

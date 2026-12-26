@@ -3,10 +3,10 @@
  * o si la IA debe buscar otra cosa para un campo.
  *
  * - `labels`: cómo puede empezar el rótulo del campo en la página (sin tildes ni mayúsculas).
- *   Sin rótulos, el dato solo se muestra en el panel para anotarlo a mano.
+ * - `list`: en vez de un cuadro de texto, el campo es una lista de "Información de Carácter Permanente";
+ *   es el nombre con que Philaxmed la distingue. Va un dato por línea y cada uno se guarda al instante.
  * - `questions`: lo que se le pregunta a la IA sobre la conversación. `example` es la respuesta para
  *   la consulta de ejemplo de `ai/organizer.js`; `prefix` se antepone a lo que se escribe.
- * - `kind`: qué se acepta en el campo (ver `ai/check.js`).
  */
 export const FIELDS = [
   {
@@ -15,8 +15,8 @@ export const FIELDS = [
     labels: ['motivo de la consulta', 'motivo de consulta', 'motivo consulta'],
     questions: [
       {
-        ask: '¿Por qué molestia viene hoy el paciente? Una sola línea corta. No pongas el diagnóstico.',
-        example: 'Dolor de oído derecho',
+        ask: '¿Por qué molestia viene hoy el paciente? Una sola línea corta, con el tiempo si lo dijo. No pongas el diagnóstico.',
+        example: 'Dolor de oído derecho hace tres días',
       },
     ],
   },
@@ -26,9 +26,13 @@ export const FIELDS = [
     labels: ['anamnesis'],
     questions: [
       {
-        ask: '¿Qué contó el paciente de su molestia: desde cuándo, qué síntomas, fiebre, hábitos? No pongas antecedentes, alergias, remedios ni lo que dijo el médico.',
+        ask: '¿Qué contó el paciente de su molestia: desde cuándo, qué síntomas, qué la empeora, fiebre? No pongas antecedentes, alergias, remedios ni lo que dijo el médico.',
         example:
           'Hace tres días\nEmpezó después de ir a la piscina\nSe despierta en la noche por el dolor\nSin fiebre',
+      },
+      {
+        ask: '¿En qué trabaja el paciente, y fuma, fumaba o toma alcohol?',
+        example: 'Trabaja en una construcción\nDejó de fumar hace dos años',
       },
       {
         ask: '¿Qué vio el médico al examinar al paciente? Solo los hallazgos.',
@@ -47,7 +51,6 @@ export const FIELDS = [
     id: 'examenes',
     name: 'Exámenes',
     labels: ['examenes'],
-    kind: 'exam',
     questions: [
       {
         ask: '¿Qué exámenes pidió hacer el médico (radiografía, escáner, sangre, audiometría)? Los remedios, lavados y controles no son exámenes.',
@@ -59,10 +62,9 @@ export const FIELDS = [
     id: 'tratamiento',
     name: 'Tratamiento',
     labels: ['tratamiento'],
-    kind: 'treatment',
     questions: [
       {
-        ask: '¿Qué remedios, gotas, espray o lavados recetó hoy el médico? Con la dosis y los días si los dijo. No pongas exámenes ni remedios que el paciente ya tomaba.',
+        ask: '¿Qué remedios, gotas, espray o lavados recetó hoy el médico? Con la dosis y los días si los dijo. Si se corrigió, pon solo lo último. No pongas exámenes ni remedios que el paciente ya tomaba.',
         example: 'Gotas de ciprofloxacino, 4 gotas cada 12 horas por 7 días',
       },
     ],
@@ -73,7 +75,7 @@ export const FIELDS = [
     labels: ['indicaciones'],
     questions: [
       {
-        ask: '¿Qué cuidados aconsejó el médico y cuándo debe volver? No repitas remedios ni exámenes.',
+        ask: '¿Qué cuidados aconsejó el médico, qué hay que evitar y cuándo debe volver? No repitas remedios ni exámenes.',
         example: 'No mojarse el oído\nControl en una semana',
       },
     ],
@@ -81,19 +83,18 @@ export const FIELDS = [
   {
     id: 'alergias',
     name: 'Alergias',
-    labels: [],
+    list: 'allergies',
     questions: [
       {
         ask: '¿A qué es alérgico el paciente y qué le pasa? Si dijo que no tiene alergias, escríbelo.',
-        example: 'Alergia a la dipirona, se hincha',
+        example: 'Dipirona, se hincha',
       },
     ],
   },
   {
     id: 'enfermedades',
     name: 'Enfermedades y cirugías',
-    labels: [],
-    kind: 'history',
+    list: 'seriousDiseases',
     questions: [
       {
         ask: '¿Qué enfermedades tiene el paciente desde antes y de qué lo han operado? No pongas lo de hoy ni lo de sus familiares.',
@@ -104,20 +105,22 @@ export const FIELDS = [
   {
     id: 'familiares',
     name: 'Antecedentes familiares',
-    labels: [],
+    list: 'familiarDiseases',
     questions: [
-      { ask: '¿Qué enfermedades tienen o tuvieron sus familiares? Di cuál familiar.', example: 'Papá sordo' },
+      {
+        ask: '¿Qué enfermedades tienen o tuvieron sus familiares? Escribe familiar: enfermedad. La enfermedad puede estar en la pregunta del médico.',
+        example: 'Papá: sordera',
+      },
     ],
   },
   {
     id: 'medicamentos',
     name: 'Medicamentos que toma',
-    labels: [],
-    kind: 'current',
+    list: 'medicineConsumption',
     questions: [
       {
-        ask: '¿Qué remedios toma el paciente todos los días desde antes? No pongas los que dejó ni los que receta hoy el médico.',
-        example: 'Salbutamol',
+        ask: '¿Qué remedios toma el paciente todos los días desde antes? Todos, con la dosis si la dijo. No pongas los que dejó ni los que receta hoy el médico.',
+        example: 'Salbutamol\nEnalapril de 10',
       },
     ],
   },

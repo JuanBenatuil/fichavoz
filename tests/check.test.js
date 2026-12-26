@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkAnswers } from '../extension/ai/check.js'
+import { fixHearing, sameWord } from '../extension/ai/words.js'
 import { CONSULTAS } from './consultas.js'
 
 const talk = (id) => CONSULTAS.find((consulta) => consulta.id === id).lines
-const check = (id, answer, lines, kind, prefix = '') =>
-  checkAnswers([{ id, kind, prefix, answer }], lines).fields[id]
+const check = (id, answer, lines) => checkAnswers([{ id, answer }], lines).fields[id]
 const doubts = (field) => field.doubts.map((doubt) => doubt.text)
+const accepts = (id, text, lines) => assert.deepEqual(doubts(check(id, text, lines)), [], text)
+const rejects = (id, text, lines) => assert.deepEqual(doubts(check(id, text, lines)), [text])
 
 test('escribe lo que se dijo, con puntos, y guarda de qué frase salió', () => {
   const field = check(
@@ -19,77 +21,134 @@ test('escribe lo que se dijo, con puntos, y guarda de qué frase salió', () => 
   assert.deepEqual(field.doubts, [])
 })
 
-test('acepta sinónimos y otras terminaciones', () => {
-  for (const text of ['Dolor facial al agacharse', 'Congestión nasal', 'Madre diabética', 'Hipertensión'])
-    assert.equal(check('x', text, talk('sinusitis')).text, `${text}.`, text)
+test('corrige términos mal oídos sin tocar palabras parecidas que existen', () => {
+  assert.equal(fixHearing('vamos a pedir una nasofiroscopia'), 'vamos a pedir una nasofibroscopía')
+  assert.equal(fixHearing('una naso fibroscopia'), 'una nasofibroscopía')
+  assert.equal(fixHearing('agua lavéo en dos semanas'), 'agua la veo en dos semanas')
+  for (const line of [
+    'es alérgica o tiene alergias',
+    'soy diabética',
+    'prednisona',
+    'el nódulo',
+    'operaciones',
+  ])
+    assert.equal(fixHearing(line), line)
+})
+
+test('acepta sinónimos, otras terminaciones y palabras mal oídas', () => {
+  for (const text of ['Dolor facial al agacharse', 'Congestión nasal'])
+    accepts('motivo', text, talk('sinusitis'))
+  accepts('familiares', 'Madre: diabetes', talk('sinusitis'))
+  accepts('enfermedades', 'Hipertensión', talk('sinusitis'))
+  const lines = talk('ronquera-oida')
+  accepts('motivo', 'Disfonía hace dos meses', lines)
+  for (const text of ['Dos meses de ronquera', 'Dejó de fumar hace cinco años', 'Ex fumadora', 'No fuma'])
+    accepts('anamnesis', text, lines)
+  accepts('examenes', 'Nasofiroscopia', lines)
+  accepts('familiares', 'Papá: cáncer de laringe', lines)
+  for (const text of ['Reposo vocal', 'Control en dos semanas', 'Tomar harta agua'])
+    accepts('indicaciones', text, lines)
+})
+
+test('no confunde remedios parecidos ni números', () => {
+  assert.ok(!sameWord('prednisona', 'prednisolona'))
+  assert.ok(!sameWord('500', '50'))
+  assert.ok(!sameWord('hipotiroidismo', 'hipertiroidismo'))
 })
 
 test('no escribe una negación que nadie dijo', () => {
-  const field = check('anamnesis', 'Niega alergia a medicamentos', talk('sinusitis'))
-  assert.equal(field.text, '')
-  assert.deepEqual(doubts(field), ['Niega alergia a medicamentos'])
-  assert.equal(check('anamnesis', 'Niega fiebre', talk('ronquidos')).text, '')
-  assert.equal(check('anamnesis', 'Sin fiebre', talk('sinusitis')).text, '')
+  rejects('anamnesis', 'Niega alergia a medicamentos', talk('sinusitis'))
+  rejects('anamnesis', 'Niega fiebre', talk('ronquidos'))
+  rejects('anamnesis', 'Sin fiebre', talk('sinusitis'))
+  rejects('alergias', 'No tiene alergias', talk('ronquera-oida'))
 })
 
 test('sí escribe una negación con respaldo', () => {
-  assert.equal(check('alergias', 'No tiene alergias', talk('otitis-nino')).text, 'No tiene alergias.')
-  assert.equal(check('anamnesis', 'Sin dolor al tragar', talk('disfonia')).text, 'Sin dolor al tragar.')
-  assert.equal(check('anamnesis', 'No ha bajado de peso', talk('disfonia')).text, 'No ha bajado de peso.')
+  accepts('anamnesis', 'Sin dolor al tragar', talk('disfonia'))
+  accepts('anamnesis', 'No ha bajado de peso', talk('disfonia'))
 })
 
-test('no afirma algo que solo se preguntó y se contestó que no', () => {
-  assert.deepEqual(doubts(check('anamnesis', 'Bajado de peso', talk('disfonia'))), ['Bajado de peso'])
+test('lo que el paciente niega va en la anamnesis y no en la lista', () => {
+  const { fields } = checkAnswers(
+    [
+      { id: 'anamnesis', answer: 'Resfriado hace cinco días' },
+      { id: 'anamnesis', prefix: 'Examen físico: ', answer: 'Tímpano izquierdo rojo' },
+      { id: 'alergias', answer: 'No tiene alergias' },
+    ],
+    talk('otitis-nino'),
+  )
+  assert.equal(
+    fields.anamnesis.text,
+    'Resfriado hace cinco días. No tiene alergias.\nExamen físico: Tímpano izquierdo rojo.',
+  )
+  assert.equal(fields.alergias.text, '')
+  assert.deepEqual(fields.alergias.doubts, [])
 })
 
-test('no escribe palabras ni números inventados', () => {
-  for (const text of ['Ronquera', 'Vesícula por laparotomía', 'Policlínografía', 'Vesícula en 2016'])
-    assert.deepEqual(doubts(check('x', text, talk('ronquidos'))), [text])
+test('no afirma algo que se contestó que no, ni aconseja lo que había que evitar', () => {
+  rejects('anamnesis', 'Bajado de peso', talk('disfonia'))
+  rejects('indicaciones', 'Tomar aspirina', talk('epistaxis'))
+  accepts('indicaciones', 'Dejar de fumar', talk('disfonia'))
+})
+
+test('no escribe remedios, dosis, alergias ni diagnósticos inventados', () => {
+  const lines = talk('ronquidos')
+  rejects('tratamiento', 'Budesonida en la noche', lines)
+  rejects('tratamiento', 'Mometasona 3 puff', lines)
+  rejects('alergias', 'Penicilina', lines)
+  rejects('hipotesis', 'Rinitis', lines)
+  rejects('enfermedades', 'Vesícula por laparotomía', lines)
+  rejects('anamnesis', 'Ronca por sinusitis', lines)
+  rejects('anamnesis', 'Ronca hace 5 años', lines)
 })
 
 test('de una lista a medias inventada, salva lo que sí se dijo', () => {
-  const field = check('alergias', 'Alergias a la dipirona, a los gatos', talk('ronquidos'))
-  assert.equal(field.text, 'A los gatos.')
-  assert.deepEqual(doubts(field), ['Alergias a la dipirona'])
+  const field = check('alergias', 'Dipirona, los gatos', talk('ronquidos'))
+  assert.equal(field.text, 'Los gatos')
+  assert.deepEqual(doubts(field), ['Dipirona'])
 })
 
-test('no mezcla exámenes con tratamiento', () => {
-  assert.deepEqual(doubts(check('examenes', 'Lavados nasales', talk('sinusitis'), 'exam')), [
-    'Lavados nasales',
-  ])
-  assert.deepEqual(doubts(check('tratamiento', 'Polisomnografía', talk('ronquidos'), 'treatment')), [
-    'Polisomnografía',
-  ])
+test('no mezcla exámenes con tratamiento, y no molesta si quedó en el campo correcto', () => {
+  rejects('examenes', 'Lavados nasales', talk('sinusitis'))
+  rejects('tratamiento', 'Polisomnografía', talk('ronquidos'))
+  const { fields } = checkAnswers(
+    [
+      { id: 'examenes', answer: 'Lavados nasales' },
+      { id: 'tratamiento', answer: 'Lavados nasales' },
+    ],
+    talk('sinusitis'),
+  )
+  assert.deepEqual(fields.examenes.doubts, [])
 })
 
 test('"nada" deja el campo vacío, pero avisa si se habló de alergias', () => {
   assert.deepEqual(check('hipotesis', 'Nada.', talk('sinusitis')), { text: '', sources: [], doubts: [] })
-  const field = check('alergias', 'nada', talk('ronquidos'))
-  assert.deepEqual(field.doubts[0].sources, [8, 9])
+  assert.deepEqual(check('alergias', 'nada', talk('ronquidos')).doubts[0].sources, [8, 9])
   assert.deepEqual(check('alergias', 'nada', talk('control')).doubts, [])
 })
 
-test('junta varias preguntas de un campo y marca las frases que no se usaron', () => {
-  const lines = talk('ronquidos')
+test('marca las frases que no se usaron, y no muestra las dudas de la segunda vuelta', () => {
   const { fields, unused } = checkAnswers(
     [
-      { id: 'anamnesis', prefix: '', answer: 'Hace un año' },
+      { id: 'anamnesis', answer: 'Hace un año' },
       { id: 'anamnesis', prefix: 'Examen físico: ', answer: 'Amígdalas grandes grado 3' },
+      { id: 'anamnesis', answer: 'fumó hasta el 2010', extra: true },
+      { id: 'enfermedades', answer: 'diabetes', extra: true },
     ],
-    lines,
+    talk('ronquidos'),
   )
-  assert.equal(fields.anamnesis.text, 'Hace un año.\nExamen físico: Amígdalas grandes grado 3.')
+  assert.equal(
+    fields.anamnesis.text,
+    'Hace un año. Fumó hasta el 2010.\nExamen físico: Amígdalas grandes grado 3.',
+  )
+  assert.deepEqual(fields.enfermedades.doubts, [])
   assert.ok(unused.includes(9) && !unused.includes(16))
-})
-
-test('corrige un error de tipeo de la IA con la palabra que se dijo', () => {
-  assert.equal(check('hipotesis', 'Sinustitis', talk('sinusitis')).text, 'Sinusitis.')
 })
 
 test('no pone como propio lo de un familiar, una alergia o un remedio que dejó', () => {
   const lines = talk('ronquidos')
-  assert.equal(check('enfermedades', 'Padre murió de un infarto', lines, 'history').text, '')
-  assert.equal(check('enfermedades', 'No tiene alergias', lines, 'history').text, '')
-  assert.equal(check('medicamentos', 'Omeprazol', lines, 'current').text, '')
-  assert.equal(check('medicamentos', 'Losartán de 50', talk('sinusitis'), 'current').text, 'Losartán de 50.')
+  rejects('enfermedades', 'Padre murió de un infarto', lines)
+  rejects('enfermedades', 'Alergia a los gatos', lines)
+  rejects('medicamentos', 'Omeprazol', lines)
+  accepts('medicamentos', 'Losartán de 50', talk('sinusitis'))
 })
