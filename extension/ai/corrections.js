@@ -149,6 +149,9 @@ export function parseChanges(answer) {
     if (!kind || !first) return []
     const part = partNamed(name)
     if (kind === 'add') return [{ kind, part, from: second ? first : '', to: second || first }]
+    // "borrar | Enfermedades | Hipertensión | Papá": era del papá.
+    if (kind === 'remove' && part?.id === 'enfermedades' && RELATIVE.test(fold(second)))
+      return [{ kind: 'replace', part, from: first, to: `${first}: ${second}` }]
     // "borrar | Papá: cáncer de próstata | Papá: cáncer de vejiga" es un cambio.
     const isChange = kind === 'remove' && fold(second) !== fold(first) && words(second)[0] === words(first)[0]
     if ((kind === 'remove' && !isChange) || !second || /^(nada|vac[ií]o|borrar)$/i.test(second))
@@ -401,7 +404,10 @@ export function checkChanges(answer, texts, { said, heard }) {
       continue
     }
     let { id, prefix = '' } = item ?? part
-    let text = kind === 'add' ? onlySaid(to) : to
+    // "La penicilina la tolera bien": deja de ser una alergia.
+    if (item && id === 'alergias' && /\btoler/.test(fold(to)) && !/\b(no|mal)\b/.test(fold(to)))
+      kind = 'remove'
+    let text = kind === 'add' ? onlySaid(to) : kind === 'remove' ? '' : to
     let reason = null
     // Ni una palabra se dictó: la IA repitió algo de la ficha o del ejemplo.
     if (kind === 'add' && !contentOf(text).some((word) => has(spoken, word)) && !isKeyText(text)) continue
@@ -600,7 +606,9 @@ export async function understand(lesson, texts, lines) {
   const isOpen = ({ kind }) => kind === 'add' || !first.changes.length
   const more = second.changes.filter(isOpen)
   const all = [...first.changes, ...more]
-  const asks = [...first.asks, ...second.asks.filter(isOpen)]
+  const isNew = (ask) =>
+    !first.asks.some(({ id, from, to }) => id === ask.id && from === ask.from && to === ask.to)
+  const asks = [...first.asks, ...second.asks.filter((ask) => isOpen(ask) && isNew(ask))]
   const used = [...all, ...asks]
   return {
     texts: applyChanges(result.texts, more),

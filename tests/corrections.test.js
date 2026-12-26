@@ -146,3 +146,14 @@ test('volver a contar un dato con algo distinto lo reemplaza', () => {
   )
   assert.match(texts.anamnesis, /Examen físico: Próstata aumentada con un nódulo\.\n/)
 })
+
+test('entiende cuando la IA borra diciendo de quién era, o que un remedio se tolera', () => {
+  const moved = correct('la hipertensión es del papá', 'borrar | Enfermedades | Hipertensión | Papá')
+  assert.equal(moved.texts.familiares, 'Papá: Hipertensión')
+  assert.equal(moved.texts.enfermedades, 'Diabetes\nOperación: Hernia en 2016')
+  const tolerated = correct(
+    'la penicilina la tolera bien',
+    'cambiar | Alergias | Penicilina, ronchas | Penicilina, tolera bien',
+  )
+  assert.equal(tolerated.texts.alergias, '')
+})
