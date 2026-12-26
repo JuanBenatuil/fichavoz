@@ -188,13 +188,16 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
   await expect(items(chart, 'seriousDiseases')).toHaveCount(0)
   for (const name of ['notas', 'permanente']) await expect(box(chart, name)).toHaveValue('')
   await expect(box(chart, 'examenes')).toHaveText('')
-  // Solo aprieta botones que abren o guardan esos campos: nunca "Terminar Consulta" ni la receta.
+  // Solo aprieta botones que abren o guardan esos campos: nunca "Terminar Consulta" ni imprimir.
   expect(await chart.evaluate(() => window.clicks)).toEqual([
     'new',
     'objectDivWidget-addButton',
     'newConsultation-focusButton',
     'Todos', // la lista donde se busca el código del diagnóstico
     'indications',
+    'Receta',
+    'Medicamentos favoritos',
+    'Next',
   ])
 
   // Lo que la IA inventó no se escribe, pero se ve. Y cada dato muestra la frase de donde salió.
@@ -902,6 +905,60 @@ test('no agrega exámenes a una orden que hizo el médico', async ({ chart, pane
   await panel.getByRole('button', { name: 'Rellenar la ficha' }).click()
   await expect(panel.getByText('La ficha ya tiene texto')).toBeVisible(SLOW)
   await expect(box(chart, 'examenes')).not.toContainText('UROCULTIVO')
+})
+
+test('usa las órdenes y los diagnósticos favoritos del médico', async ({ chart, panel }) => {
+  await reviewFirst(panel)
+  const fill = panel.getByRole('button', { name: 'Rellenar la ficha' })
+  await field(panel, 'Hipótesis diagnóstica').fill('Quiste preauricular izquierdo')
+  await field(panel, 'Exámenes').fill('Exámenes preoperatorios. Urocultivo.')
+  await fill.click()
+  await expect(panel.getByText('En la orden, sin imprimir')).toBeVisible(SLOW)
+  await expect(box(chart, 'examenes')).toHaveText(
+    '• HEMOGRAMA (0301045) • ORINA COMPLETA (0309022) • UROCULTIVO, RECUENTO DE COLONIAS Y ANTIBIOGRAMA (0306011)',
+  )
+  await expect(box(chart, 'hipotesis')).toHaveText(
+    '• Q181 - FISTULA Y QUISTE PREAURICULAR: Quiste preauricular izquierdo',
+  )
+
+  await field(panel, 'Exámenes').fill('Urocultivo.')
+  await fill.click()
+  await expect(box(chart, 'examenes')).toHaveText(
+    '• UROCULTIVO, RECUENTO DE COLONIAS Y ANTIBIOGRAMA (0306011)',
+    SLOW,
+  )
+  expect(await chart.evaluate(() => window.clicks)).not.toContain('Imprimir órdenes')
+})
+
+test('receta solo los favoritos del médico, sin imprimir ni tocar una receta suya', async ({
+  chart,
+  panel,
+}) => {
+  await reviewFirst(panel)
+  const fill = panel.getByRole('button', { name: 'Rellenar la ficha' })
+  const treatment = field(panel, 'Tratamiento')
+  const names = () => chart.evaluate(() => window.recipe.map(([name]) => name.split(' ')[0]))
+  await treatment.fill('Ibuprofeno 400 mg cada 8 horas. Calmazol. Invental en las noches por 1 mes.')
+  await fill.click()
+  await expect(panel.getByText('Receta tú lo que no calza con tus favoritos')).toBeVisible(SLOW)
+  expect(await names()).toEqual(['IBUPROFENO', 'CALMAZOL'])
+  await expect(box(chart, 'receta')).toContainText('Dosis: 1 comprimido(s) cada 6 hora(s) durante 2 día(s)')
+
+  // Al corregir, saca solo lo suyo.
+  await treatment.fill('Calmazol. Invental en las noches por 2 meses.')
+  await fill.click()
+  await expect(panel.getByText('En la ficha y en la receta, sin imprimir')).toBeVisible(SLOW)
+  expect(await names()).toEqual(['CALMAZOL', 'INVENTAL'])
+
+  await chart.evaluate(() => {
+    window.recipe.push(['REMEDIO DEL MEDICO', '', ''])
+    drawRecipe()
+  })
+  await treatment.fill('Calmazol. Ibuprofeno.')
+  await fill.click()
+  await expect(panel.getByText('La receta ya tenía algo. Complétala tú')).toBeVisible(SLOW)
+  expect(await names()).toEqual(['CALMAZOL', 'INVENTAL', 'REMEDIO'])
+  expect(await chart.evaluate(() => window.clicks)).not.toContain('Imprimir recetas')
 })
 
 /** Una consulta que el médico ya escribió a mano, sin la extensión. */

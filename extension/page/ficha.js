@@ -2,7 +2,7 @@
  * Se inyecta en la pestaña de Philaxmed. Lee la estructura de la ficha y escribe en ella.
  * Solo aprieta, con `press`, los botones que abren y guardan Hipótesis, Indicaciones y las listas
  * permanentes, y el de borrar un dato de una lista si lo agregó la extensión en esta misma consulta. También los que abren y guardan las órdenes
- * de examen, sin imprimirlas. Nunca los de recetas, y terminar la consulta es siempre del médico.
+ * de examen y la receta, sin imprimirlas, y terminar la consulta es siempre del médico.
  * Ojo: Philaxmed guarda por su cuenta lo que se escribe, y cada ítem de una lista apenas se agrega.
  *
  * Los campos de Philaxmed no tienen `id` ni `name`, así que se ubican por su rótulo visible.
@@ -21,8 +21,20 @@
   /** Rótulos que no dicen qué campo es: se sigue buscando más arriba. */
   const GENERIC_TITLES = new Set(['', 'texto', 'detalle', 'descripcion', 'comentario'])
   const MAX_CLIMB = 10
-  const { examsIn, codesFor, searchFor, sameDiagnosis, withDetail, phraseFor, boxFor } =
-    globalThis.fichaVozCatalog
+  const {
+    examsIn,
+    codesFor,
+    searchFor,
+    sameDiagnosis,
+    favoriteDiagnosis,
+    isExamGroup,
+    favoriteOrder,
+    favoriteMedicine,
+    hasDosage,
+    withDetail,
+    phraseFor,
+    boxFor,
+  } = globalThis.fichaVozCatalog
 
   /** Listas permanentes: la ventana que abre su "+", dónde se escribe y, si tiene, el botón que guarda. */
   const LISTS = {
@@ -297,10 +309,13 @@
     const freeRow = () =>
       visible(DIAGNOSIS_ROW, popup).find((row) => !codeBox(row).value.trim() && !nameBox(row).value.trim())
     if (!(await waitFor(freeRow))) return false
+    const favorites = favoriteDiagnoses(popup)
     // Van al final: escribir en una fila la vuelve la activa, y la siguiente elección caería en ella.
     const details = []
     rows: for (const item of items) {
-      const codes = codesFor(item)
+      const known = codesFor(item)
+      const favorite = known.length ? null : favoriteDiagnosis(item, favorites)
+      const codes = favorite ? [favorite] : known
       let isWritten = false
       for (const code of codes.length ? codes : [null]) {
         if (code && visible(DIAGNOSIS_ROW, popup).some((row) => codeBox(row).value.trim() === code)) {
@@ -323,6 +338,17 @@
     for (const [row, text] of details) write(nameBox(row), text)
     return true
   }
+
+  /** La lista "Favoritos" del médico, que es la que Philaxmed muestra al abrir la ventana. */
+  const favoriteDiagnoses = (popup) =>
+    [...popup.querySelectorAll('.diagnosisView-favoriteDiagnosesGrid .objectGrid-rows .simpleRowWidget')].map(
+      (line) => {
+        const [code = '', name = ''] = [...line.querySelectorAll('.cellWidget')].map((cell) =>
+          clean(cell.textContent),
+        )
+        return { code, name }
+      },
+    )
 
   /**
    * Busca en la lista "Todos" y elige una fila, como lo haría el médico.
@@ -435,8 +461,58 @@
       .filter((sentence) => fold(sentence))
       .flatMap((sentence) => {
         const { code } = shown.find(({ name }) => fold(name) === fold(sentence)) ?? {}
-        return code ? [{ text: sentence, codes: [code], isNote: false }] : examsIn(sentence)
+        return code
+          ? [{ text: sentence, codes: [code], isNote: false }]
+          : examsIn(sentence).map((exam) => ({
+              ...exam,
+              codes: exam.codes.length ? exam.codes : groupCodes(exam.text),
+            }))
       })
+
+  /** Las órdenes de laboratorio favoritas del médico, con sus códigos. Se leen una vez y no se guardan. */
+  let favoriteOrders = null
+  const patientSex = () => visible('.patientTopBar-gender')[0]?.title ?? ''
+  const groupCodes = (text) =>
+    favoriteOrders?.get(favoriteOrder(text, [...favoriteOrders.keys()], patientSex())) ?? []
+
+  /** Solo mira: abrir la ventana y volver no deja nada en la ficha. */
+  async function readFavoriteOrders(root) {
+    if (visible(GLASS).length || visible('.popupView').length) return
+    await saved()
+    if (visible(GLASS).length || visible('.popupView').length) return
+    pressWithMouse(orderButton(ORDERS[0], root))
+    const popup = await waitFor(() => visible(ORDERS[0].popup)[0])
+    if (!popup) return
+    const tab = await waitFor(() =>
+      visible('.topTabPanel-tabBarItem', popup).find((el) => fold(el.textContent) === 'ordenes favoritas'),
+    )
+    if (tab) {
+      pressWithMouse(tab)
+      const lines = () =>
+        visible('.favoriteExamRequestPanel-templatesGrid .objectGrid-rows .simpleRowWidget', popup)
+      await waitFor(() => lines().length)
+      const found = new Map()
+      for (const line of lines()) {
+        const cell = line.querySelector('.cellWidget')
+        const name = clean(cell.textContent)
+        const title = () =>
+          clean(visible('.favoriteExamRequestPanel-templateTitle', popup)[0]?.textContent ?? '')
+        pressWithMouse(cell)
+        if (!(await waitFor(() => title() === name))) continue
+        await wait(200)
+        const codes = [...popup.querySelectorAll('.favoriteExamRequestPanel-itemsPanel .labEntryWidget')].map(
+          (row) => row.querySelector('.labEntryWidget-codeInput')?.value.trim(),
+        )
+        // Con un examen sin código la orden quedaría a medias.
+        if (codes.length && codes.every(Boolean)) found.set(name, codes)
+      }
+      favoriteOrders = found
+    }
+    const back = visible('button.popupView-minimizeButton', popup)[0]
+    if (back) pressWithMouse(back)
+    await waitFor(() => !visible(ORDERS[0].popup).length)
+    lastSave = performance.now()
+  }
   const orderButton = ({ button }, root) => visible(button, root)[0]
   const orderedCodes = (root) =>
     [...(visible('.newConsultation-examsInput', root)[0]?.innerText ?? '').matchAll(/\((\d{7})\)/g)].map(
@@ -459,6 +535,11 @@
    */
   async function syncOrders(text, ourText = '', added = [], root, expectedPatient) {
     const shown = shownExams(root)
+    const needsFavorites = ({ text: exam, codes }) => !codes.length && isExamGroup(exam)
+    if (!favoriteOrders && examsNamed(text, shown).some(needsFavorites)) {
+      await readFavoriteOrders(root)
+      if (patientName() !== expectedPatient || !root.isConnected) return { result: 'changed', added }
+    }
     const exams = examsNamed(text, shown)
     // A lo que ya estaba cuando el médico pidió editar se le puede sumar, pero no se borra.
     const known = shown
@@ -572,6 +653,232 @@
     }
     type(codeInput, '')
     return false
+  }
+
+  // ---------- Receta ----------
+
+  const RECIPE_BUTTON = '.newConsultation-pharmacyButton button'
+  const RECIPE = '.prescriptionView'
+  const MEDICINES = '.medicinesListsGadget-favoriteMedicinesGrid'
+  const recipeKey = ({ name, text }) => `${fold(name)}|${fold(text)}`
+
+  /** Los remedios que muestra la ficha: el nombre y, debajo, "Dosis: …" e "Indicaciones: …". */
+  const shownMedicines = (root) =>
+    (visible('.newConsultation-indicationsAndPharmacyInput', root)[0]?.innerText ?? '')
+      .split('•')
+      .slice(1)
+      .map((block) => block.trim().split('\n'))
+      .filter(([name]) => !/^(indicaciones|licencia)\b/i.test(name))
+      .map(([name, ...lines]) => ({
+        name,
+        text: lines
+          .filter((line) => /^\s*(dosis|indicaciones):/i.test(line))
+          .map((line) => line.replace(/^\s*(dosis|indicaciones):/i, ''))
+          .join(' '),
+      }))
+
+  /** Los favoritos del médico. Se leen una vez de su ventana y no se guardan. */
+  let favoriteMedicines = null
+  const medicineLines = (popup) =>
+    visible(`${MEDICINES} .objectGrid-rows .simpleRowWidget`, popup).map((line) => {
+      const [name, text] = [...line.querySelectorAll('.cellWidget')]
+      return { cell: name, name: clean(name?.textContent ?? ''), text: clean(text?.textContent ?? '') }
+    })
+
+  /** Pasa por las páginas de favoritos desde la primera, hasta que `visit` devuelva algo. */
+  async function throughMedicines(popup, visit) {
+    const pager = () => visible(`${MEDICINES} .pagingWidget`, popup)[0]
+    const where = () => (pager()?.innerText.match(/(\d+) de (\d+)/) ?? [0, 1, 1]).slice(1).map(Number)
+    const turn = async (side) => {
+      const [before] = where()
+      const button = pager()?.querySelector(`.pagingWidget-pagingButton${side} button`)
+      if (!button) return false
+      pressWithMouse(button)
+      const isTurned = await waitFor(() => where()[0] !== before)
+      await wait(300) // El número puede cambiar antes que las filas.
+      return Boolean(isTurned)
+    }
+    while (where()[0] > 1) if (!(await turn('Prev'))) return null
+    for (;;) {
+      const found = visit(medicineLines(popup))
+      if (found) return found
+      const [at, last] = where()
+      if (at >= last || !(await turn('Next'))) return null
+    }
+  }
+
+  /**
+   * Deja en la receta los remedios de `text` que son favoritos del médico, con la dosis que él guardó.
+   * Volver la guarda; imprimirla es suyo. Una receta que ya tiene algo de él no se toca.
+   * @param {string} ourText lo que ya decía el campo: eso no se vuelve a recetar
+   * @param {string[]} added "mine:…" lo que recetó la extensión, "retry:…" lo que no alcanzó a quedar y
+   *   "hand:…" lo que tiene que recetar el médico
+   * @returns {Promise<{ state: string | null, added: string[] }>}
+   */
+  async function syncRecipe(text, ourText = '', added = [], root, expectedPatient) {
+    const button = visible(RECIPE_BUTTON, root)[0]
+    if (!button) return { state: null, added }
+    const split = (value) => splitSentences(value).filter((item) => fold(item))
+    const old = new Set(split(ourText).map(fold))
+    const tagged = (tag) => added.filter((item) => item.startsWith(tag)).map((item) => item.slice(tag.length))
+    const [mine, retry, hand] = ['mine:', 'retry:', 'hand:'].map(tagged)
+    const isNew = (item) => !old.has(fold(item)) || retry.includes(fold(item))
+    const items = split(text)
+    if (!items.some(isNew) && !mine.length)
+      return finish(
+        [],
+        hand.filter((item) => items.some((now) => fold(now) === item)),
+        [],
+      )
+
+    let popup = null
+    const open = async () => {
+      if (popup) return true
+      if (visible(GLASS).length || visible('.popupView').length) return false
+      await saved()
+      if (visible(GLASS).length || visible('.popupView').length) return false
+      if (patientName() !== expectedPatient || !root.isConnected) return false
+      pressWithMouse(button)
+      popup = await waitFor(() => visible(RECIPE)[0])
+      const radio = popup?.querySelector('.medicinesListsGadget-favoriteMedicinesRadioButton input')
+      if (!radio) return false
+      if (!radio.checked) press(radio)
+      await waitFor(() => medicineLines(popup).length)
+      return true
+    }
+    const close = async () => {
+      if (!popup) return
+      await wait(500)
+      const back = visible('button.popupView-minimizeButton', popup)[0]
+      if (back) pressWithMouse(back)
+      await waitFor(() => !visible(RECIPE).length)
+      lastSave = performance.now()
+    }
+    const failed = () => finish(mine, hand, items.filter(isNew).map(fold), 'changed')
+
+    if (!favoriteMedicines) {
+      if (!(await open())) {
+        await close()
+        return failed()
+      }
+      const all = []
+      await throughMedicines(popup, (lines) => {
+        all.push(...lines.map(({ name, text: dose }) => ({ name, text: dose })))
+        return null
+      })
+      favoriteMedicines = all.filter(({ name, text: dose }) => name && dose)
+    }
+    // Quien no usa favoritos hace sus recetas como siempre, sin avisos.
+    if (!favoriteMedicines.length) {
+      await close()
+      return { state: null, added }
+    }
+
+    const matches = items.map((item) => ({ item, favorite: favoriteMedicine(item, favoriteMedicines) }))
+    const wanted = matches.filter(
+      ({ item, favorite }) => favorite && (isNew(item) || mine.includes(recipeKey(favorite))),
+    )
+    const byHand = matches
+      .filter(
+        ({ item, favorite }) => !favorite && (isNew(item) ? hasDosage(item) : hand.includes(fold(item))),
+      )
+      .map(({ item }) => fold(item))
+    const keys = [...new Set(wanted.map(({ favorite }) => recipeKey(favorite)))]
+    const shown = shownMedicines(root).map(recipeKey)
+    const missing = keys.filter((key) => !shown.includes(key))
+    const gone = mine.filter((key) => !keys.includes(key) && shown.includes(key))
+    if (!missing.length && !gone.length) {
+      await close()
+      return finish(keys, byHand, [])
+    }
+    const pending = wanted.map(({ item }) => fold(item))
+    if (shown.some((key) => !mine.includes(key))) {
+      await close()
+      return finish(
+        mine.filter((key) => shown.includes(key)),
+        [...byHand, ...pending],
+        [],
+        'occupied',
+      )
+    }
+    if (!(await open())) {
+      await close()
+      return failed()
+    }
+
+    const rows = () =>
+      visible('.medicineEntryWidget', popup).map((row) => {
+        const [name, dose, how] = ['name', 'dose', 'indications'].map(
+          (part) => row.querySelector(`.medicineEntryWidget-${part}Input`)?.value ?? '',
+        )
+        return {
+          row,
+          isFree: !`${name}${dose}${how}`.trim(),
+          key: recipeKey({ name, text: `${dose} ${how}` }),
+        }
+      })
+    await waitFor(() => rows().length)
+    const isOurs =
+      rows().every(({ isFree, key }) => isFree || mine.includes(key)) &&
+      !visible('.prescriptionGadget-observationsTextArea', popup)[0]?.value.trim() &&
+      visible('.bottomTabPanel-tabBarItem', popup).length <= 1
+    if (!isOurs) {
+      await close()
+      return finish(
+        mine.filter((key) => shown.includes(key)),
+        [...byHand, ...pending],
+        [],
+        'occupied',
+      )
+    }
+    for (const key of gone) {
+      const remove = rows()
+        .find((row) => row.key === key)
+        ?.row.querySelector('.medicineEntryWidget-deleteButton button')
+      if (remove) pressWithMouse(remove)
+      await waitFor(() => !rows().some((row) => row.key === key))
+    }
+    for (const key of missing) {
+      await throughMedicines(popup, (lines) => {
+        const line = lines.find((item) => recipeKey(item) === key)
+        if (line) pressWithMouse(line.cell)
+        return line
+      })
+      await waitFor(() => rows().some((row) => row.key === key))
+    }
+    await close()
+    const now = () => shownMedicines(root).map(recipeKey)
+    await waitFor(() => keys.every((key) => now().includes(key)) && !gone.some((key) => now().includes(key)))
+    const left = now()
+    const lost = wanted.filter(({ favorite }) => !left.includes(recipeKey(favorite)))
+    return finish(
+      [...keys, ...gone].filter((key) => left.includes(key)),
+      byHand,
+      lost.map(({ item }) => fold(item)),
+      lost.length || gone.some((key) => left.includes(key)) ? 'changed' : undefined,
+    )
+
+    function finish(ours, hands, again, problem) {
+      const state =
+        problem ??
+        (again.length
+          ? 'changed'
+          : hands.length
+            ? ours.length
+              ? 'partial'
+              : 'byHand'
+            : ours.length
+              ? 'filled'
+              : null)
+      return {
+        state,
+        added: [
+          ...ours.map((key) => `mine:${key}`),
+          ...again.map((item) => `retry:${item}`),
+          ...hands.map((item) => `hand:${item}`),
+        ],
+      }
+    }
   }
 
   function closePopup(popup, save) {
@@ -798,7 +1105,14 @@
         mine[id] = now
       } else results[id] = await fillWindow(name, text, root, written[id])
     }
-    return { results, added: mine }
+    let recipe
+    for (const { id } of fields.filter((field) => field.recipe)) {
+      if (results[id] !== 'filled' || patientName() !== expectedPatient || !root.isConnected) continue
+      const { state, added: now } = await syncRecipe(texts[id], written[id], added[id], root, expectedPatient)
+      recipe = state
+      mine[id] = now
+    }
+    return { results, added: mine, recipe }
   }
 
   const capital = (text) => text[0].toUpperCase() + text.slice(1)

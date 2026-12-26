@@ -7,6 +7,7 @@
  * - `list`: en vez de un cuadro de texto, el campo es una lista de "Información de Carácter Permanente";
  *   es el nombre con que Philaxmed la distingue. Va un dato por línea y cada uno se guarda al instante.
  * - `orders`: va en las órdenes de laboratorio y de imágenes, solo lo que tiene código (ver `page/catalog.js`).
+ * - `recipe`: además, lo que es un remedio favorito del médico va a la receta con la dosis que él guardó.
  * - `questions`: lo que se le pregunta a la IA sobre la conversación. `example` es la respuesta para
  *   la consulta de ejemplo de `ai/organizer.js`; `prefix` se antepone a lo que se escribe.
  *   `topic`: es algo de antes, que solo cambia si se vuelve a hablar de eso (ver `ai/changes.js`).
@@ -67,6 +68,7 @@ export const FIELDS = [
     id: 'tratamiento',
     name: 'Tratamiento',
     labels: ['tratamiento'],
+    recipe: true,
     questions: [
       {
         ask: '¿Qué remedios, gotas, espray o lavados recetó hoy el médico? Con la dosis y los días si los dijo. Si se corrigió, pon solo lo último. No pongas exámenes ni remedios que el paciente ya tomaba.',

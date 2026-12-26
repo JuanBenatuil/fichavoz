@@ -47,7 +47,7 @@ const isList = (id) => Boolean(fieldOf(id).list)
  * - `fromPage`: no viene de una grabación, sino de lo que ya decía la consulta cuando el médico pidió editarla. Ahí
  *   `written` es lo que decía, y de eso solo se borra lo que el médico confirma.
  * - `seconds`: cuánto tardó en ordenarse. `voice`: con qué voz se transcribió.
- * - `results`: cómo quedó cada campo, hasta que se edite.
+ * - `results`: cómo quedó cada campo, hasta que se edite. `recipe`: cómo quedó la receta.
  */
 const emptyDraft = () => ({
   id: null,
@@ -66,6 +66,7 @@ const emptyDraft = () => ({
   dictated: [],
   fixes: { changes: [], asks: [], ignored: [] },
   results: {},
+  recipe: null,
   seconds: null,
   voice: null,
 })
@@ -152,6 +153,15 @@ const FIELD_STATES = {
   missing: ['No está en la ficha', 'is-warn', true],
   changed: ['No quedó igual, revísalo', 'is-warn', true],
   'too-long': ['Demasiado largo', 'is-warn', true],
+}
+
+/** El texto quedó en Tratamiento; esto dice qué pasó además con la receta. */
+const RECIPE_STATES = {
+  filled: ['En la ficha y en la receta, sin imprimir', 'is-ok'],
+  partial: ['Receta tú lo que no calza con tus favoritos', 'is-warn'],
+  byHand: ['En la ficha. La receta es a mano', 'is-warn'],
+  occupied: ['La receta ya tenía algo. Complétala tú', 'is-warn'],
+  changed: ['Revisa la receta en Philaxmed', 'is-warn'],
 }
 
 // ---------- Borrador ----------
@@ -540,6 +550,7 @@ function buildFields() {
 function fieldState(id) {
   if (!draft.texts[id]?.trim()) return []
   if (draft.results[id] === 'filled' && isList(id)) return FIELD_STATES.added
+  if (draft.results[id] === 'filled' && fieldOf(id).recipe && draft.recipe) return RECIPE_STATES[draft.recipe]
   if (draft.results[id] === 'filled' && fieldOf(id).orders) return FIELD_STATES.ordered
   if (draft.fromPage && draft.results[id] === 'occupied') return FIELD_STATES.yours
   if (draft.fromPage && draft.results[id] === 'byHand') return FIELD_STATES.order
@@ -762,6 +773,7 @@ async function fill() {
   } else {
     draft.patient = patient
     draft.added = answer.added
+    if (answer.recipe !== undefined) draft.recipe = answer.recipe
     for (const [id, result] of Object.entries(answer.results)) {
       // Lo que ya se copió a mano sigue resuelto aunque la ficha no deje escribirlo.
       if (draft.texts[id] === texts[id] && (result === 'filled' || draft.results[id] !== 'copied'))
@@ -1156,7 +1168,7 @@ async function start() {
   $('clear').addEventListener('click', clearDraft)
   $('mismatch-clear').addEventListener('click', clearDraft)
   $('mismatch-keep').addEventListener('click', () => {
-    Object.assign(draft, { patient: page.patient, written: {}, added: {}, results: {} })
+    Object.assign(draft, { patient: page.patient, written: {}, added: {}, results: {}, recipe: null })
     save()
     render()
   })

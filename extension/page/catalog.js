@@ -191,6 +191,26 @@
     return same.length === 1 ? same[0] : -1
   }
 
+  const isMan = (text) => /\b(hombres?|masculin[oa]|varon(es)?)\b/.test(fold(text))
+  const isWoman = (text) => /\b(mujer(es)?|femenin[oa])\b/.test(fold(text))
+  const sameWords = (a, b) => a.length > 0 && a.length === b.length && a.every((word) => b.includes(word))
+  const singular = (words) => [...new Set(words.map((word) => word.replace(/s$/, '')))]
+
+  /**
+   * El diagnóstico favorito del médico que dice lo mismo, para lo que no tiene regla. De "FISTULA Y
+   * QUISTE PREAURICULAR" vale cada parte. Los numéricos son GES: esos los elige él.
+   * @param {{ code: string, name: string }[]} favorites
+   * @returns {string | null}
+   */
+  function favoriteDiagnosis(text, favorites) {
+    if (!isStated(fold(text))) return null
+    const said = singular(contentWords(text).filter((word) => !SIDE.test(word)))
+    const isSame = ({ name }) =>
+      [name, ...name.split(/,|\s[yo]\s/i)].some((part) => sameWords(said, singular(contentWords(part))))
+    const same = favorites.filter((favorite) => /^[A-Z]\d/.test(favorite.code) && isSame(favorite))
+    return same.length === 1 ? same[0].code : null
+  }
+
   /** Lo que se dijo de más (el lado, el tamaño, la causa) va después del nombre, para no perderlo. */
   const COMMON = /^(agud|cronic|benign|urinari|enfermedad|infeccion|sindrome|cuadro)/
   function withDetail(name, text) {
@@ -299,6 +319,17 @@
     [[/\bvih\b|\bhiv\b/, '0306112']],
     [[/\balfa ?feto ?proteina/, '0305003']],
     [[/\bldh\b|\bdeshidrogenasa lactica/, '0302030']],
+    [[/\balbumina(?!.*\borina)/, '0302101']],
+    [
+      [/\bbilirrubinas?\b.*\b(conjugada|directa|fraccionada)|\bbilirrubinas\b/, '0302013'],
+      [/\bbilirrubina total/, '0302012'],
+    ],
+    [[/\bcalcio\b(?!.*\b(orina|ionico))/, '0302015']],
+    [[/\bcolesterol total/, '0302067']],
+    [[/\btrigliceridos/, '0302064']],
+    [[/\bproteinas totales/, '0302100']],
+    [[/\b(beta|subunidad beta)( de)? (hcg|gonadotro\w+)/, '0303014']],
+    [[/\b(pcr|proteina c( reactiva)?) ultrasensible/, '0305100']],
     [[/\bige total/, '0305028']],
     [[/\bpanel (de )?ets\b/, '0306134']],
   ]
@@ -308,6 +339,7 @@
     [[image(ECHO, 'renal|rinon'), '0404010']],
     [[image(ECHO, 'prostat|vesicoprostat|pelvica masculina'), '0404009']],
     [[image(ECHO, 'abdom'), '0404003']],
+    [[image(ECHO, 'ginecolog\\w+|pelvica femenina'), '0404006']],
     [[image(ECHO, 'tiroid'), '0404015']],
     [
       [/\bpielo ?(tac|tc|scan)/, '0403021'],
@@ -333,7 +365,7 @@
   ]
   /** Con qué puede empezar otro examen después de "y" o "con". */
   const EXAM_START = new RegExp(
-    `^((un|una|el|la|los|las|de|otro|otra|perfil|examen|examenes) )*(eco|ecografia|ecotomografia|tac|tc|tomografia|scanner|escaner|uro ?tac|pielo ?tac|rm|resonancia|rx|radiografia|orina|cultivo|audiometria|impedanciometria|\\w+scopia|biopsia|pcr|proteina|bioquimico|lipidico|hepatico|t4)\\b`,
+    `^((un|una|el|la|los|las|de|otro|otra|perfil|examen|examenes) )*(eco|ecografia|ecotomografia|tac|tc|tomografia|scanner|escaner|uro ?tac|pielo ?tac|rm|resonancia|rx|radiografia|orina|cultivo|audiometria|impedanciometria|\\w+scopia|biopsia|pcr|proteina|bioquimico|lipidico|hepatico|hormonal|preop\\w*|marcadores|t4)\\b`,
   )
   const startsExam = (text) => {
     const said = fold(text)
@@ -364,6 +396,31 @@
     return isPartial ? [] : [...pick(LAB), ...images]
   }
 
+  /** Cómo se nombra un grupo de exámenes que el médico puede tener entre sus órdenes favoritas. */
+  const GROUP =
+    /\b(preop\w*|perfil|panel|bateria|marcadores|hormonales|rutina|chequeo|ets|transmision sexual)\b/
+  const isExamGroup = (text) => GROUP.test(fold(text)) && !NOT_ORDERED.test(fold(text))
+  const groupWords = (text) =>
+    singular(
+      contentWords(fold(text).replace(/(enfermedades )?(de )?transmision sexual/, 'ets'))
+        .filter((word) => !isMan(word) && !isWoman(word))
+        .filter((word) => !/^(examen(es)?|orden(es)?|laboratorio|sangre|perfil|panel|bateria)$/.test(word))
+        .map((word) => word.replace(/^preop\w*/, 'preop').replace(/^hormon\w+/, 'hormonal')),
+    )
+
+  /**
+   * La orden favorita del médico que se nombró: "exámenes preoperatorios" en un hombre es "PREOPERATORIO VARON".
+   * @param {string} sex como lo muestra la ficha; si la orden es del otro sexo, no va
+   * @returns {string | null} su nombre
+   */
+  function favoriteOrder(text, names, sex) {
+    if (!isExamGroup(text)) return null
+    const isFor = (name) =>
+      [text, sex].every((of) => !(isMan(name) && isWoman(of)) && !(isWoman(name) && isMan(of)))
+    const same = names.filter((name) => isFor(name) && sameWords(groupWords(text), groupWords(name)))
+    return same.length === 1 ? same[0] : null
+  }
+
   /** Lo que el nombre de Philaxmed no dice y quien hace el examen tiene que saber. */
   const FOR_NOTES =
     /\b(derech\w+|izquierd\w+|contraste|multiparametric\w+|urgente|doppler|ayunas?)\b|\b(rm|rnm|resonancia)\b.*\bprostat/
@@ -385,11 +442,146 @@
       })
   }
 
+  // ---------- Receta ----------
+
+  /** Aquí termina la marca y empieza cómo viene: "INVENTAL Cápsulas 100 mg". */
+  const PRESENTATION =
+    /^(\d+|caps?|capsulas?|comp?|comprimidos?|tab|tabletas?|sobres?|crema|gel|unguento|pomada|jarabe|suspension|solucion|gotas|spray|ampollas?|ovulos?|parches?|topic[oa]|vaginal|oral|nasal|otic[oa]|oftalmic[oa]|macrocristales|clorhidrato|sodic[oa]|potasic[oa]|mg|mcg|ug|g|gr|ml|uds?|ui)$/
+  /** Con otro apellido, es otro remedio. */
+  const VARIANT =
+    /^(duo|plus|forte|retard|compuesto|max|flex|atb|xr|sr|cr|od|lp|d|n|h|hct|ultra|rapid|junior)$/
+  const NOT_PRESCRIBED =
+    /\b(no|si|sin|evit\w+|dej(a|ar|e)|suspend\w+|consider\w+|evalu\w+|sig(a|ue|uiendo)|seguir|manten\w+|mantiene|continu\w+|ya toma|tomaba|despues|luego|o)\b/
+  const COUNTS = {
+    un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
+    doce: 12, quince: 15, veinte: 20, veinticuatro: 24, treinta: 30, media: 0.5, medio: 0.5,
+  } // prettier-ignore
+  const N = '(\\d+(?:\\.\\d+)?)'
+  const UNIT =
+    '(?:comprimidos?|tabletas?|capsulas?|cap|tab|sobres?|cucharadas?|gotas?|puffs?|ampollas?|ovulos?)'
+  const DAYS = { dia: 1, semana: 7, mes: 30 }
+  const MOMENTS =
+    /\b(manana|tarde|noche|desayuno|almuerzo|cena|comida|ayunas|lunes|martes|miercoles|jueves|viernes|sabado|domingo|dolor|fiebre|relacion|actividad)s?\b/g
+
+  /**
+   * Cómo se toma, para comparar lo dictado con lo que guardó el médico. Lo que no se dijo queda en null.
+   * `rest`: las cifras que no se entendieron.
+   */
+  function dosageOf(text) {
+    let rest = text
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .replace(/(\d)\.(?=\d{3}\b)/g, '$1')
+      .replace(/(\d),(?=\d)/g, '$1.')
+      .replace(/\((s|es)\)/g, '')
+      .replace(/(\d)(?=[a-z])/g, '$1 ')
+      .replace(/[^\p{L}\d.%]+/gu, ' ')
+      .replace(/\.(?!\d)/g, ' ')
+      .replace(/\p{L}+/gu, (word) => COUNTS[word] ?? word)
+      .replace(/ +/g, ' ')
+    const moments = [...new Set([...rest.matchAll(MOMENTS)].map(([, word]) => word))]
+    const take = (pattern, valueOf) => {
+      const found = rest.match(new RegExp(`\\b${pattern}`))
+      if (!found) return null
+      rest = rest.replace(found[0], ' ')
+      return valueOf(found.slice(1))
+    }
+    const strength = take(
+      `${N} ?(?:mg|mcg|ug|gr?|%|ml|uds?|ui|unidades|miligramos|gramos)(?![a-z])`,
+      ([n]) => +n,
+    )
+    const length =
+      take(`(?:por|durante|x) ${N} (dia|semana|mes)(?:es|s)?\\b`, ([n, unit]) => n * DAYS[unit]) ??
+      take(`(?:por|durante|x) ${N} (?:tomas|dosis|veces)\\b`, ([n]) => `${n} tomas`) ??
+      take(`${N} tomas\\b`, ([n]) => `${n} tomas`) ??
+      take('(?:permanente(?:mente)?|indefinid\\w+|de por vida|uso continuo)', () => 'permanente')
+    rest = rest.replace(/\b(permanente(mente)?|de forma)\b/g, ' ')
+    const plain = take('([1-4]|0\\.5) (?=cada|al dia|en la|por la)', ([n]) => +n) // "Uno cada 12 horas".
+    const every =
+      take(`cada ${N} (?:horas?|hrs?|h)\\b`, ([n]) => +n) ??
+      take(`cada ${N} (dia|semana|mes)(?:es|s)?\\b`, ([n, unit]) => n * DAYS[unit] * 24) ??
+      take(`${N} ve(?:z|ces) (?:al|por|cada) (dia|semana|mes)\\b`, ([n, unit]) => (DAYS[unit] * 24) / n) ??
+      take('(?:interdiari\\w+|dia por 0\\.5)', () => 48) ??
+      take(
+        '(?:cada (?:dia|noche|manana)|todos los dias|todas las (?:noches|mananas)|diari[oa](?:mente)?|(?:en|por) las? (?:noche|manana)s?|al dia)\\b',
+        () => 24,
+      )
+    const amount = take(`${N} ${UNIT}\\b`, ([n]) => +n) ?? plain
+    return { strength, every, length, amount, moments, rest: rest.match(/\d+(\.\d+)?/g) ?? [] }
+  }
+  const hasDosage = (text) => {
+    const { strength, every, length, amount } = dosageOf(text)
+    return [strength, every, length, amount].some((value) => value !== null)
+  }
+
+  /**
+   * El remedio favorito del médico que calza con lo que dictó, con su misma dosis. Si dictó otra dosis, otra
+   * presentación o algo que el favorito no dice, ninguno: esa receta la hace él.
+   * @param {{ name: string, text: string }[]} favorites
+   * @returns {{ name: string, text: string } | null}
+   */
+  function favoriteMedicine(said, favorites) {
+    const folded = fold(said)
+    if (NOT_PRESCRIBED.test(folded)) return null
+    const saidWords = folded.split(' ')
+    const brandOf = ({ name }) => {
+      const all = fold(name).split(' ')
+      const end = all.findIndex((word, at) => at > 0 && PRESENTATION.test(word))
+      return end < 0 ? all : all.slice(0, end)
+    }
+    const startOf = (brand) =>
+      saidWords.findIndex((_, at) => brand.every((word, index) => saidWords[at + index] === word))
+    const named = favorites.filter((favorite) => {
+      const brand = brandOf(favorite)
+      const at = startOf(brand)
+      return at >= 0 && !VARIANT.test(saidWords[at + brand.length] ?? '')
+    })
+    // Dos remedios en una frase: no se sabe de cuál es la dosis.
+    if (new Set(named.map((favorite) => brandOf(favorite).join(' '))).size !== 1) return null
+
+    const brand = brandOf(named[0])
+    const wanted = dosageOf(folded === brand.join(' ') ? '' : withoutBrand(said, brand))
+    const same = named.filter((favorite) => {
+      const known = dosageOf(favorite.text)
+      const strengths = (
+        favorite.name
+          .replace(/\.(?=\d{3}\b)/g, '')
+          .replace(/,(?=\d)/g, '.')
+          .match(/\d+(\.\d+)?/g) ?? []
+      ).map(Number)
+      const fits = (key) => wanted[key] === null || wanted[key] === known[key]
+      const left = wanted.rest.map(Number).filter((value) => !strengths.includes(value))
+      return (
+        (wanted.strength === null || strengths.includes(wanted.strength)) &&
+        fits('every') &&
+        fits('length') &&
+        fits('amount') &&
+        wanted.moments.every((moment) => known.moments.includes(moment)) &&
+        left.length === 0
+      )
+    })
+    return new Set(same.map(({ text }) => fold(text))).size === 1 ? same[0] : null
+  }
+  /** "REMEDIAL 500 Comprimidos" → "500 Comprimidos". Conserva puntos y comas de las cifras. */
+  function withoutBrand(text, brand) {
+    const pieces = text.split(/\s+/)
+    const at = pieces.findIndex(
+      (_, index) => fold(pieces.slice(index, index + brand.length).join(' ')) === brand.join(' '),
+    )
+    return at < 0 ? text : [...pieces.slice(0, at), ...pieces.slice(at + brand.length)].join(' ')
+  }
+
   globalThis.fichaVozCatalog = {
+    favoriteMedicine,
+    hasDosage,
     examsIn,
     codesFor,
     searchFor,
     sameDiagnosis,
+    favoriteDiagnosis,
+    isExamGroup,
+    favoriteOrder,
     withDetail,
     phraseFor,
     boxFor,

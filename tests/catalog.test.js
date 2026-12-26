@@ -2,7 +2,18 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import '../extension/page/catalog.js'
 
-const { examsIn, codesFor, sameDiagnosis, withDetail, phraseFor, boxFor } = globalThis.fichaVozCatalog
+const {
+  examsIn,
+  codesFor,
+  sameDiagnosis,
+  favoriteDiagnosis,
+  favoriteOrder,
+  favoriteMedicine,
+  hasDosage,
+  withDetail,
+  phraseFor,
+  boxFor,
+} = globalThis.fichaVozCatalog
 
 test('le pone a cada diagnóstico el código que le corresponde', () => {
   for (const [said, ...codes] of [
@@ -134,4 +145,88 @@ test('lo que el código no dice va en Observaciones', () => {
   assert.deepEqual(notes('Urocultivo. Ecografía testicular izquierda'), ['Ecografía testicular izquierda'])
   assert.deepEqual(notes('Resonancia de próstata'), ['Resonancia de próstata'])
   assert.deepEqual(notes('Ecografía testicular'), [])
+})
+
+// Favoritos inventados: los de un médico de verdad no van al repositorio.
+test('usa los diagnósticos favoritos del médico para lo que no tiene regla', () => {
+  const favorites = [
+    ['Q181', 'FISTULA Y QUISTE PREAURICULAR'],
+    ['L600', 'UÑA ENCARNADA'],
+    ['M109', 'GOTA, NO ESPECIFICADA'],
+    ['I839', 'VENAS VARICOSAS DE LOS MIEMBROS INFERIORES'],
+    ['28', 'BRONQUIOLITIS'],
+  ].map(([code, name]) => ({ code, name }))
+  for (const [said, code] of [
+    ['Quiste preauricular', 'Q181'],
+    ['Uña encarnada izquierda', 'L600'],
+    ['Gota', 'M109'],
+    ['Venas', null],
+    ['Bronquiolitis', null],
+    ['Descartar gota', null],
+  ])
+    assert.equal(favoriteDiagnosis(said, favorites), code, said)
+})
+
+test('reconoce las órdenes favoritas del médico por su nombre y el sexo del paciente', () => {
+  const names = ['CHEQUEO ANUAL', 'PANEL HORMONAL MUJERES', 'PREOPERATORIO VARON', 'PREOPERATORIO FEMENINO']
+  for (const [said, sex, name] of [
+    ['Exámenes preoperatorios', 'Sexo: Hombre', 'PREOPERATORIO VARON'],
+    ['Preop', 'Sexo: Mujer', 'PREOPERATORIO FEMENINO'],
+    ['Preoperatorio', '', null],
+    ['Perfil hormonal', 'Sexo: Mujer', 'PANEL HORMONAL MUJERES'],
+    ['Perfil hormonal', 'Sexo: Hombre', null],
+    ['Chequeo anual', 'Sexo: Hombre', 'CHEQUEO ANUAL'],
+    ['Chequeo', 'Sexo: Hombre', null],
+    ['Traer exámenes preoperatorios', 'Sexo: Hombre', null],
+    ['Audiometría', 'Sexo: Hombre', null],
+  ])
+    assert.equal(favoriteOrder(said, names, sex), name, `${said} ${sex}`)
+})
+
+test('receta un favorito solo si lo dictado no lo contradice', () => {
+  const favorites = [
+    ['IBUPROFENO CAPS 400 MG', 'TOMAR UNA CAPSULA CADA 8 HORAS POR 5 DIAS'],
+    ['REMEDIAL 500 Comprimidos', '1 comprimido(s) cada 12 hora(s) durante 10 día(s)'],
+    ['INVENTAL Cápsulas', 'UNA CAPSULA EN LAS NOCHES POR 2 MESES'],
+    ['INVENTAL DUO Cápsulas', '1 cápsulas(s) (Permanente) UNA POR NOCHE PERMANENTE'],
+    ['VITAMINA D CAPS 50.000 UDS', 'TOMAR UNA CAPSULA CADA 30 DIAS POR 4 TOMAS'],
+    ['FICTIDINA 10 MG Tabletas', 'TOMAR UNA TABLETA INTERDIARIA POR 6 TOMAS'],
+    ['EJEMPLIN FORTE SOBRES', 'TOMAR UN SOBRE CADA 12 HORAS POR 20 DIAS'],
+    ['EJEMPLIN  FORTE  SOBRES', 'TOMAR UN SOBRE CADA 12 HORAS POR 10 DIAS'],
+    ['EJEMPLIN PLUS Sobres', 'TOMAR UN SOBRE CADA 12 HORAS POR UN MES'],
+    ['PRUEBOL', 'TOMAR MEDIA TABLETA EN LAS MAÑANAS POR UN MES'],
+    ['CALMAZOL', '1 comprimido(s) cada 6 hora(s) durante 2 día(s) EN CASO DE DOLOR'],
+  ].map(([name, text]) => ({ name, text }))
+  for (const [said, at] of [
+    ['Ibuprofeno', 0],
+    ['Ibuprofeno de 400, uno cada 8 horas por 5 días', 0],
+    ['Ibuprofeno 400 mg cada 8 horas', 0],
+    ['Ibuprofeno 600 mg cada 8 horas', -1],
+    ['Ibuprofeno 400 mg cada 12 horas', -1],
+    ['Ibuprofeno 400 mg cada 8 horas por una semana', -1],
+    ['Ibuprofeno, 2 cápsulas cada 8 horas', -1],
+    ['Ibuprofeno en la mañana', -1],
+    ['Suspender ibuprofeno', -1],
+    ['Ibuprofeno si hay dolor', -1],
+    ['Ibuprofeno y Remedial', -1],
+    ['Remedial 500 cada 12 horas por 10 días', 1],
+    ['Remedial 750 cada 12 horas', -1],
+    ['Remedial XR 500', -1],
+    ['Invental en las noches por 2 meses', 2],
+    ['Invental duo permanente', 3],
+    ['Invental permanente', -1],
+    ['Vitamina D 50.000 unidades cada 30 días', 4],
+    ['Fictidina 10 mg día por medio', 5],
+    ['Ejemplin', -1],
+    ['Ejemplin forte', -1],
+    ['Ejemplin forte por 10 días', 7],
+    ['Ejemplin plus cada 12 horas por 1 mes', 8],
+    ['Pruebol, media tableta en la mañana', 9],
+    ['Pruebol 1 tableta en la mañana', -1],
+    ['Calmazol cada 6 horas por 2 días en caso de dolor', 10],
+    ['Paracetamol 1 g cada 8 horas', -1],
+  ])
+    assert.equal(favorites.indexOf(favoriteMedicine(said, favorites)), at, said)
+  assert.ok(hasDosage('Paracetamol 1 g cada 8 horas'))
+  assert.ok(!hasDosage('Aseo de oído'))
 })
