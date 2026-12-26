@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Historial · FichaVoz</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <link rel="stylesheet" href="history.css" />
+    <script type="module" src="history.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Historial de transcripciones</h1>
+
+      <section class="folder">
+        <p id="folder-text" role="status"></p>
+        <button id="folder-allow" class="button button--primary" type="button" hidden>
+          Dar acceso a la carpeta
+        </button>
+        <button id="folder-choose" class="button" type="button">Elegir carpeta</button>
+      </section>
+
+      <section class="filters">
+        <input
+          id="search"
+          type="search"
+          placeholder="Buscar paciente"
+          aria-label="Buscar paciente"
+          maxlength="80"
+        />
+        <label>
+          Ordenar por
+          <select id="order">
+            <option value="date">Fecha</option>
+            <option value="patient">Nombre del paciente</option>
+          </select>
+        </label>
+      </section>
+
+      <p id="empty" hidden></p>
+      <div id="list"></div>
+    </main>
+  </body>
+</html>

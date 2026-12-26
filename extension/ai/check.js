@@ -372,8 +372,12 @@ function drugDoubt(text, talk) {
   }
   const drug =
     guess && /^\p{Lu}/u.test(heard) ? guess.drug[0].toUpperCase() + guess.drug.slice(1) : guess?.drug
+  const complete = (own) => withCondition(withMoment(own, talk), talk)
+  // Las dos lecturas, para que el médico elija: la propuesta y lo que se oyó.
+  const other = guess ? text : text.replace(new RegExp(named, 'i'), heard)
   return {
-    text: withCondition(withMoment(guess ? text.replace(heard, drug) : text, talk), talk),
+    text: complete(guess ? text.replace(heard, drug) : text),
+    ...(other !== text || guess ? { other: complete(other) } : {}),
     reason: `Se oyó “${heard}”. Confirma el remedio`,
   }
 }
@@ -590,7 +594,7 @@ function problemOf(id, text, talk, sources, isFinding) {
  *   `unsure`: se dijo, pero no está claro que vaya en ese campo.
  * @param {string[]} lines
  * @returns {{ fields: Record<string, { text: string, sources: number[],
- *   doubts: { text: string, reason: string, sources: number[] }[], denied?: boolean }>, unused: number[] }}
+ *   doubts: { text: string, other?: string, reason: string, sources: number[] }[], denied?: boolean }>, unused: number[] }}
  */
 export function checkAnswers(answers, lines) {
   const talk = readTalk(lines)

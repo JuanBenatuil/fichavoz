@@ -1,8 +1,21 @@
 import { findAI, organize, prepareAI } from '../ai/organizer.js'
 import { repairTalk } from '../ai/repair.js'
 import { FIELDS } from '../fields.js'
+import { toRecord } from '../history/record.js'
+import { findFolder, keep } from '../history/store.js'
 import { MEGABYTES, findLocalVoice, installLocalVoice, startLocalRecorder } from '../voice/local.js'
 import { findVoice, installVoice, startRecorder } from '../voice/recorder.js'
+import { QUIETEST, closeMicrophone, explain, openMicrophone, watchLevel } from '../voice/microphone.js'
+import { createMeter } from './meter.js'
+import {
+  chosenMicrophone,
+  isTesting,
+  microphoneName,
+  refreshMicrophones,
+  setupMicrophone,
+  stopTest,
+} from './mic.js'
+import { doubtCards } from './doubts.js'
 import { diagnosePage, fillPage, readPage } from './page.js'
 import { reportImage, reportText } from './report.js'
 
@@ -24,6 +37,9 @@ const isAdded = (id) => isList(id) || fieldOf(id).window === 'diagnosis'
  * - `results`: cómo quedó cada campo, hasta que se edite.
  */
 const emptyDraft = () => ({
+  id: null,
+  version: 1,
+  date: null,
   patient: null,
   lines: [],
   organized: true,
@@ -40,6 +56,9 @@ let draft = emptyDraft()
 /** Lo que hay en la pestaña: { view, patient, fields }. */
 let page = null
 let recorder = null
+/** Abriendo el micrófono, antes de que haya grabación. */
+let opening = false
+let micState = 'prompt'
 let voice = null
 const failedVoices = []
 /** La voz precisa: 'available' si ya se descargó, 'downloadable' o 'unavailable'. */
@@ -63,11 +82,13 @@ let leftConsultation = true
 
 const isPrecise = () => precise === 'available' && usePrecise
 
-const IDLE = 'Graba la consulta y conversa normal.'
+const IDLE = ''
+/** Sin ningún sonido por este tiempo, el micrófono puede estar desconectado o silenciado. */
+const SILENCE = 20_000
 const PAGE_STATES = {
   none: ['Abre una consulta nueva', 'En la ficha del paciente, aprieta “Nueva Consulta”.'],
   past: ['Abre una consulta nueva', 'Estás viendo consultas anteriores y ahí Philaxmed no guarda.'],
-  unclear: ['No reconozco esta ficha', 'No está claro de qué paciente es. Copia el diagnóstico, abajo.'],
+  unclear: ['No reconozco esta ficha', 'No está claro de qué paciente es. Copia el diagnóstico, en Ajustes.'],
 }
 let aiStatus = 'unavailable'
 const AI_FAILED = {
@@ -92,7 +113,22 @@ const FIELD_STATES = {
 
 // ---------- Borrador ----------
 
-const save = () => chrome.storage.local.set({ draft })
+function save() {
+  chrome.storage.local.set({ draft })
+  const record = toRecord(draft, FIELDS)
+  if (record) keep(record).then(showHistory, (error) => console.error('No se pudo guardar', error))
+}
+
+/** El enlace avisa cuando el historial todavía no está llegando a la carpeta. */
+async function showHistory() {
+  const { state } = await findFolder()
+  const texts = {
+    none: 'Historial: falta elegir la carpeta',
+    blocked: 'Historial: falta dar acceso a la carpeta',
+    ready: 'Historial de transcripciones',
+  }
+  $('history').textContent = texts[state]
+}
 const filledIds = () => Object.keys(draft.texts).filter((id) => draft.texts[id].trim())
 const hasContent = () => draft.lines.length > 0 || filledIds().length > 0
 const textsToFill = () => Object.fromEntries(filledIds().map((id) => [id, draft.texts[id]]))
@@ -127,14 +163,14 @@ function editText(id, text) {
   save()
 }
 
-/** El médico da por buena una duda: pasa al campo y, si la ficha ya está escrita, también a la ficha. */
-async function acceptDoubt(id, doubt) {
+/** El médico respondió una duda: pasa al campo y, si la ficha ya está escrita, también a la ficha. */
+async function acceptDoubt({ id, doubt }, answer) {
   const text = draft.texts[id]?.trim() ?? ''
   const separator = isList(id) ? '\n' : /[.!?]$/.test(text) ? ' ' : '. '
-  editText(id, text ? text + separator + doubt.text : doubt.text)
+  dismissDoubt({ id, doubt })
+  editText(id, text ? text + separator + answer : answer)
   fieldView(id).text.value = draft.texts[id]
   const note = draft.notes[id]
-  note.doubts = note.doubts.filter((other) => other !== doubt)
   note.sources = [...new Set([...note.sources, ...doubt.sources])].sort((a, b) => a - b)
   save()
   renderNotes(id)
@@ -142,10 +178,27 @@ async function acceptDoubt(id, doubt) {
   if (reviewing && page?.view === 'new' && !conflict()) await fill()
 }
 
+function dismissDoubt({ id, doubt }) {
+  const note = draft.notes[id]
+  note.doubts = note.doubts.filter((other) => other !== doubt)
+  save()
+  render()
+}
+
+function restoreDoubt({ id, doubt }) {
+  draft.notes[id].doubts.push(doubt)
+  save()
+  render()
+}
+
 function addLine(spoken) {
   const line = spoken.trim()
   if (!line) return
   claimPatient()
+  // Seguir conversando sobre algo ya ordenado abre una versión nueva: la anterior no se pisa.
+  if (draft.organized && draft.lines.length) draft.version++
+  draft.id ??= crypto.randomUUID()
+  draft.date ??= new Date().toISOString()
   draft.lines.push(line)
   draft.organized = false
   save()
@@ -203,6 +256,7 @@ function buildFields() {
       editText(id, view.text.value)
       render()
     })
+    view.text.addEventListener('blur', render)
     view.copy.addEventListener('click', async () => {
       await copy(draft.texts[id], `Copiaste ${name}. Pégalo en la ficha con Ctrl+V.`)
       draft.results[id] = 'copied'
@@ -222,28 +276,35 @@ function fieldState(id) {
   return FIELD_STATES[state === 'locked' && isInPlan ? 'inPlan' : state] || []
 }
 
+const MIC_NEEDED = {
+  prompt: 'Chrome pide permiso para el micrófono al grabar',
+  denied: 'El micrófono está bloqueado en Chrome. Revísalo en Ajustes',
+}
+
 const element = (tag, className, text) =>
   Object.assign(document.createElement(tag), { className, textContent: text })
 const quote = (index) => `“${draft.lines[index]}”`
 
-/** De dónde salió cada campo y lo que no se escribió por dudoso. */
+/** De dónde salió cada campo. */
 function renderNotes(id) {
-  const { sources = [], doubts = [] } = draft.notes[id] ?? {}
-  const parts = sources.length ? [element('p', 'field__source', sources.map(quote).join(' '))] : []
-  for (const doubt of doubts) {
-    const part = element('p', 'field__doubt', '')
-    if (doubt.text) part.append(element('b', '', `No escribí “${doubt.text}”. `))
-    part.append(`${doubt.reason}. `, element('span', 'field__source', doubt.sources.map(quote).join(' ')))
-    if (doubt.text) {
-      const add = element('button', 'button field__add', 'Agregar')
-      add.type = 'button'
-      add.setAttribute('aria-label', `Agregar “${doubt.text}” a ${nameOf(id)}`)
-      add.addEventListener('click', () => acceptDoubt(id, doubt))
-      part.append(add)
-    }
-    parts.push(part)
-  }
-  fieldView(id).notes.replaceChildren(...parts)
+  const { sources = [] } = draft.notes[id] ?? {}
+  fieldView(id).notes.replaceChildren(
+    ...(sources.length ? [element('p', 'field__source', sources.map(quote).join(' '))] : []),
+  )
+}
+
+function renderDoubts() {
+  const items = FIELDS.flatMap(({ id, name }) =>
+    (draft.notes[id]?.doubts ?? []).map((doubt) => ({
+      id,
+      name,
+      doubt,
+      quotes: doubt.sources.map(quote).join(' '),
+    })),
+  )
+  $('doubts-list').replaceChildren(
+    ...doubtCards(items, { accept: acceptDoubt, dismiss: dismissDoubt, restore: restoreDoubt }),
+  )
 }
 
 function renderTalk() {
@@ -253,6 +314,7 @@ function renderTalk() {
   )
   $('talk-legend').hidden = !unused.size
   for (const { id } of FIELDS) renderNotes(id)
+  renderDoubts()
 }
 
 function render() {
@@ -279,33 +341,58 @@ function render() {
     filledIds().some((id) => isList(id) && draft.results[id] === 'filled')
       ? 'Lo agregado a las listas de la derecha se borra ahí mismo.'
       : '',
-    doubtCount() ? 'Hay dudas marcadas abajo.' : '',
   ].join(' ')
 
   for (const { id } of FIELDS) {
-    const { state, copy: copyButton, read } = fieldView(id)
+    const { root, state, copy: copyButton, text: input, read } = fieldView(id)
     const text = draft.texts[id]?.trim()
-    read.textContent = text || 'Sin datos'
-    read.classList.toggle('is-empty', !text)
+    read.textContent = text
+    // Mientras se escribe no cambia de forma.
+    if (document.activeElement !== input) root.classList.toggle('is-empty', !text)
+    root.classList.toggle('is-blank', !text)
     const [label = '', tone = '', canCopy = false] = fieldState(id)
     state.textContent = label
     state.className = `field__state ${tone}`
     copyButton.hidden = !canCopy
   }
 
+  const doubts = doubtCount()
+  document.body.classList.toggle('has-doubts', doubts > 0)
+  // Lo recién descartado sigue a la vista, por si hay que deshacerlo.
+  $('doubts').hidden = !$('doubts-list').children.length
+  $('doubts-title').textContent = !doubts
+    ? 'No queda nada por confirmar'
+    : doubts === 1
+      ? 'Confirma esto: no lo entendí bien'
+      : `Confirma estas ${doubts} cosas: no las entendí bien`
+  $('reviewed').classList.toggle('button--primary', !doubts)
+  $('show-sources').hidden = busy || !Object.values(draft.notes).some(({ sources }) => sources.length)
+  $('show-sources').textContent = $('visit').classList.contains('shows-sources')
+    ? 'Ocultar de dónde salió cada dato'
+    : 'Ver de dónde salió cada dato'
+
+  const blank = FIELDS.filter(({ id }) => !draft.texts[id]?.trim())
+  $('blank').hidden = !reviewing || !blank.length
+  $('blank').textContent = `Sin datos: ${blank.map(({ name }) => name).join(', ')}.`
+
   const canOrganize = !draft.organized && !recorder
   $('organize').hidden = !canOrganize
   $('organize').disabled = busy
-  $('fill').hidden = canOrganize
+  $('fill').hidden = canOrganize || Boolean(recorder) || !hasContent()
+  $('record').classList.toggle('button--primary', !hasContent() && !recorder)
+  document.body.classList.toggle('is-blank-draft', !hasContent())
   $('fill').disabled = !ready || Boolean(problem) || !Object.keys(textsToFill()).length || busy
-  $('hint').hidden = autoFill || $('fill').disabled || $('outcome').textContent !== ''
-  $('clear').disabled = !hasContent() || busy
+  $('hint').hidden = autoFill || $('fill').hidden || $('fill').disabled || $('outcome').textContent !== ''
+  $('clear').hidden = !hasContent() || busy
+  $('open-settings').disabled = busy || opening
   $('talk').hidden = !draft.lines.length
   $('report').hidden = busy || !draft.lines.length
   document.body.classList.toggle('is-recording', Boolean(recorder))
   document.body.classList.toggle('is-organizing', organizing)
   $('record-label').textContent = recorder ? 'Detener' : 'Grabar'
-  $('record').disabled = !started || organizing || filling
+  $('record').disabled = !started || opening || organizing || filling
+  $('mic-name').textContent = micState === 'granted' ? microphoneName() : MIC_NEEDED[micState]
+  $('mic-check').hidden = micState !== 'granted'
   setCheck('check-chart', ready, ready ? 'Consulta nueva abierta' : title)
 }
 
@@ -316,12 +403,12 @@ function setCheck(id, ok, text) {
 
 function showLive(text, tone = '') {
   $('live').textContent = text
-  $('live').className = `voice__live ${tone}`
+  $('live').className = `dock__live ${tone}`
 }
 
-async function copy(text, done) {
+async function copy(text, done, status = 'outcome') {
   await navigator.clipboard.writeText(text)
-  $('outcome').textContent = done
+  $(status).textContent = done
 }
 
 // ---------- Mostrar una prueba ----------
@@ -351,15 +438,17 @@ function buildReport() {
 async function copyReport(item, done) {
   try {
     await navigator.clipboard.write([new ClipboardItem(item)])
-    $('report-done').textContent = `${done} Lleva todo lo conversado: úsalo solo con pacientes de prueba.`
+    $('settings-done').textContent = done
   } catch {
-    $('report-done').textContent = 'Chrome no dejó copiar. Haz clic en el panel e intenta de nuevo.'
+    $('settings-done').textContent = 'Chrome no dejó copiar. Haz clic en el panel e intenta de nuevo.'
   }
 }
 
 // ---------- Rellenar ----------
 
 async function fill() {
+  // Respondieron otra duda mientras se escribía: se escribe al terminar.
+  if (filling) return
   const texts = textsToFill()
   const patient = page.patient
   filling = true
@@ -378,21 +467,30 @@ async function fill() {
     draft.patient = patient
     for (const [id, result] of Object.entries(answer.results)) {
       // Lo que ya se copió a mano sigue resuelto aunque la ficha no deje escribirlo.
-      if (result === 'filled' || draft.results[id] !== 'copied') draft.results[id] = result
+      if (draft.texts[id] === texts[id] && (result === 'filled' || draft.results[id] !== 'copied'))
+        draft.results[id] = result
     }
     for (const [id, result] of Object.entries(answer.results)) {
       if (result !== 'filled' && result !== 'changed') continue
-      if (result === 'filled' && isAdded(id) && removedItems(draft.written[id], texts[id]).length)
+      if (
+        result === 'filled' &&
+        draft.results[id] &&
+        isAdded(id) &&
+        removedItems(draft.written[id], texts[id]).length
+      )
         draft.results[id] = 'stale'
       draft.written[id] = texts[id]
     }
     leftConsultation = false
+    const wasReviewing = reviewing
     reviewing = autoFill
     save()
     $('outcome').textContent = reviewing ? '' : summarize(answer.results)
-    if (reviewing) scrollTo(0, 0)
+    if (reviewing && !wasReviewing) scrollTo(0, 0)
   }
   await refresh()
+  const isLate = Object.entries(textsToFill()).some(([id, text]) => text !== texts[id])
+  if (reviewing && isLate && page?.view === 'new' && !conflict()) await fill()
 }
 
 /** Datos que se escribieron antes y ya no están en el texto. */
@@ -444,15 +542,17 @@ async function organizeTalk() {
   const session = await loadAI()
   let answers = null
   if (session) {
-    answers = await organize(draft.lines, (done, total, name) =>
-      showLive(`Ordenando la conversación, ${done + 1} de ${total}: ${name}`),
-    ).catch((error) => {
+    answers = await organize(draft.lines, (done, total, name) => {
+      Object.assign($('progress'), { hidden: false, max: total, value: done })
+      showLive(`Ordenando la conversación, ${done + 1} de ${total}: ${name}`)
+    }).catch((error) => {
       console.error('No se pudo ordenar', error)
       return null
     })
     session.destroy()
   }
   ai = null
+  $('progress').hidden = true
   organizing = false
   await checkAI()
   if (answers) {
@@ -473,8 +573,18 @@ async function organizeTalk() {
 
 const micPermission = () => navigator.permissions.query({ name: 'microphone' })
 
+const askPermission = () => chrome.tabs.create({ url: chrome.runtime.getURL('voice/permission.html') })
+
 async function toggleRecording() {
   if (recorder) return recorder.stop()
+  // Un segundo clic mientras se prepara abriría dos grabaciones.
+  opening = true
+  $('record').disabled = true
+  await prepareRecording().finally(() => (opening = false))
+  render()
+}
+
+async function prepareRecording() {
   // Las dos juntas piden mucha memoria: con la voz precisa, la IA se carga al terminar.
   if (!isPrecise() || aiStatus !== 'available') loadAI()
   await refresh() // La conversación queda atado al paciente que está en pantalla ahora.
@@ -482,16 +592,13 @@ async function toggleRecording() {
   if ((await micPermission()).state !== 'granted') {
     // Un panel lateral no puede mostrar la pregunta de Chrome; una pestaña sí.
     showLive('Acepta el micrófono en la pestaña que se abrió y vuelve a apretar Grabar.')
-    return chrome.tabs.create({
-      url: chrome.runtime.getURL('voice/permission.html'),
-    })
+    return askPermission()
   }
 
   if (isPrecise()) return record(startLocalRecorder, () => 'Voz precisa')
 
   if (voice && voice.status !== 'available') {
     showLive('Descargando la voz en español. Se hace una sola vez y puede tardar unos minutos.')
-    $('record').disabled = true
     let installed = await installVoice(voice)
     // Si la mejor voz no se puede bajar, se intenta con la que sigue.
     while (!installed) {
@@ -500,7 +607,6 @@ async function toggleRecording() {
       if (!voice) break
       installed = voice.status === 'available' || (await installVoice(voice))
     }
-    $('record').disabled = false
     await checkVoice()
     if (!installed || voice?.status !== 'available')
       return showLive('No se pudo descargar la voz. Revisa internet y aprieta Grabar otra vez.', 'is-error')
@@ -508,24 +614,58 @@ async function toggleRecording() {
   if (!voice)
     return showLive('Este computador no puede transcribir sin enviar la voz a internet.', 'is-error')
 
-  record(startRecorder, () => {
+  return record(startRecorder, () => {
     voiceHints = recorder.usesHints()
     return `Voz ${VOICE_LEVELS[voice?.quality]}, ${voiceHints ? 'con' : 'sin'} vocabulario médico`
   })
 }
 
+let recordMeter = null
+/** Muestra que está oyendo: el volumen, el tiempo, y un aviso si no llega ningún sonido. */
+function watchSound(stream) {
+  const startedAt = Date.now()
+  let heardAt = startedAt
+  let warned = false
+  recordMeter ??= createMeter($('record-meter'))
+  recordMeter.clear()
+  $('clock').textContent = '0:00'
+  return watchLevel(stream, (level) => {
+    const now = Date.now()
+    const seconds = Math.floor((now - startedAt) / 1000)
+    $('clock').textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+    recordMeter.push(level)
+    if (level > QUIETEST) heardAt = now
+    const silent = now - heardAt > SILENCE
+    if (silent && !warned) showLive('No llega sonido hace un rato. Revisa el micrófono.', 'is-warn')
+    else if (!silent && warned) showLive('Escuchando…')
+    warned = silent
+  })
+}
+
 /** Graba con una de las dos voces. `describe` dice cuál fue, para el informe de la prueba. */
-function record(start, describe) {
+async function record(start, describe) {
   const wasPrecise = isPrecise()
+  let stream
+  try {
+    stream = await openMicrophone(chosenMicrophone())
+  } catch (error) {
+    console.error('No se pudo abrir el micrófono', error)
+    return showLive(explain(error), 'is-error')
+  }
   $('talk').open = true
   showLive('Escuchando…')
+  const unwatch = watchSound(stream)
   recorder = start({
     ...voice,
+    stream,
+    chosen: Boolean(chosenMicrophone()),
     onInterim: (text) => (text ? showLive(text, 'is-speech') : showLive('Escuchando…')),
     onFinal: addLine,
     onFinishing: (left) =>
       showLive(`Terminando de transcribir. ${left === 1 ? 'Queda 1 tramo' : `Quedan ${left} tramos`}…`),
     onStop(error) {
+      unwatch()
+      closeMicrophone(stream)
       draft.voice = describe()
       recorder = null
       if (error && wasPrecise) checkPrecise()
@@ -569,12 +709,21 @@ async function downloadPrecise() {
 
 async function checkMic() {
   const { state } = await micPermission()
+  micState = state
+  $('mic-allowed').hidden = state !== 'granted'
+  $('mic-blocked').hidden = state === 'granted'
+  $('mic-blocked-text').textContent =
+    state === 'denied'
+      ? 'Chrome tiene bloqueado el micrófono. En la pestaña que se abre se explica cómo activarlo.'
+      : 'Falta darle permiso a Chrome. Se hace una sola vez.'
+  if (state === 'granted') await refreshMicrophones()
   const texts = {
     granted: 'Permitido',
     denied: 'Bloqueado en Chrome',
     prompt: 'Se pide al grabar',
   }
   setCheck('check-mic', state === 'granted', texts[state])
+  render()
 }
 
 const VOICE_LEVELS = { conversation: 'conversación', dictation: 'dictado', command: 'básico' }
@@ -602,6 +751,23 @@ async function checkAI() {
     unavailable: 'Este computador no puede',
   }
   setCheck('check-ai', aiStatus === 'available', texts[aiStatus] ?? 'Se descarga al grabar')
+}
+
+// ---------- Ajustes ----------
+
+function toggleSettings(open) {
+  if (!open) stopTest()
+  $('settings').hidden = !open
+  document.body.classList.toggle('is-settings', open)
+  $('settings-done').textContent = ''
+  scrollTo(0, 0)
+  $(open ? 'settings-title' : 'open-settings').focus()
+}
+
+/** La voz con que se graba, para la prueba del micrófono, o null si falta descargarla. */
+function voiceForTest() {
+  if (isPrecise()) return startLocalRecorder
+  return voice?.status === 'available' ? (options) => startRecorder({ ...voice, ...options }) : null
 }
 
 // ---------- Inicio ----------
@@ -645,7 +811,18 @@ async function start() {
     reviewing = false
     render()
   })
+  $('show-sources').addEventListener('click', () => {
+    const shown = $('visit').classList.toggle('shows-sources')
+    $('show-sources').setAttribute('aria-pressed', shown)
+    render()
+  })
   $('reviewed').addEventListener('click', () => {
+    // La primera vez solo recuerda lo que falta; si insiste, manda el médico.
+    const reminder = 'Queda algo por confirmar, arriba. Aprieta otra vez si no lo vas a agregar.'
+    if (doubtCount() && $('outcome').textContent !== reminder) {
+      $('outcome').textContent = reminder
+      return scrollTo(0, 0)
+    }
     clearDraft()
     $('outcome').textContent = 'Revisado. Ya puedes terminar la consulta en Philaxmed.'
   })
@@ -671,6 +848,11 @@ async function start() {
     const text = new Blob([reportText(buildReport())], { type: 'text/plain' })
     return copyReport({ 'text/plain': text }, 'Texto copiado. Pégalo con Ctrl+V.')
   })
+  showHistory()
+  addEventListener('focus', showHistory)
+  $('history').addEventListener('click', () =>
+    chrome.tabs.create({ url: chrome.runtime.getURL('panel/history.html') }),
+  )
   $('diagnose').addEventListener('click', async () => {
     const report = {
       version: chrome.runtime.getManifest().version,
@@ -680,8 +862,17 @@ async function start() {
       ai: aiStatus,
       page: await diagnosePage(),
     }
-    await copy(JSON.stringify(report, null, 2), 'Diagnóstico copiado. Pégalo en un mensaje.')
+    await copy(JSON.stringify(report, null, 2), 'Diagnóstico copiado. Pégalo en un mensaje.', 'settings-done')
   })
+
+  $('open-settings').addEventListener('click', () => toggleSettings(true))
+  $('close-settings').addEventListener('click', () => toggleSettings(false))
+  $('mic-check').addEventListener('click', () => {
+    toggleSettings(true)
+    if (!isTesting()) $('mic-test').click()
+  })
+  $('mic-allow').addEventListener('click', askPermission)
+  await setupMicrophone({ getVoice: voiceForTest, onChange: render })
 
   const mic = await micPermission()
   mic.addEventListener('change', checkMic)
