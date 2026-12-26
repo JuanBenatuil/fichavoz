@@ -319,6 +319,21 @@ function withoutRelative(text, spoken) {
   return relative && !has(spoken, relative) ? rest : text
 }
 
+/** "Es alérgico al látex": una alergia que quede en otra parte no la ve nadie. */
+function isAllergyTo(text, said) {
+  const [first] = contentOf(text).filter((word) => !/^alergi/.test(word))
+  return (
+    Boolean(first) &&
+    !isNegative(text) &&
+    !RELATIVE.test(fold(text)) &&
+    said.some((line) =>
+      [...fold(line).matchAll(/\balergi\w* (?:a|al|con) ((?:\w+ ?){1,5})/g)].some(([, to]) =>
+        words(to).some((word) => sameWord(word, first)),
+      ),
+    )
+  )
+}
+
 /** Dice de nuevo un dato de la misma parte, con algo distinto. En las listas, dos datos parecidos son dos datos. */
 function isRetold(item, to, part) {
   if (LISTS.has(item.id) || item.id !== part?.id || item.prefix !== (part.prefix ?? '')) return false
@@ -385,7 +400,7 @@ export function checkChanges(answer, texts, { said, heard }) {
   for (const { kind: wanted, part: named, from, to: answered } of parsed) {
     let kind = wanted
     const to = kind === 'add' ? withoutRelative(answered, spoken) : answered
-    const part = kind === 'add' ? rightPart(named, to) : named
+    const part = kind !== 'add' ? named : isAllergyTo(to, said) ? partNamed('Alergias') : rightPart(named, to)
     // "Próstata aumentada, con un nódulo" no se suma a "Próstata aumentada, sin nódulos": la reemplaza.
     const retold = kind === 'add' && items.find((item) => isRetold(item, to, part))
     if (retold) kind = 'replace'
@@ -602,8 +617,8 @@ export async function understand(lesson, texts, lines) {
   const result = { ...first, texts: applyChanges(texts, first.changes) }
   if (!first.ignored.length) return result
   const second = await ask(result.texts, first.ignored)
-  // Lo que ya se cambió no se vuelve a tocar: si algo se cambió, la segunda vuelta solo suma.
-  const isOpen = ({ kind }) => kind === 'add' || !first.changes.length
+  // Lo que ya se cambió no se vuelve a tocar: si algo se cambió, la segunda vuelta solo suma o borra lo que se nombró.
+  const isOpen = ({ kind }) => kind !== 'replace' || !first.changes.length
   const more = second.changes.filter(isOpen)
   const all = [...first.changes, ...more]
   const isNew = (ask) =>

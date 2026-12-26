@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyChanges, checkChanges, itemsOf, readDictation } from '../extension/ai/corrections.js'
+import {
+  applyChanges,
+  checkChanges,
+  itemsOf,
+  readDictation,
+  understand,
+} from '../extension/ai/corrections.js'
 
 const FICHA = {
   motivo: 'Dolor al orinar hace cinco días.',
@@ -156,4 +162,25 @@ test('entiende cuando la IA borra diciendo de quién era, o que un remedio se to
     'cambiar | Alergias | Penicilina, ronchas | Penicilina, tolera bien',
   )
   assert.equal(tolerated.texts.alergias, '')
+})
+
+test('una alergia va a la lista de alergias aunque la IA la ponga en otra parte', () => {
+  const { texts } = correct('te faltó poner que es alérgico al látex', 'agregar | Anamnesis | Látex')
+  assert.equal(texts.alergias, 'Penicilina, ronchas\nLátex')
+  assert.equal(texts.anamnesis, FICHA.anamnesis)
+})
+
+test('lo que la IA se saltó se le pregunta de nuevo', async () => {
+  const answers = [
+    'cambiar | Indicaciones | Control en 2 semanas | Control en un mes',
+    'borrar | Medicamentos que toma | Diabetes | nada',
+  ]
+  const lesson = { clone: async () => ({ prompt: async () => answers.shift(), destroy() {} }) }
+  const { texts, ignored } = await understand(lesson, FICHA, [
+    'no es diabético eso está mal sácalo',
+    'y el control es en un mes no en dos semanas',
+  ])
+  assert.equal(texts.enfermedades, 'Hipertensión\nOperación: Hernia en 2016')
+  assert.equal(texts.indicaciones, 'Tomar agua. Control en un mes.')
+  assert.deepEqual(ignored, [])
 })
