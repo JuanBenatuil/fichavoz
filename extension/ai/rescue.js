@@ -2,7 +2,7 @@
  * Red de seguridad: datos que un modelo chico se salta y que se reconocen por cómo se dicen, como los
  * remedios, las operaciones, el tabaco y el próximo control. Solo copia trozos de lo que se dijo.
  */
-import { CONDITIONS } from './vocabulary.js'
+import { CONDITIONS, EXAMS } from './vocabulary.js'
 import { answersNo, contentOf, drugsIn, fold, guessDrug, isUnknownDrug, sameWord, words } from './words.js'
 
 /** Una frase hablada sigue con otra cosa después de esto. */
@@ -67,6 +67,9 @@ const DENIABLE = [
   [/reflujo|acidez/, 'reflujo'],
 ]
 const CONDITION = new RegExp(`\\b(${CONDITIONS.map(fold).join('|')})\\b`)
+const SINCE =
+  /(?:hace|desde hace) (?:como |unos |unas )?(?:\d+|una?|dos|tres|cuatro|cinco|seis|siete|ocho|diez) (?:d[ií]as?|semanas?|mes(?:es)?|años?)(?!\p{L})/iu
+const TIME = /\b(dias?|semanas?|mes(es)?|anos?|ayer|anoche)\b/
 const DURATION = /\bdura(n)?\b/
 const LASTS =
   /(?:unos |como |medio |media |un |una |\d+ |dos |tres |cinco |diez )?(?:segundos?|minutos?|horas?|d[ií]as?)(?: (?:o )?(?:medio|media|un|una|dos|tres|\d+) (?:segundos?|minutos?|horas?))?/i
@@ -174,6 +177,22 @@ export function rescue(texts, lines) {
         answer: `${topic[0].toUpperCase()}${topic.slice(1)}: “${line}”`,
         quote: true,
       })
+
+    // "Le voy a pedir un antígeno, un examen de orina y una ecografía": van varios en una frase.
+    const ordered = line.match(
+      /(?<!\p{L})(?:pedir|pido|pidamos|h[aá]gase|solicit\p{L}+|quiero)(?!\p{L}) (.+)/iu,
+    )?.[1]
+    for (const exam of ordered?.split(/,? (?:y )?(?=una? )| y |, /i) ?? []) {
+      const name = until(exam.replace(/^una? /i, '')).replace(/ por .*/i, '')
+      const topics = contentOf(name)
+      if (EXAMS.test(fold(name)) && topics.length < 6 && !topics.some((word) => has('examenes', word)))
+        found.push({ id: 'examenes', answer: name })
+    }
+
+    // Desde cuándo: lo primero que cuenta el paciente.
+    const since = index < 10 && !SURGERY.test(said) && !STOPPED.test(said) && line.match(SINCE)?.[0]
+    if (since && FIRST_PERSON.test(said) && !TIME.test(fold(`${texts.motivo} ${texts.anamnesis}`)))
+      found.push({ id: 'anamnesis', answer: since })
 
     const suspected = line.match(/descartar (?:un |una |el |la )?(.+)/i)?.[1]
     if (suspected && !texts.hipotesis)

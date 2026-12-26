@@ -172,7 +172,10 @@ test('rescata remedios, operaciones, tabaco, familiares y el control que la IA s
   assert.match(long.indicaciones, /^Si le da fiebre alta .* urgencia\. Control en tres semanas\.$/)
   assert.equal(long.alergias, undefined)
   const heard = texts('ronquera-oida')
-  assert.equal(heard.anamnesis, 'Dejó de fumar hace cinco años.\n\nPlan: Control en dos semanas.')
+  assert.equal(
+    heard.anamnesis,
+    'Dejó de fumar hace cinco años.\n\nPlan: Nasofibroscopía. Control en dos semanas.',
+  )
   assert.equal(texts('disfonia').enfermedades, 'Dos cesáreas')
   // Lo que la IA ya puso no se repite.
   const known = [{ id: 'medicamentos', answer: 'Losartán de 50\nAtorvastatina de 20' }]
@@ -253,6 +256,8 @@ test('ordena lo que la IA contesta desprolijo', () => {
   assert.equal(texts('enfermedades', 'Tiroides\nHipotiroidismo\nMénière', heard), 'Hipotiroidismo')
   assert.equal(texts('familiares', 'Familiar: Ménière (hermana)', heard), 'Hermana: Ménière')
   assert.equal(texts('indicaciones', 'Si vomita mucho, tomar hidrihenato de 50', heard), '')
+  assert.equal(texts('enfermedades', 'Hipertensión', heard), '')
+  assert.equal(texts('tratamiento', 'Evite agacharse brusco', heard) ?? '', '')
   assert.equal(texts('anamnesis', 'Toma alcohol', talk('prostata')), '')
   assert.match(finish([], heard).fields.anamnesis?.text ?? '', /vomité/)
 })
@@ -260,11 +265,13 @@ test('ordena lo que la IA contesta desprolijo', () => {
 test('entiende consultas de urología', () => {
   const psa = finish([{ id: 'anamnesis', answer: 'Молести\nAspirina: no' }], talk('psa-elevado')).fields
   assert.equal(psa.hipotesis.text, 'Descartar cáncer de próstata.')
+  assert.deepEqual(doubts(check('anamnesis', 'Ardor al orinar', talk('prostata'))), ['Ardor al orinar'])
   assert.match(psa.anamnesis.text, /Erecciones: “.+cuesta”[^]*Plan: Tadalafilo[^]*Control en tres semanas\.$/)
   assert.deepEqual(doubts(check('anamnesis', 'Fiebre', talk('colico-renal'))), ['Fiebre'])
   const texts = (id) =>
     Object.fromEntries(Object.entries(finish([], talk(id)).fields).map(([key, field]) => [key, field.text]))
   const prostate = texts('prostata')
+  assert.match(prostate.examenes, /antígeno[^]*orina[^]*ecografía/i)
   assert.equal(prostate.tratamiento, 'Tamsulosina de 0,4 una en la noche por tres meses.')
   assert.match(prostate.anamnesis, /Niega sangre en la orina y ardor al orinar/)
   assert.match(prostate.familiares, /^Papá: cáncer de próstata/)

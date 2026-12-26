@@ -102,3 +102,7 @@ export const MISHEARD = [
   [/mecho/, ''],
   [/like(?= )/, ''],
 ].map(([pattern, meant]) => [new RegExp(`(?<!\\p{L})(?:${pattern.source})(?!\\p{L})`, 'giu'), meant])
+
+/** Nombres de exámenes, sobre texto sin tildes. */
+export const EXAMS =
+  /radiograf|escaner|\btac\b|resonancia|tomograf|ecograf|audiometr|impedanci|timpanometr|polisomno|poligraf|hemograma|examen|orina completa|^orina$|cultivo|\bpsa\b|antigeno|uroflujo|cistoscop|espermiogram|\w+tac\b|creatinina|urodinam|cintigra|biopsia|endoscop|fibroscop|electro|\binr\b|glicemia|prick|\btest\b|perfil|nistagmo|\bvhit\b|potencial/

@@ -85,7 +85,9 @@ export function finish(answers, spoken) {
 
 /** El plan cierra la anamnesis, como lo escribe un médico. Además, Philaxmed no deja anotar exámenes en su campo. */
 function addPlan(fields) {
-  const control = fields.indicaciones?.text.split('. ').find((text) => /^control/i.test(text))
+  const control = fields.indicaciones?.text
+    .split('. ')
+    .find((text) => /^(control|nos vemos|volver|vuelv|regres)/i.test(text))
   const plan = [fields.examenes?.text, fields.tratamiento?.text, control?.replace(/\.?$/, '.')].filter(
     Boolean,
   )

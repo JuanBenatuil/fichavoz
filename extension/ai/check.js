@@ -6,6 +6,7 @@
  * No entiende medicina: compara palabras (`words.js`).
  */
 import { FIELDS } from '../fields.js'
+import { EXAMS } from './vocabulary.js'
 import { isMixed, isPrescription } from './rescue.js'
 import {
   NEGATIVE,
@@ -30,8 +31,6 @@ const AVOID = /^(no|evit\w*|sin|nunca|deje|dejar)$/
 
 const RELATIVES =
   /\b(mama|madre|papa|padre|herman[oa]s?|abuel[oa]s?|tios?|tias?|hij[oa]s?|prim[oa]s?|familiar(es)?)\b/
-const EXAMS =
-  /radiograf|escaner|\btac\b|resonancia|tomograf|ecograf|audiometr|impedanci|timpanometr|polisomno|poligraf|hemograma|examen|orina completa|^orina$|cultivo|\bpsa\b|antigeno|uroflujo|cistoscop|espermiogram|\w+tac\b|creatinina|urodinam|cintigra|biopsia|endoscop|fibroscop|electro|\binr\b|glicemia|prick|\btest\b|perfil|nistagmo|\bvhit\b|potencial/
 /** Revisar al paciente no es tratarlo. */
 const EXPLORED = /percusion|\btacto\b|palpaci|auscult|otoscop|rinoscop/
 const SYMPTOM = /^(fiebre|dolor|sangre|nauseas?|vomitos?|mareos?|ardor|tos|acidez|reflujo)$/
@@ -250,7 +249,7 @@ function problemOf(id, text, talk, sources, isFinding) {
     sources.every(
       (index) =>
         /\bmi (mam|pap|madre|padre|herman|abuel|ti[oa]|prim|marido|senora)/.test(fold(talk.lines[index])) &&
-        !/\b(yo|soy|tengo|me)\b(?! asust)/.test(fold(talk.lines[index])),
+        !/\b(yo(?! no)|soy|tengo|me)\b(?! asust)/.test(fold(talk.lines[index])),
     )
   )
     return 'relative'
@@ -284,7 +283,9 @@ function problemOf(id, text, talk, sources, isFinding) {
         new RegExp(`\\b${word} no\\b(?! (mucho|tanto|se|mas))|\\b(no|sin|ni) (\\w+ ){0,2}${word}\\b`).test(
           fold(talk.lines[index]),
         ))
-    if (topics.every((word) => placesOf(word).every(isDeniedAt(word)))) return 'denied'
+    const isDeniedWord = (word) => placesOf(word).every(isDeniedAt(word))
+    if (topics.every(isDeniedWord) || topics.some((word) => SYMPTOM.test(word) && isDeniedWord(word)))
+      return 'denied'
   }
   // "Evite el alcohol" no es que tome.
   const isAdvised = (word) => talk.find(word).every((index) => /\bevit/.test(fold(talk.lines[index])))
@@ -339,7 +340,12 @@ export function checkAnswers(answers, lines) {
     )
     for (const statement of statements) {
       // Un examen que se pidió junto con los cuidados va en Exámenes.
-      const id = asked === 'indicaciones' && isExam(statement) ? 'examenes' : asked
+      const id =
+        asked === 'indicaciones' && isExam(statement)
+          ? 'examenes'
+          : asked === 'tratamiento' && /^evit/i.test(statement)
+            ? 'indicaciones'
+            : asked
       const field = (fields[id] ??= { text: '', sources: [], doubts: [] })
       const written =
         id === 'familiares'
