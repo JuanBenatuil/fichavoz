@@ -20,6 +20,7 @@
   /** Rótulos que no dicen qué campo es: se sigue buscando más arriba. */
   const GENERIC_TITLES = new Set(['', 'texto', 'detalle', 'descripcion', 'comentario'])
   const MAX_CLIMB = 10
+  const { codesFor, searchFor, sameDiagnosis, withDetail, phraseFor, boxFor } = globalThis.fichaVozCatalog
 
   /** Listas permanentes: la ventana que abre su "+", dónde se escribe y, si tiene, el botón que guarda. */
   const LISTS = {
@@ -43,28 +44,19 @@
     diagnosis: {
       button: '.newConsultation-diagnosisInput .newConsultation-focusButton',
       popup: '.diagnosisView',
-      input: 'textarea.diagnosisView-nameInput',
-      /** Un diagnóstico por fila. */
-      place: (items) => items,
+      /** Un diagnóstico por fila, con el código de Philaxmed si lo tiene. */
+      write: writeDiagnoses,
+      isShown: (item, shown) => {
+        const codes = codesFor(item)
+        const hasCode = (code) => new RegExp(`\\b${code} - `, 'i').test(shown)
+        return codes.length ? codes.every(hasCode) || shown.includes(fold(item)) : shown.includes(fold(item))
+      },
       shown: '.newConsultation-diagnosisInput',
     },
     indications: {
       button: '.newConsultation-indicationsButton button',
       popup: '.medicalIndicationsView',
-      input: 'textarea.medicalIndicationGadget-textArea',
-      /** Cuadros en orden: Generales, Reposo, Ejercicios, Régimen, Próximo Control. */
-      place(items) {
-        const boxes = ['', '', '', '', '']
-        for (const item of items) {
-          const at = /\b(control|volver|vuelv\w+|proxim\w+)\b/.test(fold(item))
-            ? 4
-            : /\breposo\b/.test(fold(item))
-              ? 1
-              : 0
-          boxes[at] = [boxes[at], item].filter(Boolean).join('. ')
-        }
-        return boxes
-      },
+      write: writeIndications,
       /** Lo escrito queda como un documento en la consulta. */
       document: /indicaciones n[º°o]/i,
     },
@@ -219,6 +211,15 @@
     }
   }
 
+  /** Escribe en un cuadro que busca mientras se teclea. */
+  function type(box, text) {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value').set.call(box, text)
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    for (const name of ['keydown', 'keypress', 'keyup'])
+      box.dispatchEvent(new KeyboardEvent(name, { bubbles: true, key: 'a', keyCode: 65, which: 65 }))
+    box.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+
   /** Único lugar donde se aprieta algo. */
   function press(button) {
     if (/terminar/i.test(`${button.textContent} ${button.title}`)) throw new Error('Terminar es del médico')
@@ -247,17 +248,113 @@
     if (!windowButton(name, root)) return 'missing'
     const { document: pattern } = WINDOWS[name]
     if (pattern) return !hasDocument(pattern, root) ? 'empty' : ourText === undefined ? 'occupied' : 'ours'
-    const isShown = (item) => shownText(name, root).includes(fold(item))
+    const isShown = (item) => WINDOWS[name].isShown(item, shownText(name, root))
     return ourText && splitSentences(ourText).some(isShown) ? 'ours' : 'empty'
   }
 
+  async function writeIndications(items, popup) {
+    const values = ['', '', '', '', '']
+    for (const phrase of items.map(phraseFor)) {
+      const at = boxFor(phrase)
+      values[at] = [values[at], phrase].filter(Boolean).join('. ')
+    }
+    const boxes = await waitFor(() => {
+      const all = visible('textarea.medicalIndicationGadget-textArea', popup)
+      return all.length >= values.length && all
+    })
+    if (!boxes) return false
+    values.forEach((value, index) => value && !boxes[index].value.trim() && write(boxes[index], value))
+    return true
+  }
+
+  const DIAGNOSIS_ROW = '.diagnosisView-diagnosisPanel'
+  const codeBox = (row) => row.querySelector('input.diagnosisView-codeInput')
+  const nameBox = (row) => row.querySelector('textarea.diagnosisView-nameInput')
+
+  async function writeDiagnoses(items, popup) {
+    const freeRow = () =>
+      visible(DIAGNOSIS_ROW, popup).find((row) => !codeBox(row).value.trim() && !nameBox(row).value.trim())
+    if (!(await waitFor(freeRow))) return false
+    for (const item of items) {
+      const codes = codesFor(item)
+      let isWritten = false
+      for (const code of codes.length ? codes : [null]) {
+        if (code && visible(DIAGNOSIS_ROW, popup).some((row) => codeBox(row).value.trim() === code)) {
+          isWritten = true
+          continue
+        }
+        const row = freeRow()
+        if (!row) return false
+        const name = await pickDiagnosis(row, popup, item, code)
+        if (!name) continue
+        const full = isWritten ? name : withDetail(name, item)
+        if (full !== name) write(nameBox(row), full)
+        isWritten = true
+      }
+      if (isWritten) continue
+      const row = freeRow()
+      if (!row) return false
+      write(nameBox(row), item)
+    }
+    return true
+  }
+
+  /**
+   * Busca en la lista "Todos" y elige una fila, como lo haría el médico.
+   * Lo GES y lo de notificación obligatoria trae trámites: eso lo elige el médico.
+   * @returns {Promise<string | null>} el nombre que puso Philaxmed
+   */
+  async function pickDiagnosis(row, popup, item, code) {
+    const query = code ?? searchFor(item)
+    const all = popup.querySelector('.diagnosisSuggestionsRadioButton input')
+    if (!query || !all) return null
+    if (!all.checked) press(all)
+    const box = code ? codeBox(row) : nameBox(row)
+    const found = () =>
+      visible('.diagnosisView-diagnosisSuggestionsGrid .objectGrid-rows .simpleRowWidget', popup).map(
+        (line) => {
+          const cells = [...line.querySelectorAll('.cellWidget')]
+          const [id = '', name = '', ges = '', eno = ''] = cells.map((cell) => clean(cell.textContent))
+          return { cell: cells[1], id, name, isFree: fold(ges) === 'no' && fold(eno) === 'no' }
+        },
+      )
+    // La lista puede mostrar todavía la búsqueda anterior.
+    const isCurrent = (line) =>
+      code ? line.id.startsWith(code) : query.split(' ').every((word) => fold(line.name).includes(word))
+
+    box.focus()
+    // Con el foco en el panel lateral, la página no recibe este aviso por su cuenta.
+    if (!document.hasFocus()) box.dispatchEvent(new FocusEvent('focus'))
+    type(box, query)
+    const lines = await waitFor(() => {
+      const now = found()
+      return now.length > 0 && now.every(isCurrent) && now
+    })
+    const at = !lines
+      ? -1
+      : code
+        ? lines.findIndex((line) => line.id === code)
+        : sameDiagnosis(
+            item,
+            lines.map((line) => line.name),
+          )
+    const line = lines?.[at]
+    if (line?.isFree) {
+      pressWithMouse(line.cell)
+      if (await waitFor(() => codeBox(row).value.trim() === line.id && nameBox(row).value.trim()))
+        return clean(nameBox(row).value)
+    }
+    type(box, '')
+    return null
+  }
+
   async function fillWindow(name, text, root, ourText) {
-    const { popup: selector, input, place, document: pattern } = WINDOWS[name]
+    const { popup: selector, write: writeItems, isShown, document: pattern } = WINDOWS[name]
     const state = windowState(name, root, ourText)
     if (state === 'missing' || state === 'occupied') return state
     if (pattern && state === 'ours') return ourText === text ? 'filled' : 'occupied'
     const items = splitSentences(text)
-    const missing = () => (pattern ? [] : items.filter((item) => !shownText(name, root).includes(fold(item))))
+    const missing = () => (pattern ? [] : items.filter((item) => !isShown(item, shownText(name, root))))
     if (!pattern && !missing().length) return 'filled'
     if (visible(GLASS).length || visible('.popupView').length) return 'busy'
 
@@ -265,22 +362,14 @@
     pressWithMouse(windowButton(name, root))
     const popup = await waitFor(() => visible(selector)[0])
     if (!popup) return 'changed'
-    const values = place(pattern ? items : missing())
-    const boxes = await waitFor(() => {
-      const all = visible(input, popup)
-      const free = pattern ? all : all.filter((box) => !box.value.trim())
-      return free.length >= values.length && free
-    })
-    if (boxes) {
-      values.forEach((value, index) => value && !boxes[index].value.trim() && write(boxes[index], value))
-      await wait(1000)
-    }
+    const written = await writeItems(pattern ? items : missing(), popup)
+    if (written) await wait(1000)
     const back = visible('button').find((button) => fold(button.textContent || button.title) === BACK)
     if (back) pressWithMouse(back)
     await waitFor(() => !visible(selector).length)
     lastSave = performance.now()
     const isSaved = () => (pattern ? hasDocument(pattern, root) : !missing().length)
-    return boxes && (await waitFor(isSaved)) ? 'filled' : 'changed'
+    return written && (await waitFor(isSaved)) ? 'filled' : 'changed'
   }
 
   const splitSentences = (text) =>

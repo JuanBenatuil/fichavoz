@@ -236,11 +236,63 @@
         document.querySelector('#lists').append(widget)
       }
 
+      // La lista "Todos": se busca tecleando el código o palabras del nombre, y elegir llena la fila activa.
+      const DIAGNOSES = [
+        ['J019', 'SINUSITIS AGUDA, NO ESPECIFICADA', 'No'],
+        ['J329', 'SINUSITIS CRONICA, NO ESPECIFICADA', 'No'],
+        ['N40', 'HIPERPLASIA DE LA PROSTATA', 'No'],
+        ['35', 'TRATAMIENTO DE LA HIPERPLASIA BENIGNA DE LA PRÓSTATA EN PERSONAS SINTOMÁTICAS', 'Sí'],
+        ['N201', 'CALCULO DEL URETER', 'No'],
+        ['H921', 'OTORREA', 'No'],
+      ]
+      let activeRow
+      function diagnosisRow() {
+        const row = make('div', 'diagnosisView-diagnosisPanel')
+        const code = make('input', 'diagnosisView-codeInput')
+        const name = make('textarea', 'diagnosisView-nameInput')
+        row.append(code, name)
+        row.addEventListener('focus', () => (activeRow = row), true)
+        const search = (event, matches) => {
+          const query = event.target.value.toLowerCase()
+          const found = query ? DIAGNOSES.filter((item) => matches(item, query)) : []
+          setTimeout(() => drawDiagnoses(row.parentElement, found), 100)
+        }
+        code.addEventListener('keyup', (event) =>
+          search(event, ([id], query) => id.toLowerCase().startsWith(query)),
+        )
+        name.addEventListener('keyup', (event) =>
+          search(event, ([, title], query) => query.split(' ').every((w) => title.toLowerCase().includes(w))),
+        )
+        row.text = () => [code.value, name.value].filter(Boolean).join(' - ')
+        return row
+      }
+      const diagnosisSearch = () => {
+        const all = make('span', 'diagnosisSuggestionsRadioButton')
+        all.append(Object.assign(make('input', '', ''), { type: 'radio', title: 'Todos' }))
+        const grid = make('div', 'diagnosisView-diagnosisSuggestionsGrid')
+        grid.append(make('div', 'objectGrid-rows'))
+        return [all, grid]
+      }
+      function drawDiagnoses(popup, found) {
+        const rows = found.map(([id, title, ges]) => {
+          const line = make('div', 'simpleRowWidget')
+          line.append(...[id, title, ges, 'No'].map((text) => make('div', 'cellWidget', text)))
+          line.addEventListener('mouseup', () => {
+            activeRow.querySelector('input').value = id
+            activeRow.querySelector('textarea').value = title
+          })
+          return line
+        })
+        popup?.querySelector('.objectGrid-rows').replaceChildren(...rows)
+      }
+
       // Hipótesis e Indicaciones se escriben en su propia ventana, y "Volver" guarda.
       const windows = {
         diagnosis: {
           popup: 'diagnosisView',
           input: 'diagnosisView-nameInput',
+          make: diagnosisRow,
+          extra: diagnosisSearch,
           save: (texts) => (box('hipotesis').textContent += texts.map((text) => `• ${text} `).join('')),
         },
         indications: {
@@ -255,15 +307,15 @@
       const box = (name) => document.querySelector(`[data-test=${name}]`)
       for (const button of document.querySelectorAll('[data-window]'))
         button.addEventListener('mouseup', () => {
-          const { popup: name, input, save } = windows[button.dataset.window]
+          const { popup: name, input, save, extra, make: makeBox } = windows[button.dataset.window]
           const popup = make('div', `popup popupView ${name}`)
-          const boxes = Array.from({ length: 5 }, () => make('textarea', input))
+          const boxes = Array.from({ length: 5 }, () => (makeBox ?? make)('textarea', input))
           const back = make('button', '', 'Volver')
           back.addEventListener('mouseup', () => {
-            save(boxes.map(({ value }) => value).filter(Boolean))
+            save(boxes.map((item) => item.text?.() ?? item.value).filter(Boolean))
             popup.remove()
           })
-          popup.append(...boxes, back)
+          popup.append(...boxes, ...(extra?.(popup) ?? []), back)
           document.body.append(popup)
         })
 

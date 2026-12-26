@@ -189,6 +189,7 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
     'new',
     'objectDivWidget-addButton',
     'newConsultation-focusButton',
+    'Todos', // la lista donde se busca el código del diagnóstico
     'indications',
   ])
 
@@ -671,4 +672,22 @@ test('las dudas se responden arriba: elegir, corregir, descartar y deshacer', as
   await expect(box(chart, 'tratamiento')).toHaveValue('Amoxicilina de 500', SLOW)
   await expect(items(chart, 'allergies')).toHaveText(['• Látex, ronchas'], SLOW)
   await expect(panel.locator('#doubts')).toBeHidden()
+})
+
+test('la hipótesis usa el código de Philaxmed y las indicaciones sus frases', async ({ chart, panel }) => {
+  await reviewFirst(panel)
+  const fill = panel.getByRole('button', { name: 'Rellenar la ficha' })
+  await field(panel, 'Hipótesis diagnóstica').fill(
+    'Hiperplasia prostática benigna\nCálculo ureteral derecho\nOtorrea\nSinusitis\nDescartar cáncer de próstata',
+  )
+  await field(panel, 'Indicaciones').fill('Control en una semana\nTomar mucha agua\nNo mojarse el oído')
+  await fill.click()
+  await expect(box(chart, 'indicaciones')).toHaveAttribute(
+    'title',
+    'No mojarse el oído | Con abundante líquido | Control en 1 semana',
+    SLOW,
+  )
+  await expect(box(chart, 'hipotesis')).toHaveText(
+    '• N40 - HIPERPLASIA DE LA PROSTATA • N201 - CALCULO DEL URETER: Cálculo ureteral derecho • H921 - OTORREA • Sinusitis • Descartar cáncer de próstata',
+  )
 })

@@ -12,7 +12,7 @@ async function call(method, ...args) {
   if (!tab) return null
   const target = { tabId: tab.id }
   try {
-    await chrome.scripting.executeScript({ target, files: ['page/ficha.js'] })
+    await chrome.scripting.executeScript({ target, files: ['page/catalog.js', 'page/ficha.js'] })
     const [{ result }] = await chrome.scripting.executeScript({
       target,
       func: (name, params) => globalThis.fichaVoz[name](...params),
