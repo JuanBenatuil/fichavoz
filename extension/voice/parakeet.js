@@ -2,7 +2,7 @@
  * Transcribe un tramo con Parakeet TDT: el codificador lee todo el audio y después se escribe
  * de a un pedazo de palabra, saltándose los cuadros que el propio modelo indica.
  */
-import { englishIn, isEnglish } from './english.js'
+import { englishIn, isEnglish, isNoise } from './english.js'
 import { BANDS, melSpectrogram } from './mel.js'
 import { RATE, cutInTwo } from './segments.js'
 
@@ -93,6 +93,7 @@ export function createParakeet({ ort, encoder, decoder, tokens, booster }) {
 
   return async function transcribe(audio) {
     const text = await transcribeOnce(audio)
+    if (isNoise(text)) return ''
     if (englishIn(text) < 2) return text
     // Cortado de otra manera, el modelo suele volver al español.
     const halves = []

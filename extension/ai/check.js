@@ -794,7 +794,22 @@ export function checkAnswers(answers, lines) {
       if (extra && !longer && id !== 'familiares' && !isNegative(text) && isKnown(id, text)) continue
       if (extra && isNegative(text) && isRepeated(id, text)) continue
       if (id === 'indicaciones' && (EXAM_ORDER.test(fold(text)) || isHabit(text))) continue
-      if (id === 'indicaciones' && !isNegative(text) && !/^evit/i.test(text) && isPrescribed(text)) continue
+      if (
+        id === 'indicaciones' &&
+        !isNegative(text) &&
+        !/^(evit|suspend|seguir con)/i.test(text) &&
+        isPrescribed(text)
+      )
+        continue
+      // Lo que ya tomaba y hoy se suspende o sigue igual no es algo recetado hoy.
+      if (
+        id === 'tratamiento' &&
+        talk.decisions.some(({ drug }) => drugsIn(text).includes(drug)) &&
+        !drugsIn(text)
+          .flatMap(talk.find)
+          .some((index) => isPrescription(talk.lines[index]))
+      )
+        continue
       const sources = sourcesOf(text, talk)
       const problem = problemOf(id, text, talk, sources, /^examen/i.test(prefix))
       if (problem === 'drug') {
@@ -885,7 +900,12 @@ export function checkAnswers(answers, lines) {
     const parts = accepted
       .filter((other) => other !== item && other.id === item.id)
       .map((other) => wordsOf(other.text))
-      .filter((theirs) => theirs.length && theirs.every((word) => own.some((w) => sameWord(word, w))))
+      .filter(
+        (theirs) =>
+          theirs.length < own.length &&
+          theirs.some((word) => !/\d/.test(word)) &&
+          theirs.every((word) => own.some((w) => sameWord(word, w))),
+      )
     if (
       item.id === 'indicaciones' &&
       parts.length > 1 &&

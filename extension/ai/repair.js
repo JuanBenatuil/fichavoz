@@ -33,7 +33,8 @@ const SORRY =
   /(?<!\p{L})(m[aá]s bien|mejor dicho|en (?:realidad|verdad)|me equivoqu[eé]|me equivoco|me confund[ií]|qu[eé] digo|qui(?:se|ero) decir|al rev[eé]s|no es cierto|ahora que me acuerdo|yo dir[ií]a|pero (?:mejor|era|eran|es|son|fue))(?!\p{L})/giu
 const WEAK = /^(no|ay|uy|mejor|dicho|que|sabes?|bueno|me|al|o|sea)$/
 /** Palabras que pueden quedar entre la corrección y el dato nuevo. */
-const LINK = /^(que|en|el|la|los|las|al|a|de|del|por|como|unos|unas|cada|con|mi|su|son|es|fue|era|hace)$/
+const LINK =
+  /^(que|en|el|la|los|las|al|a|de|del|por|como|unos|unas|cada|con|mi|su|son|es|fue|era|hace|desde|hasta)$/
 
 /** El dato que empieza en `at`: de qué tipo es, cuánto vale y cuántas palabras ocupa. */
 function itemAt(tokens, at) {
