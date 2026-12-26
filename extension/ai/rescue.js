@@ -337,6 +337,15 @@ export function rescue(texts, lines) {
       if (pattern.test(said) && !known.test(fold(texts.anamnesis ?? '')))
         found.push({ id: 'anamnesis', answer: `Niega ${name}` })
 
+    // "¿Ha tenido fiebre?" "Sí, ayer 38."
+    const asked = /^s[ií] \p{L}/iu.test(line) ? DENIABLE.filter(([pattern]) => pattern.test(before)) : []
+    if (asked.length === 1 && !FIRST_PERSON.test(before) && !asked[0][0].test(fold(texts.anamnesis ?? '')))
+      found.push({
+        id: 'anamnesis',
+        answer: `${asked[0][1][0].toUpperCase()}${asked[0][1].slice(1)}: “${line}”`,
+        quote: true,
+      })
+
     // "Sangre, una vez, en octubre": cuántas veces y cuándo.
     const counted = line.match(
       /(?<!\p{L})(sangre|fiebre|dolor|v[oó]mitos?) ((?:una|dos|tres|\d+) (?:vez|veces)(?: en \p{L}+)?)/iu,

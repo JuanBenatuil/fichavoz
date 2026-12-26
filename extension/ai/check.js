@@ -282,7 +282,7 @@ const isRuledOut = (text, talk) => {
   )
 }
 
-function negationProblem(text, talk) {
+function negationProblem(id, text, talk) {
   const topics = words(text).filter(
     (word) =>
       word.length > 3 &&
@@ -292,7 +292,9 @@ function negationProblem(text, talk) {
         word,
       ),
   )
-  return topics.length && topics.every((word) => talk.find(word).some(talk.isDenied)) ? null : 'negation'
+  // "No andar en bicicleta" por "no ande en bicicleta": basta con lo que sí se encontró.
+  const said = id === 'indicaciones' ? topics.filter((word) => talk.find(word).length) : topics
+  return said.length && said.every((word) => talk.find(word).some(talk.isDenied)) ? null : 'negation'
 }
 
 function problemOf(id, text, talk, sources, isFinding) {
@@ -328,7 +330,7 @@ function problemOf(id, text, talk, sources, isFinding) {
     return 'drug'
   if (id === 'hipotesis' && isRuledOut(text, talk)) return 'denied'
   if (isInverted(text, talk, sources)) return 'inverted'
-  if (isNegative(text)) return negationProblem(text, talk)
+  if (isNegative(text)) return negationProblem(id, text, talk)
   if (isInvented(id, text, talk, isFinding)) return 'invented'
   const topics = contentOf(text).filter((word) => !isNumber(word))
   // Lo que receta o indica el médico no es una pregunta, aunque después venga un "no".
