@@ -37,7 +37,8 @@ const EXPLORED =
 const SYMPTOM =
   /^(fiebre|dolor|duele\w*|sangre|sangra\w*|nauseas?|vomit\w+|mareos?|mareado|mareada|ardor|arde\w*|tos|acidez|reflujo)$/
 /** Decir que va a examinar no es un tratamiento. */
-const LOOKED = /^(lo |la |le )?(examin|mir|revis|palp|control)\w*( al? paciente)?$/
+const LOOKED =
+  /^((lo|la|le) )?(voy a |vamos a |dejeme )?(examin|mir|revis|palp|control|tocar|ver)\w*( al? paciente| (la|el) \w+)?$/
 const BY_PATIENT = /\b(bote|tuve|tengo|vi|vomite|me|mi|quedo|siento|salio|era|ando|orino)\b/
 const ORDERS = /\b(pedir|pido|pidamos|hagase|hacerse|tomese|solicito|solicitar|orden|examen)\b/
 
@@ -144,25 +145,34 @@ const asTold = (text, talk) =>
 
 /** "Fumo cinco al día": en la ficha se escribe de él o ella. */
 const PERSON = {
-  fumo: 'Fuma',
-  tengo: 'Tiene',
-  tomo: 'Toma',
-  siento: 'Siente',
-  orino: 'Orina',
-  duermo: 'Duerme',
-  quedo: 'Queda',
-  escucho: 'Escucha',
-  ando: 'Anda',
-  estoy: 'Está',
-  vomité: 'Vomitó',
-  boté: 'Botó',
-  ronco: 'Ronca',
+  fumo: 'fuma',
+  tengo: 'tiene',
+  tomo: 'toma',
+  siento: 'siente',
+  orino: 'orina',
+  duermo: 'duerme',
+  quedo: 'queda',
+  escucho: 'escucha',
+  ando: 'anda',
+  estoy: 'está',
+  voy: 'va',
+  vomité: 'vomitó',
+  boté: 'botó',
+  ronco: 'ronca',
+  levanto: 'levanta',
+  alcanzo: 'alcanza',
+  puedo: 'puede',
+  canso: 'cansa',
+  mareo: 'marea',
+  despierto: 'despierta',
 }
+/** "Me duele", "me baja la presión": con "se" en vez de "le" cuando es algo que hace, como "me levanto". */
 const inThirdPerson = (text) =>
-  text.replace(/^(?:no )?\p{L}+/iu, (start) => {
-    const [verb, no] = start.split(' ').reverse()
+  text.replace(/(?<!\p{L})(?:me )?(\p{L}+)(?!\p{L})/giu, (all, verb) => {
     const changed = PERSON[verb.toLowerCase()]
-    return !changed ? start : no ? `No ${changed.toLowerCase()}` : changed
+    if (!changed) return /^me /i.test(all) ? `${all[0] === 'M' ? 'Le' : 'le'} ${verb}` : all
+    const said = /^me /i.test(all) ? `se ${changed}` : changed
+    return /^\p{Lu}/u.test(all) ? said[0].toUpperCase() + said.slice(1) : said
   })
 
 const ORGAN =
@@ -209,6 +219,8 @@ function readTalk(rawLines) {
   return {
     lines,
     heard,
+    /** Cuántas frases hay entre dos, sin contar las que quedaron vacías cuando alguien se corrigió. */
+    apart: (a, b) => lines.slice(Math.min(a, b), Math.max(a, b)).filter(Boolean).length,
     find: (word) =>
       spoken.flatMap((said, index) => (said.some((other) => sameWord(word, other)) ? [index] : [])),
     /** Se dijo en una frase negativa, en una pregunta que se contestó "no", o como algo que ya dejó. */
@@ -254,7 +266,7 @@ function isInvented(id, text, talk, isFinding = false) {
   const places = content.filter((word) => !isNumber(word)).flatMap((word) => talk.find(word))
   const isNear = (word) => {
     const reach = /^(19|20)\d\d$/.test(word) ? 2 : 1
-    return talk.find(word).some((at) => places.some((place) => Math.abs(place - at) <= reach))
+    return talk.find(word).some((at) => places.some((place) => talk.apart(place, at) <= reach))
   }
   if (places.length && content.some((word) => isNumber(word) && !isNear(word))) return true
   // "Cuatro meses" cuando nadie habló de meses.
@@ -599,6 +611,12 @@ export function checkAnswers(answers, lines) {
         // Un resultado que trajo el paciente no es parte del examen que se pide.
         id === 'examenes'
           ? statement
+              // "Vuelva en un mes con la poligrafía", "la veo con los exámenes": es el control.
+              .replace(
+                /^(?:l[ao] veo|nos vemos|vuelva|venga|control)(?!\p{L}).*? con (?:los? |las? |el )?/iu,
+                '',
+              )
+              .replace(/^ex[aá]menes$/i, '')
               .replace(
                 /\s*\((?:[^)]*\d[^)]*|por [^)]*|[^)]*(?:pasado|anterior|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre))\)/g,
                 '',
@@ -623,7 +641,12 @@ export function checkAnswers(answers, lines) {
                     : id === 'medicamentos'
                       ? tidy.medicamentos(statement)
                       : statement
-      if (!written || (id === 'anamnesis' && /^(ya )?(no|sí|si|eso|nada)$/i.test(written))) continue
+      if (
+        !written ||
+        /^algo$/i.test(written) ||
+        (id === 'anamnesis' && /^(ya )?(no|sí|si|eso|nada)$/i.test(written))
+      )
+        continue
       const told =
         id === 'examenes' ? asOrdered(written, talk) : id === 'motivo' ? asTold(written, talk) : written
       const text = told[0].toUpperCase() + told.slice(1).replace(/(?<!\p{L})(\p{L}{4,}) \1(?!\p{L})/giu, '$1')
@@ -633,6 +656,7 @@ export function checkAnswers(answers, lines) {
         (EXPLORED.test(fold(text)) ||
           SYMPTOM.test(words(text)[0]) ||
           LOOKED.test(fold(text)) ||
+          EXAM_ORDER.test(fold(text)) ||
           isExamined(text))
       )
         continue
@@ -713,7 +737,7 @@ export function checkAnswers(answers, lines) {
               ? withCondition(withMoment(text, talk), talk)
               : id === 'medicamentos'
                 ? withMoment(text, talk)
-                : id === 'anamnesis' || id === 'motivo'
+                : /^(anamnesis|motivo|alergias)$/.test(id) && !/[“"]/.test(text)
                   ? inThirdPerson(text)
                   : text,
         })
@@ -765,19 +789,25 @@ export function checkAnswers(answers, lines) {
           disease.every((word) => words(other.text).some((w) => sameWord(word, w))),
       )
     }
-    const part = fold(text)
+    const plain = (other) => fold(other).replace(/[,“”"]/g, '')
+    const part = plain(text)
     const stem = contentOf(text).length === 1 && LISTS.has(id) ? part.slice(0, 6) : part
     return accepted.some(
       (other) =>
         other.id === id &&
         other.text.length > text.length &&
         stem.length > 5 &&
-        fold(other.text).includes(stem),
+        plain(other.text).includes(stem),
     )
   }
   for (const [id, field] of Object.entries(fields)) {
     const own = accepted.filter(
-      (item) => item.id === id && !isPartOfOther(item) && !isSaidTwice(item) && !isUsual(item),
+      (item, index) =>
+        item.id === id &&
+        accepted.findIndex((other) => other.id === id && other.text === item.text) === index &&
+        !isPartOfOther(item) &&
+        !isSaidTwice(item) &&
+        !isUsual(item),
     )
     const prefixes = [...new Set(own.map(({ prefix }) => prefix))].sort((a, b) => a.length - b.length)
     field.text = LISTS.has(id)

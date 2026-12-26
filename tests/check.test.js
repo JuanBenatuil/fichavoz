@@ -471,3 +471,52 @@ test('lo que contestó la IA con la voz de verdad queda completo y sin errores g
   for (const [id, right] of Object.entries(must)) assert.match(fields[id].text, right, id)
   for (const [id, wrong] of Object.entries(never)) assert.doesNotMatch(fields[id]?.text ?? '', wrong, id)
 })
+
+test('con puntuación: junta la condición con qué hacer, y no da por dicho lo que solo se preguntó', () => {
+  const lines = [
+    '¿Fiebre?',
+    'Dolor.',
+    '¿Enfermedades?',
+    'Ninguna.',
+    '¿Remedios?',
+    'Mi papá sí, toma warfarina por una arritmia.',
+    'Tomo poca agua.',
+    'Le dejo levofloxacino de quinientos, uno al día por siete días.',
+    'Si se le duerme la cara o no puede hablar.',
+    'Vaya a urgencia.',
+  ]
+  const { fields } = finish(
+    [
+      { id: 'anamnesis', answer: 'Fiebre\nDolor' },
+      { id: 'tratamiento', answer: 'DJ levofloxacino de quinientos, uno al día por siete días' },
+      { id: 'indicaciones', answer: 'Vaya a urgencia\nTomar poca agua' },
+      { id: 'medicamentos', answer: 'Warfarina por una arritmia' },
+      { id: 'familiares', answer: 'Papá: arritmia' },
+    ],
+    lines,
+  )
+  assert.doesNotMatch(fields.anamnesis?.text ?? '', /^(Fiebre|Dolor)|\. (Fiebre|Dolor)/)
+  assert.equal(fields.tratamiento.text, 'Levofloxacino de 500, uno al día por siete días.')
+  assert.doesNotMatch(fields.indicaciones.text, /agua/)
+  assert.doesNotMatch(fields.medicamentos?.text ?? '', /warfarina/i)
+  assert.match(fields.familiares.text, /Papá: arritmia/)
+  const { lines: understood } = repairTalk(lines)
+  assert.equal(understood[9], 'Si se le duerme la cara o no puede hablar, vaya a urgencia.')
+})
+
+test('corrige exámenes y frases médicas mal oídas sin tocar las que se parecen', () => {
+  const { lines } = repairTalk([
+    'Le pido una ecografía renal y vesico porostática.',
+    'Es un códico renal.',
+    'No tengo diabetes ni hipertensión.',
+    '¿Toma anticoagulantes?',
+    'No, piscina no por dos semanas.',
+  ])
+  assert.deepEqual(lines, [
+    'Le pido una ecografía renal y vesicoprostática.',
+    'Es un cólico renal.',
+    'No tengo diabetes ni hipertensión.',
+    '¿Toma anticoagulantes?',
+    'No, piscina no por dos semanas.',
+  ])
+})

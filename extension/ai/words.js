@@ -80,6 +80,10 @@ export function guessDrug(text) {
   return best
 }
 
+/** "Anticoagulantes" y "kinesióloga" están bien dichas: solo cambian de género o de número. */
+const isSameStem = (word, term) =>
+  /[aeo]s?$/.test(fold(word)) && fold(word).replace(/[aeo]?s?$/, '') === fold(term).replace(/[aeo]?s?$/, '')
+
 /** Corrige lo que el reconocimiento de voz suele oír mal: términos médicos "la veo" en una palabra, y lo que se corrigió al hablar. */
 export function fixHearing(line) {
   const meant = MISHEARD.reduce((text, [pattern, word]) => text.replace(pattern, word), writeNumbers(line))
@@ -99,7 +103,10 @@ export function fixHearing(line) {
         if (FOLDED_TERMS.has(joined)) return FOLDED_TERMS.get(joined)
         return joined.length >= 12 && !FOLDED_TERMS.has(fold(b)) ? (termFor(a + b) ?? pair) : pair
       })
-      .replace(/\p{L}{7,}/gu, (word) => termFor(word) ?? word)
+      .replace(/\p{L}{7,}/gu, (word) => {
+        const term = termFor(word)
+        return term && !isSameStem(word, term) ? term : word
+      })
   )
 }
 
@@ -125,6 +132,9 @@ const TERM_SOUNDS = [...CONDITIONS, ...OTHER_TERMS, ...PHRASES]
 const LITTLE =
   /^(el|la|los|las|un|una|unos|unas|de|del|al|a|y|e|o|ni|en|por|para|con|sin|que|si|no|es|se|le|lo|su|mi)$/
 
+/** También en plural: "anticoagulantes". */
+const isTerm = (word) => [/$/, /s$/, /es$/].some((ending) => FOLDED_TERMS.has(word.replace(ending, '')))
+
 /** "Vesico porostática", "acidoscopia", "códico renal". */
 export function repairTerms(line) {
   const parts = line.split(' ')
@@ -135,9 +145,11 @@ export function repairTerms(line) {
       const sound = soundOf(said)
       if (sound.length < 9 || /[,.;:?!] /.test(said) || drugsIn(said).length) continue
       const heard = words(said)
-      if (end - start === 1 && FOLDED_TERMS.has(heard[0])) continue
+      if (end - start === 1 && isTerm(heard[0])) continue
       if (LITTLE.test(heard[0]) || LITTLE.test(heard.at(-1))) continue
-      const known = heard.filter((word) => FOLDED_TERMS.has(word))
+      // "El tabique está desviado" no es una frase mal oída.
+      if (heard.some((word) => /^(esta|estan|muy|no|sin|parece)$/.test(word))) continue
+      const known = heard.filter(isTerm)
       for (const [term, target] of TERM_SOUNDS) {
         const count = term.split(' ').length
         const allowed = sound.slice(-7) === target.slice(-7) ? 3 : target.length >= 11 ? 2 : 1

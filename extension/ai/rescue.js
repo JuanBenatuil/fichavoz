@@ -30,7 +30,7 @@ const TAKEN = /\b(toma|tomo|uso|usa|tomando|usando|(?<!\bde )remedios?|medicamen
 const STOPPED = /\b(antes|me dieron|tomaba|usaba|deje|(?<!\ble )dejo|sacaron|suspend\w+)\b/
 
 const SURGERY =
-  /\b(me (sacaron|operaron)|(me hice|me hicieron) (una |la )?(vasectomia|circuncision|litotricia|biopsia|rtu)|(?:(?:una|dos|tres|cuatro|\d) )?cesareas?|operacion de|operad[oa] de)\b/
+  /\b(me (sacaron|operaron)|me (pusieron|instalaron) (un |una )?(stent|marcapasos?|protesis|valvula|malla|cateter|implante|esfinter|placa)|(me hice|me hicieron) (una |la )?(vasectomia|circuncision|litotricia|biopsia|rtu)|(?:(?:una|dos|tres|cuatro|\d) )?cesareas?|operacion de|operad[oa] de)\b/
 /** "Mi hijo" no: en una consulta de niños, es el paciente. */
 const FAMILY =
   /\bmi (mam[aá]|pap[aá]|madre|padre|herman[oa]|abuel[oa]|t[ií][oa]|prim[oa]) (?:también )?(?:es|era|tiene|tuvo|tenía|murió de|ha tenido|han tenido|sufre de) (?:una? |el |la )?(.+?)(?= y (?:mi|yo) |$)/gi
@@ -52,6 +52,7 @@ const SYMPTOMS = [
   [/erecci|eyacul/],
   [/colico/],
   [/tapad/],
+  [/quedo dormid/],
   [/ahog|respirar/],
   [/tos\b|\btoso\b/],
   [/escucho (menos|mal|poco|bien)/],
@@ -237,6 +238,9 @@ export function rescue(texts, lines, questions = []) {
     const said = fold(line)
     const before = fold(lines[index - 1] ?? '')
     const after = fold(lines[index + 1] ?? '')
+    /** La última pregunta, aunque entre medio alguien se haya corregido. */
+    const last = lines.findLastIndex((other, at) => at < index && other)
+    const question = questions[last] ? fold(lines[last]) : ''
 
     for (const drug of drugsIn(line)) {
       if (somewhere(drug) || STOPPED.test(said) || /alergic|alergia (a|al)\b/.test(said)) continue
@@ -277,10 +281,9 @@ export function rescue(texts, lines, questions = []) {
         .replace(/^me (hice|hicieron) (una |la )?/i, '')
         .replace(/^me /i, 'le ')
       const topics = contentOf(answer).filter(
-        (word) => !/^(sacaron|operaron|operacion|operad[oa]|\d+)$/.test(word),
+        (word) => !/^(sacaron|operaron|pusieron|instalaron|operacion|operad[oa]|\d+)$/.test(word),
       )
-      if (topics.length && !topics.some((word) => has('enfermedades', word)))
-        found.push({ id: 'enfermedades', answer })
+      if (topics.length && !has('enfermedades', topics[0])) found.push({ id: 'enfermedades', answer })
     }
 
     const operation = from(line, OPERATIONS)
@@ -458,13 +461,48 @@ export function rescue(texts, lines, questions = []) {
         found.push({ id: 'anamnesis', answer: `Niega ${name}` })
 
     // "¿Ha tenido fiebre?" "Sí, ayer 38."
-    const asked = /^s[ií] \p{L}/iu.test(line) ? DENIABLE.filter(([pattern]) => pattern.test(before)) : []
+    const asked = /^(?:\p{L}+ )?s[ií] \p{L}/iu.test(line)
+      ? DENIABLE.filter(([pattern]) => pattern.test(before))
+      : []
     if (asked.length === 1 && !FIRST_PERSON.test(before) && !asked[0][0].test(fold(texts.anamnesis ?? '')))
       found.push({
         id: 'anamnesis',
         answer: `${asked[0][1][0].toUpperCase()}${asked[0][1].slice(1)}: “${line}”`,
         quote: true,
+        longer: true,
       })
+
+    // "¿Tiene la nariz tapada?" "La derecha, siempre.": la molestia quedó en la pregunta.
+    if (
+      /^(solo |mas )?(a |de |en )?(la|el|las|los|ambos|ambas) (derech|izquierd|dos)/.test(said) &&
+      SYMPTOMS.some(
+        ([pattern]) =>
+          pattern.test(question) &&
+          !noted()
+            .split('. ')
+            .some((told) => pattern.test(told) && /derech|izquierd|ambos|los dos/.test(told)),
+      )
+    ) {
+      const topic = lines[last].replace(
+        /^(?:y )?(?:(?:tiene|siente|le|ha tenido|se le) )*(?:la |el |los |las )?/i,
+        '',
+      )
+      found.push({
+        id: 'anamnesis',
+        answer: `${topic[0].toUpperCase()}${topic.slice(1)}: “${line}”`,
+        quote: true,
+      })
+    }
+
+    // "¿Cuánto pesa?" "112."
+    const weight = /cuanto pesa/.test(question) && said.match(/\b\d{2,3}(,\d)?\b/)?.[0]
+    if (weight && !noted().includes(weight))
+      found.push({ id: 'anamnesis', answer: `Pesa ${weight} kilos`, longer: true })
+
+    // "Es la tercera vez este año."
+    const again = said.match(/\b(segunda|tercera|cuarta|quinta) vez\b/)?.[0]
+    if (again && !questions[index] && !noted().includes(again))
+      found.push({ id: 'anamnesis', answer: `Refiere: “${line}”`, quote: true })
 
     // "Sangre, una vez, en octubre": cuántas veces y cuándo.
     const counted = line.match(
