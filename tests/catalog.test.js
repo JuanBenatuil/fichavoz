@@ -68,6 +68,7 @@ test('usa la frase y el cuadro de Philaxmed solo si dicen lo mismo', () => {
     ['Reposo por tres días', 'Reposo por tres días', 1],
     ['Aplicar hielo', 'Hielo local', 1],
     ['Tomar abundante agua', 'Con abundante líquido', 3],
+    ['Toma harta agua', 'Con abundante líquido', 3],
     ['Dieta liviana', 'Régimen liviano', 3],
     ['No hacer ejercicio', 'No hacer ejercicio', 2],
     ['No mojarse el oído con agua', 'No mojarse el oído con agua', 0],
