@@ -1,6 +1,8 @@
 import { findAI, organize, prepareAI } from '../ai/organizer.js'
 import { repairTalk } from '../ai/repair.js'
 import { FIELDS } from '../fields.js'
+import { toRecord } from '../history/record.js'
+import { findFolder, keep } from '../history/store.js'
 import { MEGABYTES, findLocalVoice, installLocalVoice, startLocalRecorder } from '../voice/local.js'
 import { findVoice, installVoice, startRecorder } from '../voice/recorder.js'
 import { diagnosePage, fillPage, readPage } from './page.js'
@@ -24,6 +26,9 @@ const isAdded = (id) => isList(id) || fieldOf(id).window === 'diagnosis'
  * - `results`: cómo quedó cada campo, hasta que se edite.
  */
 const emptyDraft = () => ({
+  id: null,
+  version: 1,
+  date: null,
   patient: null,
   lines: [],
   organized: true,
@@ -90,7 +95,22 @@ const FIELD_STATES = {
 
 // ---------- Borrador ----------
 
-const save = () => chrome.storage.local.set({ draft })
+function save() {
+  chrome.storage.local.set({ draft })
+  const record = toRecord(draft, FIELDS)
+  if (record) keep(record).then(showHistory, (error) => console.error('No se pudo guardar', error))
+}
+
+/** El enlace avisa cuando el historial todavía no está llegando a la carpeta. */
+async function showHistory() {
+  const { state } = await findFolder()
+  const texts = {
+    none: 'Historial: falta elegir la carpeta',
+    blocked: 'Historial: falta dar acceso a la carpeta',
+    ready: 'Historial de transcripciones',
+  }
+  $('history').textContent = texts[state]
+}
 const filledIds = () => Object.keys(draft.texts).filter((id) => draft.texts[id].trim())
 const hasContent = () => draft.lines.length > 0 || filledIds().length > 0
 const textsToFill = () => Object.fromEntries(filledIds().map((id) => [id, draft.texts[id]]))
@@ -144,6 +164,10 @@ function addLine(spoken) {
   const line = spoken.trim()
   if (!line) return
   claimPatient()
+  // Seguir conversando sobre algo ya ordenado abre una versión nueva: la anterior no se pisa.
+  if (draft.organized && draft.lines.length) draft.version++
+  draft.id ??= crypto.randomUUID()
+  draft.date ??= new Date().toISOString()
   draft.lines.push(line)
   draft.organized = false
   save()
@@ -668,6 +692,11 @@ async function start() {
     const text = new Blob([reportText(buildReport())], { type: 'text/plain' })
     return copyReport({ 'text/plain': text }, 'Texto copiado. Pégalo con Ctrl+V.')
   })
+  showHistory()
+  addEventListener('focus', showHistory)
+  $('history').addEventListener('click', () =>
+    chrome.tabs.create({ url: chrome.runtime.getURL('panel/history.html') }),
+  )
   $('diagnose').addEventListener('click', async () => {
     const report = {
       version: chrome.runtime.getManifest().version,

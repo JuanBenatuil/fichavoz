@@ -552,3 +552,41 @@ test('pide el micrófono en una pestaña y descarga la voz una sola vez', async 
   await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
   await expect(panel.locator('#check-voice')).toHaveText('Lista, sin internet. Nivel dictado')
 })
+
+test('guarda lo conversado en la carpeta elegida y lo muestra en el historial', async ({
+  context,
+  panel,
+}) => {
+  await answer(panel, { motivo: 'Nariz tapada' })
+  await record(panel, 'vengo por la nariz tapada')
+  await expect(panel.getByRole('alert')).toBeVisible(SLOW)
+  await expect(panel.locator('#history')).toHaveText('Historial: falta elegir la carpeta')
+
+  const history = await context.newPage()
+  // El selector de carpetas no se puede manejar desde una prueba: se usa la carpeta privada del navegador.
+  await history.addInitScript(() => {
+    globalThis.showDirectoryPicker = () => navigator.storage.getDirectory()
+  })
+  await history.goto(panel.url().replace('panel.html', 'history.html'))
+  await history.getByRole('button', { name: 'Elegir carpeta' }).click()
+  await expect(history.getByRole('status')).toContainText('Se guarda en la carpeta')
+  const files = () =>
+    history.evaluate(async () =>
+      (await Array.fromAsync((await navigator.storage.getDirectory()).keys())).sort(),
+    )
+  expect(await files()).toHaveLength(1)
+
+  await history.getByText('Paciente Ficticia Uno').click()
+  await expect(history.getByText('vengo por la nariz tapada')).toBeVisible()
+  await expect(history.getByText('Nariz tapada.')).toBeVisible()
+  await history.screenshot({ path: 'test-results/historial.png' })
+  await history.getByLabel('Buscar paciente').fill('nadie')
+  await expect(history.getByText('Ningún paciente con ese nombre.')).toBeVisible()
+  await history.getByLabel('Buscar paciente').fill('')
+
+  await history.getByText('Paciente Ficticia Uno').click()
+  await history.getByRole('button', { name: 'Borrar' }).click()
+  await history.getByRole('button', { name: 'Confirmar: borrar para siempre' }).click()
+  await expect(history.getByText('Todavía no hay transcripciones guardadas.')).toBeVisible()
+  expect(await files()).toEqual([])
+})
