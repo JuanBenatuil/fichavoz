@@ -199,6 +199,10 @@ body {
 }
 
 /* De dónde salió el dato: para comparar, no para leer primero. */
+.field__inferred {
+  color: var(--warn-text);
+}
+
 .field__source {
   color: var(--muted);
   font-size: 13px;

@@ -6,6 +6,7 @@
 import { FIELDS } from '../fields.js'
 import { canChange, isMentioned } from './changes.js'
 import { checkAnswers } from './check.js'
+import { FORMAL_FIELDS, formalize } from './lay.js'
 import { planOf } from './plan.js'
 import { rescue } from './rescue.js'
 import { repairTalk } from './repair.js'
@@ -86,6 +87,12 @@ export function finish(answers, spoken) {
   const missed = rescue(texts, plain, asked, lines).map((item) => ({ ...item, extra: true }))
   const result = checkAnswers([...answers, ...missed], spoken)
   addPlan(result.fields)
+  for (const id of FORMAL_FIELDS) {
+    const field = result.fields[id]
+    if (!field) continue
+    field.text = formalize(field.text)
+    for (const doubt of field.doubts) doubt.text = formalize(doubt.text)
+  }
   return result
 }
 

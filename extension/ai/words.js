@@ -1,5 +1,6 @@
 /** Palabras: cómo se comparan, qué términos se oyen mal y cuáles son delicados. No conoce la ficha. */
 
+import { translateSlang } from './lay.js'
 import { writeNumbers } from './numbers.js'
 import { CONDITIONS, DRUGS, MISHEARD, OTHER_TERMS, PHRASES } from './vocabulary.js'
 
@@ -115,7 +116,7 @@ const joinTens = (line) => line.replace(/(?<![\d,.])([3-9])0 y ([1-9])(?![\d,.]\
 export function fixHearing(line) {
   const meant = MISHEARD.reduce(
     (text, [pattern, word]) => text.replace(pattern, word),
-    writeNumbers(joinTens(line)),
+    translateSlang(writeNumbers(joinTens(line))),
   )
   return (
     CORRECTIONS.reduce((text, pattern) => text.replace(pattern, ''), meant)
@@ -138,6 +139,28 @@ export function fixHearing(line) {
         return term && !isSameStem(word, term) ? term : word
       })
   )
+}
+
+/**
+ * El remedio se escribió con un nombre que nadie dijo tal cual: qué se oyó en su lugar, o null.
+ * Lo que solo cambia en la ortografía ("omeprasol") no cuenta.
+ * @param {string} drug
+ * @param {string[]} spoken la transcripción sin corregir
+ */
+export function inferredFrom(drug, spoken) {
+  const target = soundOf(drug)
+  if (spoken.some((line) => words(line).includes(fold(drug)))) return null
+  let best = null
+  for (const line of spoken) {
+    const parts = line.match(/\p{L}+/gu) ?? []
+    for (let start = 0; start < parts.length; start++)
+      for (let end = start + 1; end <= Math.min(parts.length, start + 3); end++) {
+        const heard = parts.slice(start, end).join(' ')
+        const away = distance(soundOf(heard), target)
+        if (away < (best?.away ?? 4)) best = { heard, away }
+      }
+  }
+  return best && best.away > 0 ? best.heard : null
 }
 
 /** Como suena: la voz parte y confunde letras parecidas ("tan solo osina" es "tamsulosina"). */

@@ -287,7 +287,7 @@ test('entiende consultas de urología', () => {
   const prostate = texts('prostata')
   assert.match(prostate.examenes, /antígeno[^]*orina[^]*ecografía/i)
   assert.equal(prostate.tratamiento, 'Tamsulosina de 0,4 una en la noche por tres meses.')
-  assert.match(prostate.anamnesis, /Niega sangre en la orina y ardor al orinar/)
+  assert.match(prostate.anamnesis, /Niega hematuria y disuria/)
   assert.match(prostate.familiares, /^Papá: cáncer de próstata/)
   const colic = texts('colico-renal')
   assert.equal(colic.familiares, 'Hermano: piedras')
@@ -467,7 +467,7 @@ test('lo que contestó la IA con la voz de verdad queda completo y sin errores g
     ],
     lines,
   )
-  assert.equal(fields.motivo.text, 'Se levanta a orinar en la noche.')
+  assert.equal(fields.motivo.text, 'Nicturia.')
   for (const [id, right] of Object.entries(must)) assert.match(fields[id].text, right, id)
   for (const [id, wrong] of Object.entries(never)) assert.doesNotMatch(fields[id]?.text ?? '', wrong, id)
 })

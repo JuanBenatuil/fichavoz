@@ -5,7 +5,8 @@
  * Solo quita o reordena palabras que se dijeron. Devuelve la misma cantidad de frases, para poder citarlas.
  */
 import { CHRONIC, CONDITIONS, EXAMS } from './vocabulary.js'
-import { drugsIn, fixHearing, fold, numberOf, repairDrugs, repairTerms } from './words.js'
+import { NICKNAMES } from './lay.js'
+import { drugsIn, fixHearing, fold, numberOf, repairDrugs, repairTerms, words } from './words.js'
 
 const UNITS = {
   time: /^(dias?|semanas?|mes(es)?|anos?|horas?|minutos?|segundos?)$/,
@@ -506,7 +507,16 @@ function applyRetractions(lines) {
  */
 export function repairTalk(spoken) {
   const heard = new Map()
-  const known = joinYears(spoken.map((line) => repairDrugs(repairTerms(fixHearing(line)), heard)))
+  const named = (line) =>
+    NICKNAMES.reduce(
+      (text, [pattern, drug]) =>
+        text.replace(pattern, (said) => {
+          heard.set(fold(drug), said)
+          return drug
+        }),
+      line,
+    )
+  const known = joinYears(spoken.map((line) => repairDrugs(repairTerms(named(fixHearing(line))), heard)))
   const steps = [
     applyRetractions,
     joinCorrections,
@@ -530,5 +540,7 @@ export function repairTalk(spoken) {
       lines[index] = ''
     }
   })
+  // Si alguien (casi siempre el médico) dijo bien el nombre, ese vale y no hay nada que confirmar.
+  for (const drug of heard.keys()) if (spoken.some((line) => words(line).includes(drug))) heard.delete(drug)
   return { lines, plain: lines.map(plain), asked: lines.map(isQuestion), heard }
 }

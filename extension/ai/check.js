@@ -5,6 +5,7 @@
  *
  * No entiende medicina: compara palabras (`words.js`).
  */
+import { NICKNAMES } from './lay.js'
 import { FIELDS } from '../fields.js'
 import { EXAMS } from './vocabulary.js'
 import { repairTalk } from './repair.js'
@@ -24,6 +25,7 @@ import {
   answersNo,
   contentOf,
   drugsIn,
+  inferredFrom,
   fixHearing,
   fold,
   guessDrug,
@@ -354,6 +356,9 @@ function withMoment(text, talk) {
   return moment ? `${text} ${moment}` : text
 }
 
+const isNickname = (heard, drug) =>
+  NICKNAMES.some(([pattern, meant]) => meant === drug && heard.search(pattern) === 0)
+
 /** Lo que se oyó, y los otros remedios con los que también calza. */
 const lookalikes = (heard) => (heard.includes(' ') ? [] : similarDrugs(heard))
 
@@ -363,6 +368,12 @@ function drugDoubt(text, talk) {
   const guess = named ? null : guessDrug(text)
   if (!named && !guess) return { text, reason: 'No conozco este remedio. Confírmalo' }
   const heard = named ? heardAs(named, talk) : guess.heard
+  // "Tamsu": se sabe cuál es; solo falta que el médico lo confirme.
+  if (named && isNickname(heard, named))
+    return {
+      text: withCondition(withMoment(text, talk), talk),
+      reason: `Se oyó “${heard}”. Confirma el remedio`,
+    }
   const options = lookalikes(heard)
   if (options.length > 1) {
     const spoken = named ? text.replace(/\p{L}+/gu, (word) => (fold(word) === named ? heard : word)) : text
@@ -381,6 +392,25 @@ function drugDoubt(text, talk) {
     ...(other !== text || guess ? { other: complete(other) } : {}),
     reason: `Se oyó “${heard}”. Confirma el remedio`,
   }
+}
+
+const CLASSES = [
+  [/presion|hipertension/, 'Antihipertensivo'],
+  [/azucar|diabetes/, 'Hipoglicemiante'],
+  [/colesterol|trigliceridos/, 'Hipolipemiante'],
+  [/dormir|sueno/, 'Hipnótico'],
+]
+const UNNAMED =
+  /^(?:(?:toma|tomo|usa|uso) )?(?:(?:un[ao]?|el|la|las|los) )?(?:pastillas?|remedios?|medicamentos?|gotas|comprimidos?|capsulas?) (?:para|de) (?:(?:el|la|los|las) )?(.+?)(?:,? (?:que )?no (?:me )?(?:se|recuerd|acuerd).*)?$/
+/** "Pastilla para la próstata": un remedio sin nombre, dicho como se anota. */
+function unnamedDrug(text) {
+  const [, use] = fold(text).match(UNNAMED) ?? []
+  if (!use || /^\d/.test(use)) return null
+  const name = CLASSES.find(([pattern]) => pattern.test(use))?.[1]
+  const written = text.match(
+    new RegExp(`(?:para|de) (?:(?:el|la|los|las) )?(.+?)(?:,? (?:que )?no .*)?$`, 'i'),
+  )?.[1]
+  return `${name ?? `Medicamento para ${/(a|as|d|ón)$/i.test(written.split(' ')[0]) ? 'la' : 'el'} ${written}`} (no recuerda el nombre)`
 }
 
 /** Pares que cambian el sentido: "menos líquido" no puede quedar como "más líquido". */
@@ -716,6 +746,18 @@ export function checkAnswers(answers, lines) {
     )
     for (const statement of statements) {
       const prefix = labelOf(statement, label)
+      // "La pastilla para la presión": se anota qué es, y el médico pone el nombre si lo sabe.
+      if (asked === 'medicamentos' && !drugsIn(statement).length) {
+        const generic = unnamedDrug(statement)
+        if (generic) {
+          fields[asked].doubts.push({
+            text: generic,
+            reason: 'No se dijo el nombre del remedio. Si lo sabes, edítalo',
+            sources: sourcesOf(statement, talk),
+          })
+          continue
+        }
+      }
       // Un examen que se pidió junto con los cuidados va en Exámenes.
       const id =
         asked === 'indicaciones' && isExam(statement)
@@ -1036,6 +1078,18 @@ export function checkAnswers(answers, lines) {
       reason: 'Parece que se pidió otro examen y no se oyó cuál',
       sources: [cut],
     })
+
+  // Lo que se escribió con un nombre que nadie pronunció se muestra como deducido.
+  for (const id of ['medicamentos', 'tratamiento', 'alergias']) {
+    const field = fields[id]
+    if (!field?.text) continue
+    const inferred = drugsIn(field.text).flatMap((drug) => {
+      const heard = inferredFrom(drug, lines)
+      const name = field.text.match(/\p{L}+/gu).find((word) => fold(word) === drug)
+      return heard ? [{ drug: name, heard }] : []
+    })
+    if (inferred.length) field.inferred = inferred
+  }
 
   const used = new Set(
     Object.values(fields).flatMap((f) => [...f.sources, ...f.doubts.flatMap((d) => d.sources)]),
