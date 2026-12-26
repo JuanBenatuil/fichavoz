@@ -12,6 +12,8 @@ test('las partes del cuerpo dichas en chileno pasan al nombre médico', () => {
     ['me duele el compañón derecho', 'me duele el testículo derecho'],
     ['se me hincharon las bolas', 'se me hincharon los testículos'],
     ['tengo una roncha en el pico', 'tengo una roncha en el pene'],
+    ['se me hinchó la diuca', 'se me hinchó el pene'],
+    ['me pica la tula', 'me pica el pene'],
     ['me duele la guata', 'me duele el abdomen'],
     // Sueltas quieren decir otra cosa.
     ['como huevos al desayuno', 'como huevos al desayuno'],
