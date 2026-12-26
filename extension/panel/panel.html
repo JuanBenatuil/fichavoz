@@ -9,130 +9,169 @@
   </head>
   <body>
     <header class="chart">
-      <h1 id="chart-title" class="chart__title"></h1>
-      <p id="chart-detail" class="chart__detail"></p>
+      <div class="chart__name">
+        <h1 id="chart-title" class="chart__title"></h1>
+        <p id="chart-detail" class="chart__detail"></p>
+      </div>
+      <button id="open-settings" class="chart__settings" type="button">Ajustes</button>
     </header>
 
-    <section id="review" class="notice" role="alert" hidden>
-      <p><b>Revisa todos los campos antes de terminar la consulta.</b> <span id="review-detail"></span></p>
-    </section>
+    <main id="visit" class="visit">
+      <section id="review" class="notice" role="alert" hidden>
+        <p><b>Revisa todos los campos antes de terminar la consulta.</b> <span id="review-detail"></span></p>
+      </section>
 
-    <section id="mismatch" class="notice" role="alert" hidden>
-      <p id="mismatch-text"></p>
-      <div class="notice__actions">
-        <button id="mismatch-clear" class="button" type="button">Borrar borrador</button>
-        <button id="mismatch-keep" class="button" type="button">Usarlo en esta ficha</button>
+      <section id="mismatch" class="notice" role="alert" hidden>
+        <p id="mismatch-text"></p>
+        <div class="notice__actions">
+          <button id="mismatch-clear" class="button" type="button">Borrar borrador</button>
+          <button id="mismatch-keep" class="button" type="button">Usarlo en esta ficha</button>
+        </div>
+      </section>
+
+      <section id="precise" class="offer" aria-label="Voz precisa" hidden>
+        <p id="precise-text"></p>
+        <button id="precise-download" class="button" type="button">Descargar la voz precisa</button>
+      </section>
+
+      <p class="advice">
+        Conversa normal con el paciente. Di en voz alta lo que ves al examinar, el diagnóstico y las
+        indicaciones: lo que no se dice no queda.
+      </p>
+
+      <div id="fields" class="fields"></div>
+      <p id="blank" class="blank" hidden></p>
+
+      <details id="talk" class="talk" hidden>
+        <summary>Conversación</summary>
+        <p id="talk-legend" class="talk__legend" hidden>Destacado: lo que no quedó en ningún campo.</p>
+        <div id="talk-lines" class="talk__lines"></div>
+      </details>
+
+      <button id="clear" class="link link--clear" type="button">Borrar borrador</button>
+    </main>
+
+    <footer class="dock">
+      <div class="dock__sound">
+        <canvas id="record-meter" class="meter" aria-hidden="true"></canvas>
+        <span id="clock" class="dock__clock"></span>
       </div>
-    </section>
-
-    <section class="voice" aria-label="Grabación">
-      <button id="record" class="button button--record" type="button" disabled>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="9" y="3" width="6" height="11" rx="3" />
-          <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-        </svg>
-        <span id="record-label">Grabar</span>
-      </button>
-      <p id="live" class="voice__live"></p>
-    </section>
-
-    <section id="precise" class="offer" aria-label="Voz precisa" hidden>
-      <p id="precise-text"></p>
-      <button id="precise-download" class="button" type="button">Descargar la voz precisa</button>
-    </section>
-
-    <main id="fields" class="fields"></main>
-
-    <details id="talk" class="talk" hidden>
-      <summary>Conversación</summary>
-      <p id="talk-legend" class="talk__legend" hidden>Destacado: lo que no quedó en ningún campo.</p>
-      <div id="talk-lines" class="talk__lines"></div>
-    </details>
-
-    <section id="report" class="report" hidden>
-      <p id="report-done" class="report__text" aria-live="polite">
-        Para mostrar cómo quedó una prueba: campos, dudas y conversación en una sola imagen.
-      </p>
-      <div class="report__actions">
-        <button id="report-image" class="button" type="button">Copiar imagen</button>
-        <button id="report-text" class="button" type="button">Copiar como texto</button>
-      </div>
-    </section>
-
-    <details class="help">
-      <summary>Cómo se usa</summary>
-      <p>
-        Aprieta Grabar y conversa normal con el paciente. Al detener, la IA de este computador reparte lo que
-        se dijo en los campos. Tarda cerca de medio minuto.
-      </p>
-      <p>
-        Ayuda decir en voz alta lo que ves al examinar, el diagnóstico y las indicaciones: lo que no se dice
-        no queda.
-      </p>
-      <p>
-        La IA se equivoca. Lo que no calza con la conversación no se escribe y aparece como duda, pero
-        <b>igual hay que revisar todo</b>.
-      </p>
-    </details>
-
-    <details class="help">
-      <summary>Comprobar que todo funciona</summary>
-      <dl class="checks">
-        <dt>Ficha</dt>
-        <dd id="check-chart"></dd>
-        <dt>Micrófono</dt>
-        <dd id="check-mic"></dd>
-        <dt>Voz en español</dt>
-        <dd id="check-voice"></dd>
-        <dt>IA que ordena</dt>
-        <dd id="check-ai"></dd>
-      </dl>
-      <label id="precise-choice" class="actions__auto" hidden>
-        <input id="precise-use" type="checkbox" />
-        Usar la voz precisa en vez de la de Chrome
-      </label>
-      <p>
-        Si un campo no se llena, copia el diagnóstico y envíalo. Lleva los rótulos de la ficha, nunca lo
-        escrito.
-      </p>
-      <button id="diagnose" class="button" type="button">Copiar diagnóstico</button>
-      <p class="help">
-        Si reemplazaste los archivos de la carpeta por una versión nueva, recarga. El borrador se conserva.
-      </p>
-      <button id="reload" class="button" type="button">Recargar la extensión</button>
-      <p class="version">FichaVoz <span id="version"></span></p>
-    </details>
-
-    <footer class="actions">
-      <p id="outcome" class="actions__outcome" role="status"></p>
-      <label class="actions__auto">
-        <input id="auto" type="checkbox" disabled />
-        Escribir en la ficha al terminar de grabar
-      </label>
-      <p id="hint" class="actions__outcome">
+      <progress id="progress" class="dock__progress" aria-label="Avance" hidden></progress>
+      <p id="live" class="dock__live"></p>
+      <p id="outcome" class="dock__text" role="status"></p>
+      <p id="hint" class="dock__text">
         Revisa antes: Philaxmed guarda automáticamente lo que pasa a la ficha.
       </p>
-      <div class="actions__row actions__row--review">
+      <div class="dock__row dock__row--review">
         <button id="edit" class="button" type="button">Seguir editando</button>
         <button id="reviewed" class="button button--primary" type="button">Ya revisé todo</button>
       </div>
-      <div class="actions__row actions__row--edit">
-        <button id="clear" class="button" type="button">Borrar borrador</button>
+      <div class="dock__row dock__row--edit">
+        <button id="record" class="button button--record" type="button" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <g class="when-idle">
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+            </g>
+            <rect class="when-recording" x="6" y="6" width="12" height="12" />
+          </svg>
+          <span id="record-label">Grabar</span>
+        </button>
         <button id="fill" class="button button--primary" type="button">Rellenar la ficha</button>
         <button id="organize" class="button button--primary" type="button" hidden>
           Ordenar la conversación
         </button>
       </div>
+      <p class="dock__mic">
+        <span id="mic-name" class="dock__mic-name"></span>
+        <button id="mic-check" class="link" type="button">Probar micrófono</button>
+      </p>
     </footer>
+
+    <section id="settings" class="settings" aria-label="Ajustes" hidden>
+      <header class="settings__head">
+        <h1 id="settings-title" tabindex="-1">Ajustes</h1>
+        <button id="close-settings" class="button" type="button">Volver</button>
+      </header>
+
+      <section class="group">
+        <h2>Micrófono</h2>
+        <div id="mic-allowed">
+          <label class="group__label" for="mic">Cuál usar</label>
+          <select id="mic" class="select"></select>
+          <canvas id="test-meter" class="meter" aria-hidden="true"></canvas>
+          <p id="mic-result" class="group__text" aria-live="polite"></p>
+          <button id="mic-test" class="button" type="button">Probar micrófono</button>
+        </div>
+        <div id="mic-blocked" hidden>
+          <p id="mic-blocked-text" class="group__text"></p>
+          <button id="mic-allow" class="button" type="button">Permitir micrófono</button>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>Al terminar de grabar</h2>
+        <label class="check">
+          <input id="auto" type="checkbox" disabled />
+          Escribir en la ficha al terminar de grabar
+        </label>
+        <p class="group__text">Si lo desmarcas, revisas el borrador aquí y lo pasas tú con un botón.</p>
+      </section>
+
+      <section class="group">
+        <h2>Este computador</h2>
+        <dl class="checks">
+          <dt>Ficha</dt>
+          <dd id="check-chart"></dd>
+          <dt>Micrófono</dt>
+          <dd id="check-mic"></dd>
+          <dt>Voz en español</dt>
+          <dd id="check-voice"></dd>
+          <dt>IA que ordena</dt>
+          <dd id="check-ai"></dd>
+        </dl>
+        <label id="precise-choice" class="check" hidden>
+          <input id="precise-use" type="checkbox" />
+          Usar la voz precisa en vez de la de Chrome
+        </label>
+      </section>
+
+      <section class="group">
+        <h2>Si algo falla</h2>
+        <p class="group__text">
+          Copia el diagnóstico y envíalo. Lleva los rótulos de la ficha, nunca lo escrito.
+        </p>
+        <button id="diagnose" class="button" type="button">Copiar diagnóstico</button>
+        <div id="report" hidden>
+          <p class="group__text">
+            También puedes copiar la última prueba: campos, dudas y conversación. Lleva todo lo conversado,
+            así que úsalo solo con pacientes de prueba.
+          </p>
+          <div class="group__row">
+            <button id="report-image" class="button" type="button">Copiar imagen</button>
+            <button id="report-text" class="button" type="button">Copiar como texto</button>
+          </div>
+        </div>
+        <p id="settings-done" class="group__done" role="status"></p>
+      </section>
+
+      <section class="group">
+        <h2>Versión <span id="version"></span></h2>
+        <p class="group__text">
+          Si reemplazaste la carpeta por una versión nueva, recarga. El borrador se conserva.
+        </p>
+        <button id="reload" class="button" type="button">Recargar la extensión</button>
+      </section>
+    </section>
 
     <template id="field-template">
       <section class="field">
         <div class="field__head">
           <label class="field__name"></label>
           <span class="field__state"></span>
-          <button class="field__copy" type="button" hidden>Copiar</button>
+          <button class="link field__copy" type="button" hidden>Copiar</button>
         </div>
-        <textarea class="field__text" rows="1" maxlength="8000"></textarea>
+        <textarea class="field__text" rows="1" maxlength="8000" placeholder="Sin datos"></textarea>
         <p class="field__read"></p>
         <div class="field__notes"></div>
       </section>

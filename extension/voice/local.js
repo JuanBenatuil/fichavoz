@@ -2,7 +2,8 @@
  * La voz precisa: un modelo que transcribe en este computador, con puntuación y preguntas.
  * Se usa igual que la de Chrome (`recorder.js`), que queda para los equipos donde esta no está descargada.
  */
-import { MEGABYTES, download, isDownloaded } from './model.js'
+import { closeMicrophone as closeStream } from './microphone.js'
+import { download, isDownloaded } from './model.js'
 import { RATE, createSegmenter, splitSentences } from './segments.js'
 
 export { MEGABYTES, removeModel } from './model.js'
@@ -12,7 +13,7 @@ const LEAST_MEMORY = 8
 
 /** Si el modelo no parte, no hay cómo transcribir. */
 const FAILED =
-  'La voz precisa no funcionó en este computador. Desmárcala en “Comprobar que todo funciona” y graba con la de Chrome.'
+  'La voz precisa no funcionó en este computador. Desmárcala en Ajustes y graba con la de Chrome.'
 
 /** @returns {Promise<'available' | 'downloadable' | 'unavailable'>} */
 export async function findLocalVoice() {
@@ -23,13 +24,12 @@ export async function findLocalVoice() {
 export const installLocalVoice = download
 
 /**
- * @param {{ onInterim(text: string): void, onFinal(text: string): void, onFinishing(left: number): void,
+ * @param {{ stream: MediaStream, onInterim(text: string): void, onFinal(text: string): void, onFinishing(left: number): void,
  *   onStop(error: string | null): void }} options
  */
-export function startLocalRecorder({ onInterim, onFinal, onFinishing, onStop }) {
+export function startLocalRecorder({ stream, onInterim, onFinal, onFinishing, onStop }) {
   const worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module' })
   let context = null
-  let stream = null
   let stopping = false
   let ended = false
   let sent = 0
@@ -66,9 +66,9 @@ export function startLocalRecorder({ onInterim, onFinal, onFinishing, onStop }) 
   worker.onerror = () => finish(FAILED)
 
   function closeMicrophone() {
-    stream?.getTracks().forEach((track) => track.stop())
+    closeStream(stream)
     context?.close()
-    stream = context = null
+    context = null
   }
 
   function stop() {
@@ -80,8 +80,6 @@ export function startLocalRecorder({ onInterim, onFinal, onFinishing, onStop }) 
   }
 
   const listen = async () => {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } })
-    if (stopping || ended) return closeMicrophone()
     stream.getAudioTracks()[0].onended = stop
     context = new AudioContext({ sampleRate: RATE })
     await context.audioWorklet.addModule(new URL('capture.js', import.meta.url))
@@ -91,13 +89,10 @@ export function startLocalRecorder({ onInterim, onFinal, onFinishing, onStop }) 
     context.createMediaStreamSource(stream).connect(capture)
     onInterim('')
   }
-  listen().catch((error) =>
-    finish(
-      error.name === 'NotFoundError'
-        ? 'No se encontró un micrófono conectado.'
-        : 'Chrome no tiene permiso para usar el micrófono.',
-    ),
-  )
+  listen().catch((error) => {
+    console.error('No se pudo escuchar', error)
+    finish('No se pudo escuchar el micrófono. Intenta de nuevo.')
+  })
 
   return { usesHints: () => false, stop }
 }

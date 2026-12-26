@@ -125,7 +125,13 @@ const answer = (panel, byField) =>
       ),
     ),
   )
-const reviewFirst = (panel) => panel.getByLabel('Escribir en la ficha al terminar de grabar').uncheck()
+const openSettings = (panel) => panel.getByRole('button', { name: 'Ajustes' }).click()
+const closeSettings = (panel) => panel.getByRole('button', { name: 'Volver' }).click()
+const reviewFirst = async (panel) => {
+  await openSettings(panel)
+  await panel.getByLabel('Escribir en la ficha al terminar de grabar').uncheck()
+  await closeSettings(panel)
+}
 const startRecording = async (panel, ...phrases) => {
   await panel.getByRole('button', { name: 'Grabar' }).click()
   await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
@@ -473,7 +479,7 @@ test('con la voz precisa descargada transcribe con ella y espera el último tram
   await expect(panel.locator('#talk-lines p').first()).toHaveText('¿Qué le pasa?')
   expect(await panel.evaluate(() => [globalThis.workersClosed, globalThis.starts])).toEqual([1, undefined])
 
-  await panel.getByText('Comprobar que todo funciona').click()
+  await openSettings(panel)
   await expect(panel.locator('#check-voice')).toHaveText('Precisa, lista y sin internet')
   await panel.getByLabel('Usar la voz precisa').uncheck()
   await expect(panel.locator('#check-voice')).toHaveText('Lista, sin internet. Nivel dictado')
@@ -493,8 +499,9 @@ test('copia la prueba completa en una imagen o como texto', async ({ context, pa
   await answer(panel, { motivo: 'Nariz tapada', alergias: 'Látex' })
   await reviewFirst(panel)
   await record(panel, 'hace una semana no mentira dos semanas ando con la nariz tapada', 'es alérgico a algo')
+  await openSettings(panel)
   await panel.getByRole('button', { name: 'Copiar como texto' }).click()
-  await expect(panel.locator('#report-done')).toContainText('Texto copiado')
+  await expect(panel.locator('#settings-done')).toContainText('Texto copiado')
   const text = await panel.evaluate(() => navigator.clipboard.readText())
   for (const part of [
     'FichaVoz 0.',
@@ -506,7 +513,7 @@ test('copia la prueba completa en una imagen o como texto', async ({ context, pa
     expect(text).toContain(part)
   expect(text).not.toContain('Paciente Ficticia Uno')
   await panel.getByRole('button', { name: 'Copiar imagen' }).click()
-  await expect(panel.locator('#report-done')).toContainText('Imagen copiada')
+  await expect(panel.locator('#settings-done')).toContainText('Imagen copiada')
   const image = await panel.evaluate(async () => {
     const [item] = await navigator.clipboard.read()
     const bytes = new Uint8Array(await (await item.getType('image/png')).arrayBuffer())
@@ -525,7 +532,7 @@ test('no pierde lo último que se oyó si Chrome corta antes de confirmarlo', as
 test('el diagnóstico no incluye nada de lo escrito', async ({ chart, context, panel }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await box(chart, 'motivo').fill('SECRETO')
-  await panel.getByText('Comprobar que todo funciona').click()
+  await openSettings(panel)
   await panel.bringToFront()
   await panel.screenshot({ path: 'test-results/comprobar.png' })
   await panel.getByRole('button', { name: 'Copiar diagnóstico' }).click()
@@ -551,4 +558,53 @@ test('pide el micrófono en una pestaña y descarga la voz una sola vez', async 
   await panel.getByRole('button', { name: 'Grabar' }).click()
   await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
   await expect(panel.locator('#check-voice')).toHaveText('Lista, sin internet. Nivel dictado')
+})
+
+/** Enchufa micrófonos de mentira; el de mentira de Chrome suena con un pito cada segundo. */
+const plugMicrophones = (panel, ...names) =>
+  panel.evaluate((labels) => {
+    navigator.mediaDevices.enumerateDevices = async () =>
+      ['default', ...labels].map((label) => ({ kind: 'audioinput', deviceId: `id-${label}`, label }))
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    navigator.mediaDevices.getUserMedia = ({ audio }) => {
+      globalThis.asked = audio.deviceId?.exact
+      return globalThis.muted
+        ? new AudioContext().createMediaStreamDestination().stream
+        : open({ audio: true })
+    }
+    navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
+  }, names)
+
+test('graba con el micrófono elegido, y con otro si ese no está conectado', async ({ panel }) => {
+  await plugMicrophones(panel, 'Yeti (046d:0ab7)', 'Webcam')
+  await expect(panel.locator('#mic-name')).toHaveText('Micrófono del computador')
+  await openSettings(panel)
+  await panel.getByLabel('Cuál usar').selectOption('Yeti')
+  await closeSettings(panel)
+  await expect(panel.locator('#mic-name')).toHaveText('Yeti')
+  await startRecording(panel, 'me duele el oído')
+  expect(await panel.evaluate(() => globalThis.asked)).toBe('id-Yeti (046d:0ab7)')
+  await panel.reload()
+  await plugMicrophones(panel, 'Webcam')
+  await expect(panel.locator('#mic-name')).toHaveText('Yeti no está conectado')
+  await panel.getByRole('button', { name: 'Grabar' }).click()
+  await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
+  expect(await panel.evaluate(() => globalThis.asked)).toBeUndefined()
+})
+
+test('prueba el micrófono: muestra lo que entendió, o que no llega sonido', async ({ panel }) => {
+  await plugMicrophones(panel, 'Yeti')
+  await panel.getByRole('button', { name: 'Probar micrófono' }).click()
+  await expect(panel.locator('#mic-result')).toContainText('Di una frase')
+  await expect.poll(() => panel.evaluate(() => typeof globalThis.say)).toBe('function')
+  await say(panel, 'me duele el oído hace tres días')
+  await panel.getByRole('button', { name: 'Terminar prueba' }).click()
+  await expect(panel.locator('#mic-result')).toHaveText(
+    'Funciona. Se entendió: “me duele el oído hace tres días”',
+  )
+  await panel.evaluate(() => (globalThis.muted = true))
+  await panel.getByRole('button', { name: 'Probar de nuevo' }).click()
+  await expect(panel.locator('#mic-result')).toContainText('No llega sonido', { timeout: 20_000 })
+  await closeSettings(panel)
+  await expect(panel.locator('#talk')).toBeHidden()
 })
