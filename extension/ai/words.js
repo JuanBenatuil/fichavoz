@@ -27,10 +27,13 @@ const soundsLike = (a, b) => {
   return allowed > 0 && Math.abs(a.length - b.length) <= allowed && distance(a, b) <= allowed
 }
 
+/** Se parecen a un término, pero existen: el reflejo cremasteriano no es reflujo. */
+const REAL_WORDS = new Set(['reflejo', 'reflejos'])
+
 /** Término médico que se quiso decir, o null. */
 function termFor(word) {
   const folded = fold(word)
-  if (FOLDED_TERMS.has(folded)) return null
+  if (FOLDED_TERMS.has(folded) || REAL_WORDS.has(folded)) return null
   // "alérgica" o "diabética" son palabras de verdad, no "alergia" ni "diabetes" mal oídas.
   if (/(ic[oa]s?|ad[oa]s?|ado|ando|iendo|ar|er|ir)$/.test(folded)) return null
   const singular = (text) => text.replace(/e?s$/, '')
@@ -66,6 +69,21 @@ export const isUnknownDrug = (text) =>
   !drugsIn(text).length &&
   !CARE.test(fold(text))
 
+const distanceToEnd = (word, drug) =>
+  Math.min(...[-2, -1, 0, 1, 2].map((extra) => distance(word, fold(drug).slice(-(word.length + extra)))))
+/** Todos los remedios que calzan casi igual con lo que se oyó: "oxiclina" puede ser doxiciclina o amoxicilina. */
+export function similarDrugs(heard) {
+  const word = fold(heard)
+  const away = DRUGS.map((drug) => [drug, distanceToEnd(word, drug)])
+  const least = Math.min(...away.map(([, count]) => count))
+  if (least > 2) return []
+  const [best] = away.find(([, count]) => count === least)
+  const others = away.filter(
+    ([drug, count]) => drug !== best && count <= 2 && fold(drug).includes(word.slice(0, 3)),
+  )
+  return [best, ...others.sort((a, b) => a[1] - b[1]).map(([drug]) => drug)]
+}
+
 /** Remedio que se quiso decir cuando solo se oyó el final o casi: "hidrienato" es "dimenhidrinato". */
 export function guessDrug(text) {
   let best = null
@@ -84,9 +102,21 @@ export function guessDrug(text) {
 const isSameStem = (word, term) =>
   /[aeo]s?$/.test(fold(word)) && fold(word).replace(/[aeo]?s?$/, '') === fold(term).replace(/[aeo]?s?$/, '')
 
+/** "Mi papá es alérgico a la penicilina, pero yo no". "Mi hijo" no entra: puede ser el paciente. */
+export const isFamilyAllergy = (line, allergen) =>
+  new RegExp(
+    `\\b(mama|madre|papa|padre|herman[oa]|abuel[oa]|ti[oa]|prim[oa])\\b((?!\\b(yo|soy|me)\\b)[^.?!])*\\balergi((?!\\b(yo|soy|me)\\b)[^.?!])*\\b${fold(allergen)}`,
+  ).test(fold(line))
+
+/** "30 y 8" es treinta y ocho. */
+const joinTens = (line) => line.replace(/(?<![\d,.])([3-9])0 y ([1-9])(?![\d,.]\d|\d)/g, '$1$2')
+
 /** Corrige lo que el reconocimiento de voz suele oír mal: términos médicos "la veo" en una palabra, y lo que se corrigió al hablar. */
 export function fixHearing(line) {
-  const meant = MISHEARD.reduce((text, [pattern, word]) => text.replace(pattern, word), writeNumbers(line))
+  const meant = MISHEARD.reduce(
+    (text, [pattern, word]) => text.replace(pattern, word),
+    writeNumbers(joinTens(line)),
+  )
   return (
     CORRECTIONS.reduce((text, pattern) => text.replace(pattern, ''), meant)
       // "Cero coma 4" es una dosis.
@@ -132,6 +162,9 @@ const TERM_SOUNDS = [...CONDITIONS, ...OTHER_TERMS, ...PHRASES]
 const LITTLE =
   /^(el|la|los|las|un|una|unos|unas|de|del|al|a|y|e|o|ni|en|por|para|con|sin|que|si|no|es|se|le|lo|su|mi)$/
 
+/** Sin la última vocal, que se oye poco: "baricoceli". */
+const endOf = (sound) => sound.slice(-5).replace(/[eio]$/, '')
+
 /** También en plural: "anticoagulantes". */
 const isTerm = (word) => [/$/, /s$/, /es$/].some((ending) => FOLDED_TERMS.has(word.replace(ending, '')))
 
@@ -155,7 +188,9 @@ export function repairTerms(line) {
         const allowed = sound.slice(-7) === target.slice(-7) ? 3 : target.length >= 11 ? 2 : 1
         if (Math.abs(sound.length - target.length) > allowed) continue
         // Partida en más o menos palabras, o con el comienzo cambiado: el final tiene que calzar.
-        if (sound.slice(-5) !== target.slice(-5)) continue
+        if (endOf(sound) !== endOf(target)) continue
+        // "Ecotomografía" no es "tomografía" mal oída: el comienzo también dice algo.
+        if (heard.length === count && sound.endsWith(target) && sound.length - target.length > 2) continue
         // Lo que ya se oyó bien no se pierde.
         if (known.length && (count === 1 || !known.every((word) => words(term).includes(word)))) continue
         const away = distance(sound, target)
@@ -299,7 +334,7 @@ const FILLER = new Set(
 )
 
 /** Siglas que sí dicen algo. */
-const SHORT = new Set(['psa', 'tac', 'rtu', 'inr'])
+const SHORT = new Set(['psa', 'tac', 'rtu', 'inr', 'pcr', 'vih', 'tsh'])
 
 export const words = (text) =>
   (fold(text).match(/\d+|[a-zñ]+/g) ?? []).map((word) => numberOf.get(word) ?? word)
@@ -332,7 +367,8 @@ export const NEGATIVE = /\b(no|sin|niega|niegan|ningun[oa]?|nunca|tampoco|nada|j
 const withoutNoMas = (text) => fold(text).replace(/\bno mas\b/g, '')
 export const isNegative = (text) => NEGATIVE.test(withoutNoMas(text))
 /** "No se preocupe" o "no veo pólipos" no contestan la pregunta anterior: lo dice el médico. */
-const DOCTOR_NO = /^\s*no (se preocupe|veo|se ve|hay|tiene|haga|tome|use|coma|deje|le)\b/
+const DOCTOR_NO =
+  /^\s*nada de \w+( \w+)? (hasta|por|durante|en)\b|^\s*no (se preocupe|veo|se ve|hay|tiene|haga|tome|use|coma|deje|le)\b/
 export const answersNo = (line = '') =>
   !DOCTOR_NO.test(fold(line)) &&
   /^\s*(?:(?:doctora?|mm+|eh+|ah+|a|uy|pucha) )*(no|ningun[oa]?|nunca|tampoco|nada)\b/.test(
