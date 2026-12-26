@@ -17,16 +17,21 @@
     </header>
 
     <main id="visit" class="visit">
-      <section id="review" class="notice" role="alert" hidden>
-        <p><b>Revisa todos los campos antes de terminar la consulta.</b> <span id="review-detail"></span></p>
-      </section>
-
       <section id="mismatch" class="notice" role="alert" hidden>
         <p id="mismatch-text"></p>
         <div class="notice__actions">
           <button id="mismatch-clear" class="button" type="button">Borrar borrador</button>
           <button id="mismatch-keep" class="button" type="button">Usarlo en esta ficha</button>
         </div>
+      </section>
+
+      <section id="doubts" class="doubts" aria-labelledby="doubts-title" hidden>
+        <h2 id="doubts-title"></h2>
+        <ul id="doubts-list" class="doubts__list"></ul>
+      </section>
+
+      <section id="review" class="notice" role="alert" hidden>
+        <p><b>Revisa todos los campos antes de terminar la consulta.</b> <span id="review-detail"></span></p>
       </section>
 
       <section id="precise" class="offer" aria-label="Voz precisa" hidden>
@@ -40,10 +45,11 @@
       </p>
 
       <div id="fields" class="fields"></div>
+      <button id="show-sources" class="link link--quiet" type="button" aria-pressed="false" hidden></button>
       <p id="blank" class="blank" hidden></p>
 
       <details id="talk" class="talk" hidden>
-        <summary>Conversación</summary>
+        <summary>Conversación completa</summary>
         <p id="talk-legend" class="talk__legend" hidden>Destacado: lo que no quedó en ningún campo.</p>
         <div id="talk-lines" class="talk__lines"></div>
       </details>

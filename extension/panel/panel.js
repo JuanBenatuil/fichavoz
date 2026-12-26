@@ -15,6 +15,7 @@ import {
   setupMicrophone,
   stopTest,
 } from './mic.js'
+import { doubtCards } from './doubts.js'
 import { diagnosePage, fillPage, readPage } from './page.js'
 import { reportImage, reportText } from './report.js'
 
@@ -160,19 +161,32 @@ function editText(id, text) {
   save()
 }
 
-/** El médico da por buena una duda: pasa al campo y, si la ficha ya está escrita, también a la ficha. */
-async function acceptDoubt(id, doubt) {
+/** El médico respondió una duda: pasa al campo y, si la ficha ya está escrita, también a la ficha. */
+async function acceptDoubt({ id, doubt }, answer) {
   const text = draft.texts[id]?.trim() ?? ''
   const separator = isList(id) ? '\n' : /[.!?]$/.test(text) ? ' ' : '. '
-  editText(id, text ? text + separator + doubt.text : doubt.text)
+  dismissDoubt({ id, doubt })
+  editText(id, text ? text + separator + answer : answer)
   fieldView(id).text.value = draft.texts[id]
   const note = draft.notes[id]
-  note.doubts = note.doubts.filter((other) => other !== doubt)
   note.sources = [...new Set([...note.sources, ...doubt.sources])].sort((a, b) => a - b)
   save()
   renderNotes(id)
   render()
   if (reviewing && page?.view === 'new' && !conflict()) await fill()
+}
+
+function dismissDoubt({ id, doubt }) {
+  const note = draft.notes[id]
+  note.doubts = note.doubts.filter((other) => other !== doubt)
+  save()
+  render()
+}
+
+function restoreDoubt({ id, doubt }) {
+  draft.notes[id].doubts.push(doubt)
+  save()
+  render()
 }
 
 function addLine(spoken) {
@@ -268,24 +282,26 @@ const element = (tag, className, text) =>
   Object.assign(document.createElement(tag), { className, textContent: text })
 const quote = (index) => `“${draft.lines[index]}”`
 
-/** De dónde salió cada campo y lo que no se escribió por dudoso. */
+/** De dónde salió cada campo. */
 function renderNotes(id) {
-  const { sources = [], doubts = [] } = draft.notes[id] ?? {}
-  const parts = sources.length ? [element('p', 'field__source', sources.map(quote).join(' '))] : []
-  for (const doubt of doubts) {
-    const part = element('p', 'field__doubt', '')
-    if (doubt.text) part.append(element('b', '', `No escribí “${doubt.text}”. `))
-    part.append(`${doubt.reason}. `, element('span', 'field__source', doubt.sources.map(quote).join(' ')))
-    if (doubt.text) {
-      const add = element('button', 'button field__add', 'Agregar')
-      add.type = 'button'
-      add.setAttribute('aria-label', `Agregar “${doubt.text}” a ${nameOf(id)}`)
-      add.addEventListener('click', () => acceptDoubt(id, doubt))
-      part.append(add)
-    }
-    parts.push(part)
-  }
-  fieldView(id).notes.replaceChildren(...parts)
+  const { sources = [] } = draft.notes[id] ?? {}
+  fieldView(id).notes.replaceChildren(
+    ...(sources.length ? [element('p', 'field__source', sources.map(quote).join(' '))] : []),
+  )
+}
+
+function renderDoubts() {
+  const items = FIELDS.flatMap(({ id, name }) =>
+    (draft.notes[id]?.doubts ?? []).map((doubt) => ({
+      id,
+      name,
+      doubt,
+      quotes: doubt.sources.map(quote).join(' '),
+    })),
+  )
+  $('doubts-list').replaceChildren(
+    ...doubtCards(items, { accept: acceptDoubt, dismiss: dismissDoubt, restore: restoreDoubt }),
+  )
 }
 
 function renderTalk() {
@@ -295,6 +311,7 @@ function renderTalk() {
   )
   $('talk-legend').hidden = !unused.size
   for (const { id } of FIELDS) renderNotes(id)
+  renderDoubts()
 }
 
 function render() {
@@ -321,7 +338,6 @@ function render() {
     filledIds().some((id) => isList(id) && draft.results[id] === 'filled')
       ? 'Lo agregado a las listas de la derecha se borra ahí mismo.'
       : '',
-    doubtCount() ? 'Hay dudas marcadas abajo.' : '',
   ].join(' ')
 
   for (const { id } of FIELDS) {
@@ -336,6 +352,21 @@ function render() {
     state.className = `field__state ${tone}`
     copyButton.hidden = !canCopy
   }
+
+  const doubts = doubtCount()
+  document.body.classList.toggle('has-doubts', doubts > 0)
+  // Lo recién descartado sigue a la vista, por si hay que deshacerlo.
+  $('doubts').hidden = !$('doubts-list').children.length
+  $('doubts-title').textContent = !doubts
+    ? 'No queda nada por confirmar'
+    : doubts === 1
+      ? 'Confirma esto: no lo entendí bien'
+      : `Confirma estas ${doubts} cosas: no las entendí bien`
+  $('reviewed').classList.toggle('button--primary', !doubts)
+  $('show-sources').hidden = busy || !Object.values(draft.notes).some(({ sources }) => sources.length)
+  $('show-sources').textContent = $('visit').classList.contains('shows-sources')
+    ? 'Ocultar de dónde salió cada dato'
+    : 'Ver de dónde salió cada dato'
 
   const blank = FIELDS.filter(({ id }) => !draft.texts[id]?.trim())
   $('blank').hidden = !reviewing || !blank.length
@@ -413,6 +444,8 @@ async function copyReport(item, done) {
 // ---------- Rellenar ----------
 
 async function fill() {
+  // Respondieron otra duda mientras se escribía: se escribe al terminar.
+  if (filling) return
   const texts = textsToFill()
   const patient = page.patient
   filling = true
@@ -431,21 +464,30 @@ async function fill() {
     draft.patient = patient
     for (const [id, result] of Object.entries(answer.results)) {
       // Lo que ya se copió a mano sigue resuelto aunque la ficha no deje escribirlo.
-      if (result === 'filled' || draft.results[id] !== 'copied') draft.results[id] = result
+      if (draft.texts[id] === texts[id] && (result === 'filled' || draft.results[id] !== 'copied'))
+        draft.results[id] = result
     }
     for (const [id, result] of Object.entries(answer.results)) {
       if (result !== 'filled' && result !== 'changed') continue
-      if (result === 'filled' && isAdded(id) && removedItems(draft.written[id], texts[id]).length)
+      if (
+        result === 'filled' &&
+        draft.results[id] &&
+        isAdded(id) &&
+        removedItems(draft.written[id], texts[id]).length
+      )
         draft.results[id] = 'stale'
       draft.written[id] = texts[id]
     }
     leftConsultation = false
+    const wasReviewing = reviewing
     reviewing = autoFill
     save()
     $('outcome').textContent = reviewing ? '' : summarize(answer.results)
-    if (reviewing) scrollTo(0, 0)
+    if (reviewing && !wasReviewing) scrollTo(0, 0)
   }
   await refresh()
+  const isLate = Object.entries(textsToFill()).some(([id, text]) => text !== texts[id])
+  if (reviewing && isLate && page?.view === 'new' && !conflict()) await fill()
 }
 
 /** Datos que se escribieron antes y ya no están en el texto. */
@@ -766,7 +808,18 @@ async function start() {
     reviewing = false
     render()
   })
+  $('show-sources').addEventListener('click', () => {
+    const shown = $('visit').classList.toggle('shows-sources')
+    $('show-sources').setAttribute('aria-pressed', shown)
+    render()
+  })
   $('reviewed').addEventListener('click', () => {
+    // La primera vez solo recuerda lo que falta; si insiste, manda el médico.
+    const reminder = 'Queda algo por confirmar, arriba. Aprieta otra vez si no lo vas a agregar.'
+    if (doubtCount() && $('outcome').textContent !== reminder) {
+      $('outcome').textContent = reminder
+      return scrollTo(0, 0)
+    }
     clearDraft()
     $('outcome').textContent = 'Revisado. Ya puedes terminar la consulta en Philaxmed.'
   })

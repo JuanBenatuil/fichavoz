@@ -204,21 +204,82 @@ body {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.field__doubt {
-  margin: 6px 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-control);
+.visit:not(.shows-sources) .field__source {
+  display: none;
+}
+
+/* Lo único que pide respuesta va arriba de todo. */
+.doubts {
+  padding: 12px 16px 16px;
+  border-bottom: 1px solid var(--warn-border);
   background: var(--warn-bg);
+}
+.doubts h2 {
   color: var(--warn-text);
-  font-size: 13px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.doubts__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doubt {
+  padding-top: 12px;
   overflow-wrap: anywhere;
 }
-.field__add {
-  display: block;
-  margin-top: 6px;
+.doubt + .doubt {
+  margin-top: 12px;
+  border-top: 1px solid var(--warn-border);
 }
-.field__doubt .field__source {
+.doubt__ask {
+  font-size: 15px;
+  font-weight: 600;
+}
+.doubt__why,
+.doubt__done {
+  margin-top: 2px;
+  color: var(--warn-text);
+  font-size: 13px;
+}
+.doubt__row,
+.doubt__edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.doubt__row .button:first-child {
+  flex: 1;
+}
+/* Dos lecturas de lo mismo: una bajo la otra se comparan mejor. */
+.doubt__row--options .button {
+  flex: 1 1 40%;
+}
+.doubt__row--options .button:nth-child(-n + 2) {
+  flex-basis: 100%;
+  padding-block: 8px;
+  text-align: left;
+}
+.doubt__input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
   color: inherit;
+  font: inherit;
+}
+.doubt > .link {
+  margin-top: 8px;
+}
+/* Con algo por confirmar, el aviso de revisar no compite. */
+.has-doubts #review {
+  border-color: var(--border);
+  background: none;
+  color: var(--muted);
 }
 
 .talk {
@@ -388,7 +449,7 @@ body {
 body:not(.is-blank-draft) :is(.advice, .offer),
 .is-reviewing :is(.dock__row--edit, .dock__mic, .link--clear),
 body:not(.is-reviewing) .dock__row--review,
-:is(.is-recording, .is-organizing) :is(.fields, .blank, .offer, .advice, .link--quiet, .dock__mic),
+:is(.is-recording, .is-organizing) :is(.fields, .doubts, .blank, .offer, .advice, .link--quiet, .dock__mic),
 :is(.is-recording, .is-organizing) .talk summary {
   display: none;
 }

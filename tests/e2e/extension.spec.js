@@ -171,7 +171,7 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
   const review = panel.getByRole('alert')
   await expect(review).toContainText('Revisa todos los campos antes de terminar la consulta.', SLOW)
   await expect(review).toContainText('Lo que se escribió ya está en Philaxmed.')
-  await expect(review).toContainText('Hay dudas marcadas abajo.')
+  await expect(panel.locator('#doubts-title')).toContainText('Confirma')
   await panel.screenshot({ path: 'test-results/revision.png', fullPage: true })
 
   await expect(box(chart, 'motivo')).toHaveValue('Nariz tapada.')
@@ -193,12 +193,16 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
   ])
 
   // Lo que la IA inventó no se escribe, pero se ve. Y cada dato muestra la frase de donde salió.
-  await expect(panel.getByText('No escribí “Niega alergia a medicamentos”.')).toBeVisible()
+  await expect(panel.getByText('¿Agrego “Niega alergia a medicamentos” a Anamnesis')).toBeVisible()
+  await panel.getByRole('button', { name: 'Ver de dónde salió cada dato' }).click()
   await expect(panel.getByText('Diabetes')).toBeHidden()
   await expect(panel.getByText('“sí a la penicilina me salen ronchas”', { exact: true })).toBeVisible()
-  await panel.getByText('Conversación', { exact: true }).click()
+  await panel.getByText('Conversación completa').click()
   await expect(panel.locator('.is-unused')).toHaveText(['qué la trae por acá'])
 
+  // Con algo por confirmar, el primer clic solo lo recuerda.
+  await panel.getByRole('button', { name: 'Ya revisé todo' }).click()
+  await expect(panel.getByRole('status')).toContainText('Queda algo por confirmar')
   await panel.getByRole('button', { name: 'Ya revisé todo' }).click()
   await expect(field(panel, 'Motivo de la consulta')).toHaveValue('')
   await expect(panel.locator('#talk')).toBeHidden()
@@ -222,11 +226,12 @@ test('agrega a las listas sin repetir, y lo dudoso entra solo con "Agregar"', as
   await expect(items(chart, 'medicineConsumption')).toHaveText(['• Losartán de 50', '• Aspirina'])
   await expect(panel.getByText('En la lista de la ficha')).toHaveCount(3)
 
-  await panel.getByRole('button', { name: 'Agregar “Látex” a Alergias' }).click()
+  const doubt = panel.getByRole('listitem', { name: '¿Agrego “Látex” a Alergias?' })
+  await doubt.getByRole('button', { name: 'Sí, agregar' }).click()
   await expect(items(chart, 'allergies')).toHaveText(['• Látex'], SLOW)
   await expect(items(chart, 'seriousDiseases')).toHaveCount(2)
   await expect(items(chart, 'medicineConsumption')).toHaveCount(2)
-  await expect(panel.getByText('No escribí “Látex”.')).toBeHidden()
+  await expect(doubt).toBeHidden()
 })
 
 test('en los medicamentos distingue otra dosis de otro remedio', async ({ chart, panel }) => {
@@ -645,4 +650,25 @@ test('guarda lo conversado en la carpeta elegida y lo muestra en el historial', 
   await history.getByRole('button', { name: 'Confirmar: borrar para siempre' }).click()
   await expect(history.getByText('Todavía no hay transcripciones guardadas.')).toBeVisible()
   expect(await files()).toEqual([])
+})
+
+test('las dudas se responden arriba: elegir, corregir, descartar y deshacer', async ({ chart, panel }) => {
+  await answer(panel, { motivo: 'Dolor de oído', tratamiento: 'Amoxisilna de 500', alergias: 'Látex' })
+  await record(panel, 'me duele el oído', 'tome amoxisilna de 500', 'es alérgico a algo')
+  await expect(panel.locator('#doubts-title')).toContainText('2 cosas', SLOW)
+  const [allergy, drug] = [panel.getByRole('listitem').nth(0), panel.getByRole('listitem').nth(1)]
+  await expect(drug).toContainText('¿Dijiste “Amoxicilina de 500” o “Amoxisilna de 500”?')
+  await panel.screenshot({ path: 'test-results/dudas.png' })
+
+  await allergy.getByRole('button', { name: 'No', exact: true }).click()
+  await expect(panel.locator('#doubts-title')).toContainText('Confirma esto')
+  await allergy.getByRole('button', { name: 'Deshacer' }).click()
+  // Se responden las dos seguidas, sin esperar a que se escriba la primera.
+  await drug.getByRole('button', { name: 'Amoxicilina de 500' }).click()
+  await panel.getByRole('button', { name: 'Editar' }).click()
+  await panel.getByLabel('Alergias: escribe lo correcto').fill('Látex, ronchas')
+  await panel.getByRole('button', { name: 'Agregar', exact: true }).click()
+  await expect(box(chart, 'tratamiento')).toHaveValue('Amoxicilina de 500', SLOW)
+  await expect(items(chart, 'allergies')).toHaveText(['• Látex, ronchas'], SLOW)
+  await expect(panel.locator('#doubts')).toBeHidden()
 })
