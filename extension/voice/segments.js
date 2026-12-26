@@ -104,5 +104,5 @@ export const splitSentences = (text) =>
   text
     .trim()
     .split(/(?<=(?<!\b(?:dra?|sra?|srta|mg|ml|etc))[.?!…])\s+(?=[\p{Lu}¿¡\d])/iu)
-    .map((sentence) => sentence.trim())
+    .map((sentence) => sentence.trim().replace(/^[¿¡]?\p{Ll}/u, (start) => start.toUpperCase()))
     .filter((sentence) => /[\p{L}\d]/u.test(sentence))

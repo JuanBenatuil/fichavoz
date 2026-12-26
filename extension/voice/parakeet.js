@@ -104,11 +104,15 @@ export function createParakeet({ ort, encoder, decoder, tokens, booster }) {
       if (!versions.length) break
     }
     const best = done.reduce((a, b) => (b.score > a.score ? b : a))
-    return best.written
-      .map((token) => tokens[token])
-      .join('')
-      .replaceAll('▁', ' ')
-      .trim()
+    return (
+      best.written
+        .map((token) => tokens[token])
+        .join('')
+        .replaceAll('▁', ' ')
+        // "¿ Fuma?", "veces , ahora".
+        .replace(/ (?=[.,;:?!])|(?<=[¿¡]) /g, '')
+        .trim()
+    )
   }
 
   /** Lo que podría venir después: otro pedazo de palabra o nada, y cuántos cuadros saltarse. */

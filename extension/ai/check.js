@@ -25,7 +25,8 @@ import {
   words,
 } from './words.js'
 
-const STOPPED = /\b(deje|(?<!\ble )dejo|dejado|tomaba|usaba|suspendi\w*|ya no (lo |la )?(tomo|uso))\b/
+const STOPPED =
+  /\b(deje|(?<!\ble )dejo|dejado|tomaba|usaba|suspendi\w*|ya no (lo |la |los |las )?(tom[oa]|us[oa]|tomamos|usamos))\b/
 /** Consejos al revés: "evite acostarse de lado" no es "acostarse de lado". */
 const AVOID = /^(no|evit\w*|sin|nunca|deje|dejar)$/
 
