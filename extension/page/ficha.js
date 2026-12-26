@@ -275,7 +275,9 @@
     const freeRow = () =>
       visible(DIAGNOSIS_ROW, popup).find((row) => !codeBox(row).value.trim() && !nameBox(row).value.trim())
     if (!(await waitFor(freeRow))) return false
-    for (const item of items) {
+    // Van al final: escribir en una fila la vuelve la activa, y la siguiente elección caería en ella.
+    const details = []
+    rows: for (const item of items) {
       const codes = codesFor(item)
       let isWritten = false
       for (const code of codes.length ? codes : [null]) {
@@ -284,18 +286,19 @@
           continue
         }
         const row = freeRow()
-        if (!row) return false
+        if (!row) break rows // No quedan filas.
         const name = await pickDiagnosis(row, popup, item, code)
         if (!name) continue
         const full = isWritten ? name : withDetail(name, item)
-        if (full !== name) write(nameBox(row), full)
+        if (full !== name) details.push([row, full])
         isWritten = true
       }
       if (isWritten) continue
       const row = freeRow()
-      if (!row) return false
+      if (!row) break
       write(nameBox(row), item)
     }
+    for (const [row, text] of details) write(nameBox(row), text)
     return true
   }
 
@@ -322,9 +325,10 @@
     const isCurrent = (line) =>
       code ? line.id.startsWith(code) : query.split(' ').every((word) => fold(line.name).includes(word))
 
+    // Philaxmed llena la última fila que recibió el foco, y no se entera si ya lo tenía o si el foco
+    // está en el panel lateral: se le avisa siempre.
     box.focus()
-    // Con el foco en el panel lateral, la página no recibe este aviso por su cuenta.
-    if (!document.hasFocus()) box.dispatchEvent(new FocusEvent('focus'))
+    box.dispatchEvent(new FocusEvent('focus'))
     type(box, query)
     const lines = await waitFor(() => {
       const now = found()
