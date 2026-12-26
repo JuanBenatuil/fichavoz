@@ -844,7 +844,7 @@ export const CONSULTAS = [
       'la opción que le vaya bien',
     ],
     must: {
-      motivo: /orina/i,
+      motivo: /orina|nicturia/i,
       anamnesis:
         /^(?=[^]*(5|cinco) veces)(?=[^]*(10|diez) meses)(?=[^]*débil)(?=[^]*sangre[^.]*una sola vez)(?=[^]*izquierd)(?=[^]*4,8)(?=[^]*3,1)(?=[^]*unos 50 gramos)/i,
       hipotesis: /hiperplasia/i,

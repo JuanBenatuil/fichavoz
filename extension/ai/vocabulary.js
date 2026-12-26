@@ -35,7 +35,7 @@ export const DRUGS =
   sulfametoxazol trimetoprima ampicilina cloxacilina flucloxacilina cefazolina eritromicina ivermectina albendazol
   terbinafina ketoconazol itraconazol salmeterol umeclidinio teofilina beclometasona estradiol progesterona
   drospirenona levonorgestrel metimazol propiltiouracilo vibegrón fesoterodina bumetanida torasemida
-  viadil pyridium macrodantina cialis viagra duodart omnic secotex vesicare betmiga nasonex avamys rinocort flixonase`.split(
+  aspirineta cardioaspirina viadil pyridium macrodantina cialis viagra duodart omnic secotex vesicare betmiga nasonex avamys rinocort flixonase`.split(
     /\s+/,
   )
 export const CONDITIONS =
@@ -91,6 +91,8 @@ export const PHRASES = [
 
 /** Pistas para el reconocimiento de voz: nombres que no son de todos los días y frases que suele confundir. */
 export const HINTS = [
+  'compañón',
+  'compañones',
   ...DRUGS,
   ...CONDITIONS,
   ...OTHER_TERMS,

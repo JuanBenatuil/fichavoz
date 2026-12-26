@@ -562,8 +562,17 @@ const quote = (index) => `“${draft.lines[index]}”`
 
 /** De dónde salió cada campo. */
 function renderNotes(id) {
-  const { sources = [] } = draft.notes[id] ?? {}
+  const { sources = [], inferred = [] } = draft.notes[id] ?? {}
   fieldView(id).notes.replaceChildren(
+    // Solo mientras el nombre deducido siga escrito.
+    ...inferred
+      .filter(({ drug }) => draft.texts[id]?.includes(drug))
+      .map(({ drug, heard }) =>
+        element('p', {
+          className: 'field__inferred',
+          textContent: `Remedio deducido: “${drug}” (se oyó “${heard}”). Revísalo.`,
+        }),
+      ),
     ...(sources.length
       ? [element('p', { className: 'field__source', textContent: sources.map(quote).join(' ') })]
       : []),

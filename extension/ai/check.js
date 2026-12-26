@@ -24,6 +24,7 @@ import {
   answersNo,
   contentOf,
   drugsIn,
+  inferredFrom,
   fixHearing,
   fold,
   guessDrug,
@@ -383,6 +384,25 @@ function drugDoubt(text, talk) {
   }
 }
 
+const CLASSES = [
+  [/presion|hipertension/, 'Antihipertensivo'],
+  [/azucar|diabetes/, 'Hipoglicemiante'],
+  [/colesterol|trigliceridos/, 'Hipolipemiante'],
+  [/dormir|sueno/, 'Hipnótico'],
+]
+const UNNAMED =
+  /^(?:(?:toma|tomo|usa|uso) )?(?:(?:un[ao]?|el|la|las|los) )?(?:pastillas?|remedios?|medicamentos?|gotas|comprimidos?|capsulas?) (?:para|de) (?:(?:el|la|los|las) )?(.+?)(?:,? (?:que )?no (?:me )?(?:se|recuerd|acuerd).*)?$/
+/** "Pastilla para la próstata": un remedio sin nombre, dicho como se anota. */
+function unnamedDrug(text) {
+  const [, use] = fold(text).match(UNNAMED) ?? []
+  if (!use || /^\d/.test(use)) return null
+  const name = CLASSES.find(([pattern]) => pattern.test(use))?.[1]
+  const written = text.match(
+    new RegExp(`(?:para|de) (?:(?:el|la|los|las) )?(.+?)(?:,? (?:que )?no .*)?$`, 'i'),
+  )?.[1]
+  return `${name ?? `Medicamento para ${/(a|as|d|ón)$/i.test(written.split(' ')[0]) ? 'la' : 'el'} ${written}`} (no recuerda el nombre)`
+}
+
 /** Pares que cambian el sentido: "menos líquido" no puede quedar como "más líquido". */
 const OPPOSITES = [
   [/\b(mas|aument\w+|hart[oa]s?|mucho|bastante)\b/, /\b(menos|poc[oa]|disminu\w+|reduc\w+)\b/],
@@ -716,6 +736,18 @@ export function checkAnswers(answers, lines) {
     )
     for (const statement of statements) {
       const prefix = labelOf(statement, label)
+      // "La pastilla para la presión": se anota qué es, y el médico pone el nombre si lo sabe.
+      if (asked === 'medicamentos' && !drugsIn(statement).length) {
+        const generic = unnamedDrug(statement)
+        if (generic) {
+          fields[asked].doubts.push({
+            text: generic,
+            reason: 'No se dijo el nombre del remedio. Si lo sabes, edítalo',
+            sources: sourcesOf(statement, talk),
+          })
+          continue
+        }
+      }
       // Un examen que se pidió junto con los cuidados va en Exámenes.
       const id =
         asked === 'indicaciones' && isExam(statement)
@@ -1036,6 +1068,18 @@ export function checkAnswers(answers, lines) {
       reason: 'Parece que se pidió otro examen y no se oyó cuál',
       sources: [cut],
     })
+
+  // Lo que se escribió con un nombre que nadie pronunció se muestra como deducido.
+  for (const id of ['medicamentos', 'tratamiento', 'alergias']) {
+    const field = fields[id]
+    if (!field?.text) continue
+    const inferred = drugsIn(field.text).flatMap((drug) => {
+      const heard = inferredFrom(drug, lines)
+      const name = field.text.match(/\p{L}+/gu).find((word) => fold(word) === drug)
+      return heard ? [{ drug: name, heard }] : []
+    })
+    if (inferred.length) field.inferred = inferred
+  }
 
   const used = new Set(
     Object.values(fields).flatMap((f) => [...f.sources, ...f.doubts.flatMap((d) => d.sources)]),
