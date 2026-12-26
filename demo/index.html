@@ -171,12 +171,27 @@
       function drawList(key) {
         const items = saved[key].map((item) => {
           const row = make('div', 'objectDiv')
-          row.append(make('div', 'gwt-Label objectDiv-label', `• ${item}`))
+          const erase = make('button', 'objectDiv-deleteButton', 'x')
+          erase.addEventListener('click', () => confirmErase(key, item))
+          row.append(make('div', 'gwt-Label objectDiv-label', `• ${item}`), erase)
           return row
         })
         document
           .querySelector(`.permanentInformationWidget-${key}Widget .objectDivWidget-divsContainer`)
           .replaceChildren(...items)
+      }
+
+      function confirmErase(key, item) {
+        const dialog = make('div', 'popup philaxmedDialog', '¿Está seguro?')
+        const yes = make('button', '', 'Si')
+        yes.addEventListener('click', () => {
+          saved[key] = saved[key].filter((other) => other !== item)
+          savedAt = performance.now()
+          dialog.remove()
+          drawList(key)
+        })
+        dialog.append(yes)
+        document.body.append(dialog)
       }
 
       // Como Philaxmed: si se abre otra ventana mientras guarda la anterior, lo nuevo se pierde.
@@ -246,10 +261,13 @@
         ['H921', 'OTORREA', 'No'],
       ]
       let activeRow
-      function diagnosisRow() {
+      function diagnosisRow(_tag, _className, saved = '') {
         const row = make('div', 'diagnosisView-diagnosisPanel')
         const code = make('input', 'diagnosisView-codeInput')
         const name = make('textarea', 'diagnosisView-nameInput')
+        const [, id = '', title = saved] = saved.match(/^([A-Z]?\d+) - (.+)$/) ?? []
+        code.value = id
+        name.value = title
         row.append(code, name)
         row.addEventListener('focus', () => (activeRow = row), true)
         const search = (event, matches) => {
@@ -293,7 +311,7 @@
           input: 'diagnosisView-nameInput',
           make: diagnosisRow,
           extra: diagnosisSearch,
-          save: (texts) => (box('hipotesis').textContent += texts.map((text) => `• ${text} `).join('')),
+          save: (texts) => (box('hipotesis').textContent = texts.map((text) => `• ${text} `).join('')),
         },
         indications: {
           popup: 'medicalIndicationsView',
@@ -309,7 +327,10 @@
         button.addEventListener('mouseup', () => {
           const { popup: name, input, save, extra, make: makeBox } = windows[button.dataset.window]
           const popup = make('div', `popup popupView ${name}`)
-          const boxes = Array.from({ length: 5 }, () => (makeBox ?? make)('textarea', input))
+          const before = name === 'diagnosisView' ? box('hipotesis').textContent.split('•').slice(1) : []
+          const boxes = Array.from({ length: 5 }, (_, index) =>
+            (makeBox ?? make)('textarea', input, before[index]?.trim()),
+          )
           const back = make('button', '', 'Volver')
           back.addEventListener('mouseup', () => {
             save(boxes.map((item) => item.text?.() ?? item.value).filter(Boolean))

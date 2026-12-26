@@ -1,0 +1,549 @@
+/**
+ * Las correcciones que el médico dicta después: "pusiste 7 días y eran 10, y te faltó que es alérgico al látex".
+ * La IA separa lo dicho en cambios de una línea. Este archivo decide a qué dato de la ficha se refiere cada uno,
+ * descarta lo que no se dictó y lo aplica sin tocar el resto del texto.
+ */
+import { FIELDS } from '../fields.js'
+import { planOf } from './plan.js'
+import {
+  contentOf,
+  drugsIn,
+  fixHearing,
+  fold,
+  isNegative,
+  isNumber,
+  isSerious,
+  isTerm,
+  repairDrugs,
+  repairTerms,
+  sameWord,
+  words,
+} from './words.js'
+
+const EXAM = 'Examen físico: '
+const SURGERY = 'Operación: '
+const PLAN = 'Plan: '
+
+/** Las partes de la ficha, como se le nombran a la IA. `prefix`: comparte el campo con otra parte. */
+const PARTS = [
+  { id: 'motivo', name: 'Motivo', said: /^motivo/ },
+  { id: 'anamnesis', name: 'Anamnesis', said: /^(anamnesis|historia|sintoma|habito)/ },
+  { id: 'anamnesis', name: 'Examen físico', said: /^examen fisico|^hallazgo/, prefix: EXAM },
+  { id: 'hipotesis', name: 'Diagnóstico', said: /^(diagnostico|hipotesis)/ },
+  { id: 'examenes', name: 'Exámenes pedidos', said: /^examen/ },
+  { id: 'tratamiento', name: 'Tratamiento', said: /^(tratamiento|receta)/ },
+  { id: 'indicaciones', name: 'Indicaciones', said: /^(indicacion|control|cuidado)/ },
+  { id: 'alergias', name: 'Alergias', said: /^alergia/ },
+  { id: 'enfermedades', name: 'Enfermedades', said: /^(enfermedad|antecedente)/ },
+  { id: 'enfermedades', name: 'Operaciones', said: /^(operaci|cirugia)/, prefix: SURGERY },
+  { id: 'familiares', name: 'Familiares', said: /^(familia|antecedentes familiares)/ },
+  { id: 'medicamentos', name: 'Medicamentos que toma', said: /^(medicamento|remedio)/ },
+]
+const partNamed = (name) =>
+  fold(name).startsWith('antecedentes familiares')
+    ? PARTS.find(({ id }) => id === 'familiares')
+    : PARTS.find(({ said }) => said.test(fold(name).trim()))
+const LISTS = new Set(FIELDS.filter((field) => field.list).map(({ id }) => id))
+
+const RULES = `Un médico revisa una ficha ya escrita y dicta correcciones. Tú conviertes lo que dictó en cambios, uno por línea, sin explicar nada.
+Hay tres formas:
+cambiar | parte | lo que dice ahora | cómo debe quedar entero
+agregar | parte | dato nuevo
+borrar | parte | lo que dice ahora
+Copia lo que dice ahora tal como está en la ficha. Al cambiar, conserva lo que el médico no corrigió. Usa solo lo que dictó. Una sola frase puede traer varios cambios. Si no pide ningún cambio, responde: nada.
+Partes: ${PARTS.map(({ name }) => name).join(', ')}.`
+
+const EXAMPLE = {
+  motivo: 'Dolor de oído derecho hace tres días.',
+  anamnesis:
+    'Empezó después de ir a la piscina. Sin fiebre. Trabaja en una construcción.\n\nExamen físico: Conducto derecho rojo.',
+  hipotesis: 'Otitis media.',
+  examenes: 'Audiometría.',
+  tratamiento: 'Gotas de ciprofloxacino, 4 gotas cada 12 horas por 7 días. Aseo de oído.',
+  indicaciones: 'No mojarse el oído. Control en una semana.',
+  alergias: 'Dipirona, se hincha',
+  medicamentos: 'Enalapril de 10',
+}
+const LESSONS = [
+  [
+    'oye pusiste que las gotas son por 7 días y en verdad eran 10 y te faltó poner que la mamá tiene diabetes',
+    'cambiar | Tratamiento | Gotas de ciprofloxacino, 4 gotas cada 12 horas por 7 días | Gotas de ciprofloxacino, 4 gotas cada 12 horas por 10 días\nagregar | Familiares | Mamá: diabetes',
+  ],
+  [
+    'no es otitis media, es otitis externa. en la anamnesis agrega que sí tuvo fiebre anoche y saca la audiometría que no la pedí',
+    'cambiar | Diagnóstico | Otitis media | Otitis externa\ncambiar | Anamnesis | Sin fiebre | Tuvo fiebre anoche\nborrar | Exámenes pedidos | Audiometría',
+  ],
+  [
+    'no es alérgico a la dipirona, es a la penicilina, y al examen agrega que el tímpano está normal',
+    'cambiar | Alergias | Dipirona, se hincha | Penicilina, se hincha\nagregar | Examen físico | Tímpano normal',
+  ],
+  ['ya está todo bien gracias', 'nada'],
+]
+
+/** Cada dato de la ficha, con dónde está escrito, para poder cambiarlo sin tocar lo de al lado. */
+export function itemsOf(texts) {
+  return Object.entries(texts).flatMap(([id, text = '']) => {
+    const items = []
+    let prefix = ''
+    for (const { 0: paragraph, index: from } of text.matchAll(/[^\n]+/g)) {
+      const named = [EXAM, SURGERY, PLAN].find((name) => paragraph.startsWith(name))
+      if (named) prefix = named
+      else if (LISTS.has(id) || text.slice(0, from).endsWith('\n\n')) prefix = ''
+      if (prefix === PLAN) continue
+      const start = from + (named?.length ?? 0)
+      const body = paragraph.slice(named?.length ?? 0)
+      // En las listas, cada línea es un dato aunque lleve puntos.
+      const pattern = LISTS.has(id) ? /[^\s.].*/g : /[^\s.](?:.*?)(?=(?<=\p{L}{2}|\d)\.(?:\s|$)|$)/gu
+      for (const { 0: found, index } of body.matchAll(pattern)) {
+        const item = found.trim()
+        if (/[\p{L}\d]/u.test(item)) items.push({ id, prefix, text: item, start: start + index })
+      }
+    }
+    return items
+  })
+}
+
+const partOf = ({ id, prefix = '' }) => PARTS.find((part) => part.id === id && (part.prefix ?? '') === prefix)
+export const partName = (item) => partOf(item)?.name ?? ''
+
+const askFor = (texts, said) => {
+  const lines = itemsOf(texts).map((item) => `${partName(item)}: ${item.text}`)
+  return `Ficha:\n${lines.join('\n') || 'vacía'}\n\nEl médico dictó: "${said}"\n\nCambios:`
+}
+export const CORRECTION_LESSON = [
+  { role: 'system', content: RULES },
+  ...LESSONS.flatMap(([said, changes]) => [
+    { role: 'user', content: askFor(EXAMPLE, said) },
+    { role: 'assistant', content: changes },
+  ]),
+]
+
+/** Lo dictado, con los términos mal oídos corregidos. `heard`: remedios que se adivinaron. */
+export function readDictation(lines) {
+  const heard = new Map()
+  const said = lines.map((line) => repairDrugs(repairTerms(fixHearing(line)), heard)).filter(Boolean)
+  return { said, heard }
+}
+
+/** @returns {{ kind: 'add' | 'replace' | 'remove', part?: object, from: string, to: string }[]} */
+export function parseChanges(answer) {
+  const kinds = { cambi: 'replace', corre: 'replace', reemp: 'replace', agreg: 'add', borra: 'remove', elimi: 'remove', quita: 'remove' } // prettier-ignore
+  return answer.split('\n').flatMap((line) => {
+    const [verb, name = '', ...rest] = line.split('|').map((cell) => cell.trim().replace(/^["“]|["”]$/g, ''))
+    const kind =
+      kinds[
+        fold(verb)
+          .replace(/^[^a-z]+/, '')
+          .slice(0, 5)
+      ]
+    // La IA a veces repite el nombre de la parte delante del dato.
+    const [first = '', second = ''] = rest.map((cell) => {
+      const [, label, value] = cell.match(/^([^:]{4,22}): (.+)$/) ?? []
+      return (label && partNamed(label) && partNamed(label) === partNamed(name) ? value : cell).replace(
+        /\.$/,
+        '',
+      )
+    })
+    if (!kind || !first) return []
+    const part = partNamed(name)
+    if (kind === 'add') return [{ kind, part, from: '', to: second || first }]
+    if (kind === 'remove' || !second || /^(nada|vac[ií]o|borrar)$/i.test(second))
+      return [{ kind: 'remove', part, from: first, to: '' }]
+    return [{ kind, part, from: first, to: second }]
+  })
+}
+
+const has = (list, word) => list.some((other) => sameWord(word, other))
+/** "Un puff" puede quedar escrito como "1 puff". */
+const wordsSaid = (line) => [...words(line), ...(/\bun[oa]?\b/.test(fold(line)) ? ['1'] : [])]
+const capital = (text) => text[0].toUpperCase() + text.slice(1)
+
+/** El dato de la ficha del que habla la IA, o null si no está claro cuál es. */
+function findItem(items, { part, from }) {
+  const same = ({ id, prefix }) => part && id === part.id && prefix === (part.prefix ?? '')
+  const exact = items.filter(({ text }) => fold(text) === fold(from))
+  if (exact.length) return exact.find(same) ?? exact[0]
+  const inPart = items.filter(same)
+  const wanted = contentOf(from)
+  const scored = items
+    .map((item) => {
+      const own = contentOf(item.text)
+      const shared = wanted.filter((word) => has(own, word)).length
+      return {
+        item,
+        score: shared / Math.max(1, Math.min(wanted.length, own.length)) + (same(item) ? 0.2 : 0),
+      }
+    })
+    .sort((a, b) => b.score - a.score)
+  const [first, second] = scored
+  if (first && first.score >= 0.6 && first.score - (second?.score ?? 0) >= 0.1) return first.item
+  // El motivo y el diagnóstico suelen ser uno solo: no hay con qué confundirlo.
+  return part && /^(motivo|hipotesis)$/.test(part.id) && inPart.length === 1 ? inPart[0] : null
+}
+
+/** "No anotaste la diabetes" pide agregarla; "no tiene diabetes", no. */
+const FORGOT =
+  /\bno (?:l[aeo]s? |me |se |te )?(pus\w*|anot\w*|agreg\w*|escrib\w*|aparec\w*|qued\w*|sal\w*|est[ae]\b|inclu\w*|dice\w*|regist\w*|marc\w*|consider\w*|veo|olvid\w*)/g
+function isDenied(word, said) {
+  const text = said.map((line) => fold(line).replace(FORGOT, 'falta')).join(' . ')
+  const near = [...text.matchAll(/\b(no|nunca|tampoco|sin|ni)\b([^.,;]*)/g)].map(([, , after]) =>
+    after.split(/\b(?:sino|pero|es|era|son|eran|fue|y)\b (?=(?:a |al |la |el |un |una )?\w+)/).slice(0, 2),
+  )
+  return near.some(([first = '', next = '']) => {
+    // "No es alérgico a X, es a Y": lo negado llega hasta el segundo verbo.
+    const reach = /^\s*$/.test(first) ? next : first
+    return words(reach)
+      .slice(0, 7)
+      .some((other) => sameWord(word, other))
+  })
+}
+
+const UNIT =
+  '(d[ií]as?|semanas?|mes(?:es)?|años?|horas?|gotas?|puffs?|comprimidos?|veces|mg|miligramos|gramos)'
+const AMOUNT = new RegExp(`(\\d+(?:,\\d+)?|\\p{L}+) ${UNIT}(?!\\p{L})`, 'iu')
+/** La IA respondió solo el pedazo que cambia ("10 días"): se pone en su lugar dentro del dato. */
+function insertPiece(from, to) {
+  const [piece, , unit] = to.match(AMOUNT) ?? []
+  if (!piece || contentOf(to.replace(piece, '')).length) return null
+  const stem = fold(unit).slice(0, 3)
+  const places = [...from.matchAll(new RegExp(AMOUNT, 'giu'))].filter((found) =>
+    fold(found[2]).startsWith(stem),
+  )
+  return places.length === 1 ? from.replace(places[0][0], piece) : null
+}
+
+/** Dónde termina el nombre del remedio y empieza cómo se toma. */
+const DOSE_START = /,? (?=\d|de \d|cada |por |en |una? |dos |tres |media |al )/i
+/** "Amoxicilina con clavulánico por 7 días": lo que la IA no repitió de la dosis sigue igual. */
+function mergeDose(from, to) {
+  const at = from.search(DOSE_START)
+  const cut = to.search(DOSE_START)
+  if (at < 0) return null
+  let rest = from.slice(at)
+  for (const [piece] of (cut < 0 ? '' : to.slice(cut)).matchAll(new RegExp(AMOUNT, 'giu')))
+    rest = insertPiece(rest, piece) ?? rest
+  const merged = (cut < 0 ? to : to.slice(0, cut)) + rest
+  return contentOf(to).every((word) => words(merged).includes(word)) ? merged : null
+}
+
+/** El tiempo que se corrigió en el motivo también está en la anamnesis, y al revés. */
+const SINCE = new RegExp(`\\bhace ${AMOUNT.source}`, 'iu')
+function sameTime(items, taken, { id, from, to }) {
+  const [before, after] = [from, to].map((text) => text.match(SINCE)?.[0])
+  const twin = { motivo: 'anamnesis', anamnesis: 'motivo' }[id]
+  if (!twin || !before || !after || fold(before) === fold(after)) return []
+  return items
+    .filter((item) => item.id === twin && !taken.has(item) && fold(item.text).includes(fold(before)))
+    .map((item) => {
+      taken.add(item)
+      const text = item.text.replace(SINCE, (hace) => hace.slice(0, 4) + after.slice(4))
+      return { kind: 'replace', id: twin, prefix: item.prefix, from: item.text, to: text }
+    })
+}
+
+const COMMANDS = new Set(
+  `oye mira pusiste puso pusieron poner ponle ponga pongas pone puse anotaste anota anotar anote escribiste escribe dice
+  decia digo dije dijo dijiste agrega agregar agregale agregue agregues agregaste falta falto faltaba faltan cambia
+  cambiar cambialo cambie corrige corregir corrija borra borrar borralo borre saca sacar sacale saque quita quitar elimina
+  verdad realidad eso esto esta este aqui ahi campo parte ficha tambien ademas correcto incorrecto malo mala bien
+  mal perdon creo quiero necesito favor donde deberia debe decir vez cambio sino equivocaste equivoque otra otro
+  gracias todo queda quede quedo aparece sale solamente entonces motivo consulta anamnesis examen fisico hipotesis diagnostico
+  examenes tratamiento indicaciones alergias alergia alergico alergica enfermedades antecedentes familiares medicamentos
+  paciente seria eran fueron tiene toma remedio porque hacer pedi pediste recete recetaste`.split(/\s+/),
+)
+/** "Saca el antígeno": se entiende sin la IA, que a veces hace lo contrario. */
+const TAKE_OUT =
+  /\b(?:saca|sacale|sacar|saque|borra|borrar|borre|quita|quitar|quite|elimina|eliminar)\b (?:el |la |los |las |lo de(?:l| la)? )?([a-zñ]+)/g
+function takenOut(said, items) {
+  return said.flatMap((line) =>
+    [...fold(line).matchAll(TAKE_OUT)].flatMap(([, name]) => {
+      const found = name.length > 4 ? items.filter(({ text }) => words(text)[0] === name) : []
+      return found.length === 1 ? found : []
+    }),
+  )
+}
+
+const usedWords = (changes) => changes.flatMap(({ from, to }) => [...words(from), ...words(to)])
+/** Trozos de lo dictado que no terminaron en ningún cambio: el médico tiene que saberlo. */
+function leftovers(said, used) {
+  return said.flatMap((line) =>
+    line.split(/(?<=[.;?!])\s+/).flatMap((sentence) => {
+      const content = contentOf(sentence).filter((word) => !COMMANDS.has(word))
+      const lost = content.filter((word) => !has(used, word))
+      // Un examen, un remedio o una cifra que se pierde importa aunque sea una sola palabra.
+      const isKey = lost.some((word) => isTerm(word) || isSerious(word) || isNumber(word))
+      return isKey || (lost.length >= 2 && lost.length > content.length / 2) ? [sentence] : []
+    }),
+  )
+}
+
+const RELATIVE =
+  /\b(mama|madre|papa|padre|herman[oa]s?|hij[oa]s?|abuel[oa]s?|ti[oa]s?|prim[oa]s?|famili\w+)\b/
+const HABIT = /\b(alcohol|cerveza|vino|cigarr\w+|tabaco|fuma\w*)\b/
+const ACCENTS = { mama: 'mamá', papa: 'papá', tio: 'tío', tia: 'tía' }
+const OPERATION =
+  /^(?:la |una )?(?:operaci[oó]n|cirug[ií]a|operad[oa]|(?:lo |la )?operaron)(?: (?:de|a))?(?: (?:la|las|el|los))?:? /i
+/** La IA anota en la familia cosas del paciente. */
+function rightPart(part, text) {
+  // El alcohol y el cigarro no son remedios ni enfermedades: van en la anamnesis.
+  if (/^(medicamentos|enfermedades)$/.test(part?.id) && HABIT.test(fold(text))) return partNamed('Anamnesis')
+  if (!/^(familiares|enfermedades)$/.test(part?.id) || RELATIVE.test(fold(text))) return part
+  if (OPERATION.test(text)) return partNamed('Operaciones')
+  if (part.id === 'enfermedades') return part
+  return partNamed(contentOf(text).some(isSerious) ? 'Enfermedades' : 'Anamnesis')
+}
+
+const REASONS = {
+  unheard: 'No lo oí en lo que dictaste',
+  unclear: 'No sé bien a qué parte de la ficha te refieres',
+  unasked: 'No estoy seguro de que lo hayas pedido',
+  denied: 'Oí que no lo tiene',
+  lost: 'Se perdería parte de lo que decía',
+  drug: (said) => `El remedio se oyó como “${said}”`,
+}
+
+/**
+ * Decide qué se cambia solo y qué se pregunta. Manda lo que dictó el médico, pero nada que no haya dictado.
+ * @param {string} answer lo que respondió la IA
+ * @returns {{ changes: Change[], asks: (Change & { reason: string })[], ignored: string[] }}
+ * @typedef {{ kind: 'add' | 'replace' | 'remove', id: string, prefix: string, from: string, to: string }} Change
+ */
+export function checkChanges(answer, texts, { said, heard }) {
+  const items = itemsOf(texts)
+  const spoken = said.flatMap(wordsSaid)
+  const written = items.flatMap((item) => words(item.text))
+  const changes = []
+  const asks = []
+  const unfound = []
+  const taken = new Set()
+  const out = takenOut(said, items)
+  const asked = parseChanges(answer).filter(
+    ({ kind, to }) => kind !== 'add' || !out.some(({ text }) => words(to)[0] === words(text)[0]),
+  )
+  const isAsked = (item) => asked.some((change) => change.kind !== 'add' && findItem(items, change) === item)
+  const parsed = [
+    ...asked,
+    ...out
+      .filter((item) => !isAsked(item))
+      .map((item) => ({ kind: 'remove', part: partOf(item), from: item.text, to: '' })),
+  ]
+
+  for (const { kind: wanted, part: named, from, to } of parsed) {
+    let kind = wanted
+    const part = kind === 'add' ? rightPart(named, to) : named
+    const item = kind === 'add' ? null : findItem(items, { part, from })
+    // Dos cambios sobre el mismo dato se pisarían.
+    if (item && taken.has(item)) continue
+    if (kind !== 'add' && !item) {
+      if (kind === 'remove') {
+        unfound.push(from)
+        continue
+      }
+      kind = 'add'
+    }
+    if (kind === 'add' && !part) {
+      asks.push({ kind, id: 'anamnesis', prefix: '', from: '', to: capital(to), reason: REASONS.unclear })
+      continue
+    }
+    let { id, prefix = '' } = item ?? part
+    let text = to
+    let reason = null
+
+    if (item && kind === 'replace') {
+      const piece = insertPiece(item.text, text)
+      if (piece) text = piece
+      if (fold(text) === fold(item.text)) continue
+      const kept = words(text)
+      const isDose = id === 'tratamiento' || id === 'medicamentos'
+      const lost = contentOf(item.text).filter(
+        (word) => (isNumber(word) || isSerious(word)) && !has(kept, word) && !has(spoken, word),
+      )
+      // Cambiar el remedio cambia su dosis; corregir la dosis no borra el remedio ni los días.
+      const sameDrug = drugsIn(item.text).some((drug) => drugsIn(text).includes(drug))
+      if (isDose && lost.length && (sameDrug || !drugsIn(text).length)) {
+        const merged = mergeDose(item.text, text)
+        if (merged) text = merged
+        else reason = REASONS.lost
+      }
+      // "La hipertensión es del papá": cambia de lista.
+      const [relative] = fold(text).match(RELATIVE) ?? []
+      if (id === 'enfermedades' && relative && !RELATIVE.test(fold(item.text))) {
+        taken.add(item)
+        changes.push(
+          { kind: 'remove', id, prefix, from: item.text, to: '' },
+          {
+            kind: 'add',
+            id: 'familiares',
+            prefix: '',
+            from: '',
+            to: `${capital(ACCENTS[relative] ?? relative)}: ${item.text}`,
+          },
+        )
+        continue
+      }
+    }
+    if (item && !reason) {
+      const named = contentOf(item.text).some((word) => has(spoken, word))
+      if (!named && !said.some((line) => mentions(line, item))) {
+        // Habiendo otros cambios, es la IA que siguió de largo.
+        if (parsed.length > 1) continue
+        reason = REASONS.unasked
+      }
+    }
+    if (text) {
+      const known = item ? words(item.text) : written
+      const invented = contentOf(text).filter((word) => !has(spoken, word) && !has(known, word))
+      const isGrave = invented.some((word) => isSerious(word) || isNumber(word))
+      if (isGrave || invented.length > contentOf(text).length / 2) reason = REASONS.unheard
+      const guess = drugsIn(text).find((drug) => heard.has(drug) && !words(item?.text ?? '').includes(drug))
+      if (guess) reason = REASONS.drug(heard.get(guess))
+      const isNew = (word) => isSerious(word) && !(item && has(words(item.text), word))
+      const denied = !isNegative(text) && contentOf(text).some((word) => isNew(word) && isDenied(word, said))
+      if (denied) {
+        const wrong = items.find(
+          (other) => other.id === id && contentOf(other.text).some((word) => contentOf(text).includes(word)),
+        )
+        if (!wrong) reason = REASONS.denied
+        else if (!taken.has(wrong)) {
+          taken.add(wrong)
+          changes.push({ kind: 'remove', id, prefix: wrong.prefix, from: wrong.text, to: '' })
+          continue
+        } else continue
+      }
+      // "No tiene alergias" no es un ítem de la lista: se cuenta en la anamnesis.
+      if (kind === 'add' && LISTS.has(id) && isNegative(text)) [id, prefix] = ['anamnesis', '']
+      const isThere = items.some(
+        (other) => other !== item && other.id === id && fold(other.text) === fold(text),
+      )
+      if (kind === 'add' && isThere) continue
+      if (prefix === SURGERY) text = text.replace(OPERATION, '')
+      text = capital(text)
+    }
+    if (item) taken.add(item)
+    const change = { kind, id, prefix, from: item?.text ?? '', to: kind === 'remove' ? '' : text }
+    if (reason) asks.push({ ...change, reason })
+    else changes.push(change, ...(kind === 'replace' ? sameTime(items, taken, change) : []))
+  }
+  const ignored = leftovers(said, usedWords([...changes, ...asks]))
+  // Pidió borrar algo que no está: que lo sepa, salvo que ya se cuente entre lo no entendido.
+  if (!changes.length && !asks.length && !ignored.length && unfound.length) ignored.push(...said)
+  return { changes, asks, ignored }
+}
+
+/** "Borra el motivo": nombra la parte y no lo escrito. */
+const mentions = (line, item) =>
+  fold(line).includes(fold(partName(item)).split(' ')[0].slice(0, 7)) ||
+  (item.id === 'hipotesis' && /hipotesis/.test(fold(line)))
+
+function addText(id, text, { prefix, to }) {
+  if (LISTS.has(id)) return [text.trimEnd(), prefix + to].filter(Boolean).join('\n')
+  const sentence = `${to}.`
+  const extend = (paragraph) => {
+    const before = paragraph.trimEnd()
+    return `${before}${/[.!?]$/.test(before) ? '' : '.'} ${sentence}`
+  }
+  if (!text.trim()) return prefix + sentence
+  const paragraphs = text.split(/\n{2,}/)
+  const named = (name) => paragraphs.findIndex((paragraph) => paragraph.startsWith(name))
+  if (prefix) {
+    const at = named(prefix)
+    if (at >= 0) paragraphs[at] = extend(paragraphs[at])
+    else paragraphs.splice(named(PLAN) >= 0 ? named(PLAN) : paragraphs.length, 0, prefix + sentence)
+  } else if ([EXAM, PLAN].some((name) => paragraphs[0].startsWith(name))) paragraphs.unshift(sentence)
+  else paragraphs[0] = extend(paragraphs[0])
+  return paragraphs.join('\n\n')
+}
+
+/** Saca un dato con su punto, y el rótulo o la línea si queda vacía. */
+const removeText = (text, start, length) => {
+  const after = text.slice(start + length).replace(/^\.? */, '')
+  return `${text.slice(0, start)}${after}`
+    .replace(/^(Examen físico|Operación): *$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/ +$/gm, '')
+    .replace(/^\n+|\n+$/g, '')
+}
+
+/** Un plan distinto al que escribió la extensión es del médico: ahí solo se cambia el mismo dato. */
+function fixPlan(anamnesis, changes) {
+  const at = anamnesis.indexOf(PLAN)
+  let plan = anamnesis.slice(at + PLAN.length)
+  for (const { kind, id, from, to } of changes) {
+    const place = kind !== 'add' && /^(tratamiento|examenes|indicaciones)$/.test(id) ? plan.indexOf(from) : -1
+    if (place < 0) continue
+    plan =
+      kind === 'remove'
+        ? removeText(plan, place, from.length)
+        : plan.slice(0, place) + to + plan.slice(place + from.length)
+  }
+  return (anamnesis.slice(0, at) + (plan.trim() ? PLAN + plan : '')).trim()
+}
+
+/** Aplica los cambios. El plan de la anamnesis se rehace si nadie lo tocó a mano. */
+export function applyChanges(texts, changes) {
+  const result = { ...texts }
+  const before = planOf(texts)
+  for (const change of changes) {
+    const { kind, id, from, to } = change
+    const text = result[id] ?? ''
+    if (kind === 'add') {
+      result[id] = addText(id, text, change)
+      continue
+    }
+    const item = itemsOf({ [id]: text }).find(
+      (other) => other.text === from && other.prefix === change.prefix,
+    )
+    if (!item) continue
+    result[id] =
+      kind === 'remove'
+        ? removeText(text, item.start, from.length)
+        : text.slice(0, item.start) + to + text.slice(item.start + from.length)
+    // En las listas no quedan líneas en blanco.
+    if (LISTS.has(id)) result[id] = result[id].replace(/\n{2,}/g, '\n')
+  }
+  const after = planOf(result)
+  if (before === after) return result
+  const anamnesis = result.anamnesis ?? ''
+  if (before && anamnesis.endsWith(before))
+    result.anamnesis = (anamnesis.slice(0, -before.length) + after).trim()
+  else if (anamnesis.includes(PLAN)) result.anamnesis = fixPlan(anamnesis, changes)
+  else if (!before && !anamnesis.includes(PLAN))
+    result.anamnesis = [anamnesis, after].filter(Boolean).join('\n\n')
+  return result
+}
+
+/**
+ * Le pregunta a la IA qué cambios pide lo dictado. Si algo quedó sin usar, se lo pregunta de nuevo, solo.
+ * @param {LanguageModel} lesson una sesión que ya leyó `CORRECTION_LESSON`
+ * @returns {Promise<{ texts: Record<string, string>, changes: Change[], asks: object[], ignored: string[] }>}
+ *   `texts`: la ficha ya corregida
+ */
+export async function understand(lesson, texts, lines) {
+  const dictation = readDictation(lines)
+  const ask = async (current, said) => {
+    const session = await lesson.clone()
+    try {
+      const answer = await session.prompt(askFor(current, said.join('. ')), {
+        signal: AbortSignal.timeout(60_000),
+      })
+      return checkChanges(answer, current, { ...dictation, said })
+    } finally {
+      session.destroy()
+    }
+  }
+  const first = await ask(texts, dictation.said)
+  const result = { ...first, texts: applyChanges(texts, first.changes) }
+  if (!first.ignored.length) return result
+  const second = await ask(result.texts, first.ignored)
+  // Lo que ya se cambió no se vuelve a tocar: la segunda vuelta solo suma.
+  const more = second.changes.filter(({ kind }) => kind === 'add')
+  const all = [...first.changes, ...more]
+  const asks = [...first.asks, ...second.asks.filter(({ kind }) => kind === 'add')]
+  const used = [...all, ...asks]
+  return {
+    texts: applyChanges(result.texts, more),
+    changes: all,
+    asks,
+    ignored: leftovers(first.ignored, usedWords(used)),
+  }
+}

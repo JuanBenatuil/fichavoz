@@ -8,6 +8,7 @@ export function toRecord(draft, fields) {
     date: draft.date,
     patient: draft.patient,
     lines: [...draft.lines],
+    ...(draft.dictated?.length && { corrections: [...draft.dictated] }),
     fields: fields
       .filter(({ id }) => draft.texts[id]?.trim())
       .map(({ id, name }) => ({

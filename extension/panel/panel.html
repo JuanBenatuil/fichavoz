@@ -30,6 +30,13 @@
         <ul id="doubts-list" class="doubts__list"></ul>
       </section>
 
+      <section id="fixes" class="fixes" aria-labelledby="fixes-title" hidden>
+        <h2 id="fixes-title"></h2>
+        <ul id="fixes-asks" class="fixes__list"></ul>
+        <ul id="fixes-list" class="fixes__list"></ul>
+        <p id="fixes-ignored" class="fixes__ignored" hidden></p>
+      </section>
+
       <section id="review" class="notice" role="alert" hidden>
         <p><b>Revisa todos los campos antes de terminar la consulta.</b> <span id="review-detail"></span></p>
       </section>
@@ -69,6 +76,22 @@
       <p id="hint" class="dock__text">
         Revisa antes: Philaxmed guarda automáticamente lo que pasa a la ficha.
       </p>
+      <p id="fix-help" class="dock__text">
+        Di qué está mal y cómo va, todo junto: “el antibiótico es por 10 días, y falta que es alérgico al
+        látex”.
+      </p>
+      <div class="dock__row dock__row--fix">
+        <button id="fix" class="button button--record" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <g class="when-idle">
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+            </g>
+            <rect class="when-recording" x="6" y="6" width="12" height="12" />
+          </svg>
+          <span id="fix-label">Corregir hablando</span>
+        </button>
+      </div>
       <div class="dock__row dock__row--review">
         <button id="edit" class="button" type="button">Seguir editando</button>
         <button id="reviewed" class="button button--primary" type="button">Ya revisé todo</button>

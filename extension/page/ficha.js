@@ -1,7 +1,7 @@
 /**
  * Se inyecta en la pestaña de Philaxmed. Lee la estructura de la ficha y escribe en ella.
  * Solo aprieta, con `press`, los botones que abren y guardan Hipótesis, Indicaciones y las listas
- * permanentes. Nunca los de recetas ni órdenes, y terminar la consulta es siempre del médico.
+ * permanentes, y el de borrar un dato de una lista si lo agregó la extensión en esta misma consulta. Nunca los de recetas ni órdenes, y terminar la consulta es siempre del médico.
  * Ojo: Philaxmed guarda por su cuenta lo que se escribe, y cada ítem de una lista apenas se agrega.
  *
  * Los campos de Philaxmed no tienen `id` ni `name`, así que se ubican por su rótulo visible.
@@ -271,7 +271,24 @@
   const codeBox = (row) => row.querySelector('input.diagnosisView-codeInput')
   const nameBox = (row) => row.querySelector('textarea.diagnosisView-nameInput')
 
-  async function writeDiagnoses(items, popup) {
+  /** @param {string[]} gone lo que la extensión escribió antes y ya no va */
+  async function writeDiagnoses(wanted, popup, gone = []) {
+    const isRow = (row, item) => {
+      const codes = codesFor(item)
+      const code = codeBox(row).value.trim()
+      return codes.length && code ? codes.includes(code) : fold(nameBox(row).value).includes(fold(item))
+    }
+    await waitFor(() => visible(DIAGNOSIS_ROW, popup).length)
+    for (const row of visible(DIAGNOSIS_ROW, popup))
+      if (nameBox(row).value.trim() && gone.some((item) => isRow(row, item))) {
+        write(codeBox(row), '')
+        write(nameBox(row), '')
+      }
+    const items = gone.length
+      ? wanted.filter(
+          (item) => !visible(DIAGNOSIS_ROW, popup).some((row) => nameBox(row).value && isRow(row, item)),
+        )
+      : wanted
     const freeRow = () =>
       visible(DIAGNOSIS_ROW, popup).find((row) => !codeBox(row).value.trim() && !nameBox(row).value.trim())
     if (!(await waitFor(freeRow))) return false
@@ -358,21 +375,27 @@
     if (state === 'missing' || state === 'occupied') return state
     if (pattern && state === 'ours') return ourText === text ? 'filled' : 'occupied'
     const items = splitSentences(text)
-    const missing = () => (pattern ? [] : items.filter((item) => !isShown(item, shownText(name, root))))
-    if (!pattern && !missing().length) return 'filled'
+    const shown = (item) => isShown(item, shownText(name, root))
+    const missing = () => (pattern ? [] : items.filter((item) => !shown(item)))
+    const before = pattern ? [] : splitSentences(ourText ?? '')
+    const gone = before.filter((item) => !items.includes(item) && shown(item))
+    if (!pattern && !missing().length && !gone.length) return 'filled'
     if (visible(GLASS).length || visible('.popupView').length) return 'busy'
 
     await saved()
     pressWithMouse(windowButton(name, root))
     const popup = await waitFor(() => visible(selector)[0])
     if (!popup) return 'changed'
-    const written = await writeItems(pattern ? items : missing(), popup)
+    const written = await writeItems(pattern || gone.length ? items : missing(), popup, gone)
     if (written) await wait(1000)
     const back = visible('button').find((button) => fold(button.textContent || button.title) === BACK)
     if (back) pressWithMouse(back)
     await waitFor(() => !visible(selector).length)
     lastSave = performance.now()
-    const isSaved = () => (pattern ? hasDocument(pattern, root) : !missing().length)
+    // "Sinusitis derecha" y "sinusitis izquierda" llevan el mismo código: ahí basta con que esté lo nuevo.
+    const sameCode = (a, b) => codesFor(a).length > 0 && codesFor(a).join() === codesFor(b).join()
+    const isGone = (item) => !shown(item) || items.some((other) => sameCode(item, other))
+    const isSaved = () => (pattern ? hasDocument(pattern, root) : !missing().length && gone.every(isGone))
     return written && (await waitFor(isSaved)) ? 'filled' : 'changed'
   }
 
@@ -413,8 +436,6 @@
     return rest ? [name, rest[0].toUpperCase() + rest.slice(1)] : null
   }
 
-  /** Agrega un ítem a una lista permanente y confirma que apareció. */
-
   /** Si la ventana no se cerró, Philaxmed rechazó la fila con un aviso: se acepta y se descarta. */
   async function discard(selector) {
     const button = (name, scope) =>
@@ -443,19 +464,61 @@
     wanted.startsWith(`${name} `) &&
     /^((de )?\d|(en|cada|una?|dos|tres|media|tod[oa]s?)\b)/.test(wanted.slice(name.length + 1))
 
+  const valuesOf = (list, text) => (LISTS[list].withRelative ? splitRelative(text) : [clean(text)])
+  /** "Penicilina, ronchas" ya está si la lista dice "Penicilina", y "Hipertensión" si dice "Hipertensión arterial". */
+  function isSameItem(list, item, wanted) {
+    const { nameOf } = LISTS[list]
+    return (
+      hasWords(item, wanted) ||
+      item === wanted.split(/[,(]/)[0].trim() ||
+      Boolean(nameOf && isSameDrug(nameOf(item), wanted))
+    )
+  }
+
+  /**
+   * Borra de una lista un dato que agregó la extensión. Ante la duda de cuál es, no borra ninguno.
+   * @returns {Promise<boolean>} si ya no está
+   */
+  async function removeItem(list, text) {
+    const wanted = fold(valuesOf(list, text)?.join(': ') ?? '')
+    const rows = () => [
+      ...(listWidget(list)?.querySelectorAll('.objectDivWidget-divsContainer > .objectDiv') ?? []),
+    ]
+    const label = (row) =>
+      fold((row.querySelector('.objectDiv-label')?.textContent ?? '').replace(/^[\s•]+/, ''))
+    // Philaxmed separa el nombre y la dosis con dos puntos.
+    const plain = (value) =>
+      value
+        .replace(/[:,]/g, '')
+        .replace(/ de (?=\d)/g, ' ')
+        .replace(/\s+/g, ' ')
+    const find = () => wanted && rows().filter((row) => plain(label(row)) === plain(wanted))
+    const found = find()
+    if (!found?.length) return !rows().some((row) => isSameItem(list, label(row), wanted))
+    const button = found[0].querySelector('.objectDiv-deleteButton')
+    if (found.length > 1 || !button || visible(GLASS).length) return false
+    await saved()
+    if (!button.isConnected || visible(GLASS).length) return false
+    press(button)
+    const dialog = await waitFor(() => visible('.philaxmedDialog')[0])
+    const yes =
+      dialog && visible('button', dialog).find((el) => /^s[ií]$/.test(fold(el.textContent || el.title)))
+    if (yes) press(yes)
+    const isGone = await waitFor(() => !find().length && !visible('.philaxmedDialog').length)
+    lastSave = performance.now()
+    return Boolean(isGone)
+  }
+
+  /**
+   * Agrega un ítem a una lista permanente y confirma que apareció.
+   * @returns {Promise<string>} `added` si lo agregó, `filled` si ya estaba, o por qué no se pudo
+   */
   async function addItem(list, text) {
-    const { popup: selector, input, save, withRelative, nameOf } = LISTS[list]
-    const values = withRelative ? splitRelative(text) : [clean(text)]
+    const { popup: selector, input, save } = LISTS[list]
+    const values = valuesOf(list, text)
     if (!values) return 'manual'
     const wanted = fold(values.join(': '))
-    // "Penicilina, ronchas" ya está si la lista dice "Penicilina", y "Hipertensión" si dice "Hipertensión arterial".
-    const isThere = () =>
-      listItems(list).some(
-        (item) =>
-          hasWords(item, wanted) ||
-          item === wanted.split(/[,(]/)[0].trim() ||
-          (nameOf && isSameDrug(nameOf(item), wanted)),
-      )
+    const isThere = () => listItems(list).some((item) => isSameItem(list, item, wanted))
     if (isThere()) return 'filled'
     const button = addButton(list)
     if (!button) return 'missing'
@@ -481,30 +544,58 @@
     if (!(await waitFor(() => !visible(selector).length))) await discard(selector)
     const added = await waitFor(isThere)
     lastSave = performance.now()
-    return added ? 'filled' : 'changed'
+    return added ? 'added' : 'changed'
   }
 
-  async function addItems(list, text, expectedPatient) {
-    const outcomes = []
-    for (const item of text.split('\n').map(clean).filter(Boolean)) {
-      if (patientName() !== expectedPatient) return 'changed'
-      outcomes.push(await addItem(list, item))
+  const linesOf = (text = '') => text.split('\n').map(clean).filter(Boolean)
+
+  /**
+   * Deja la lista como dice `text`. Solo borra lo que agregó la extensión (`added`): lo demás ya estaba en la
+   * ficha del paciente, y eso lo decide el médico.
+   * @returns {Promise<{ result: string, added: string[] }>}
+   */
+  async function syncList(list, text, ourText, added = [], expectedPatient) {
+    const wanted = linesOf(text)
+    const mine = new Set(added)
+    let isStale = false
+    // También lo que una vuelta anterior no alcanzó a borrar.
+    const before = new Set([...linesOf(ourText), ...mine])
+    for (const item of [...before].filter((line) => !wanted.includes(line))) {
+      if (patientName() !== expectedPatient) return { result: 'changed', added: [...mine] }
+      if (mine.has(item) && (await removeItem(list, item))) mine.delete(item)
+      else if (
+        listItems(list).some((other) =>
+          isSameItem(list, other, fold(valuesOf(list, item)?.join(': ') ?? item)),
+        )
+      )
+        isStale = true
     }
-    return outcomes.find((outcome) => outcome !== 'filled') ?? 'filled'
+    const outcomes = []
+    for (const item of wanted) {
+      if (patientName() !== expectedPatient) return { result: 'changed', added: [...mine] }
+      const outcome = await addItem(list, item)
+      if (outcome === 'added') mine.add(item)
+      outcomes.push(outcome === 'added' ? 'filled' : outcome)
+    }
+    const failed = outcomes.find((outcome) => outcome !== 'filled')
+    return { result: failed ?? (isStale ? 'stale' : 'filled'), added: [...mine] }
   }
 
   /**
    * Escribe los textos en los campos vacíos o propios y relee cada uno para confirmar.
-   * @returns {Promise<{ error?: 'view' | 'patient', results: Record<string, string> }>}
+   * Un texto vacío borra lo que la extensión había escrito.
+   * @param {Record<string, string[]>} added por lista, lo que agregó la extensión en esta consulta
+   * @returns {Promise<{ error?: 'view' | 'patient', results: Record<string, string>, added: Record<string, string[]> }>}
    */
-  async function fill(fields, texts, written, expectedPatient) {
+  async function fill(fields, texts, written, expectedPatient, added = {}) {
     const { view, patient, root } = readView()
-    if (view !== 'new') return { error: 'view', results: {} }
-    if (patient !== expectedPatient) return { error: 'patient', results: {} }
+    if (view !== 'new') return { error: 'view', results: {}, added }
+    if (patient !== expectedPatient) return { error: 'patient', results: {}, added }
 
     const fieldOf = Object.fromEntries(fields.map((field) => [field.id, field]))
     const boxes = findBoxes(root, withBox(fields), written)
     const results = {}
+    const mine = { ...added }
     for (const [id, text] of Object.entries(texts)) {
       if (!fieldOf[id].labels) continue
       const { box, state } = boxes.get(id)
@@ -527,10 +618,22 @@
       const { list, window: name } = fieldOf[id]
       if (!list && !name) continue
       if (patientName() !== expectedPatient || !root.isConnected) results[id] = 'changed'
-      else if (list) results[id] = await addItems(list, text, expectedPatient)
-      else results[id] = await fillWindow(name, text, root, written[id])
+      else if (list) {
+        const { result, added: now } = await syncList(list, text, written[id], added[id], expectedPatient)
+        results[id] = result
+        mine[id] = now
+      } else results[id] = await fillWindow(name, text, root, written[id])
     }
-    return { results }
+    return { results, added: mine }
+  }
+
+  /** Lo que dicen ahora los cuadros de texto que se pueden escribir: el médico pudo cambiarlos en la ficha. */
+  function readTexts(fields, expectedPatient) {
+    const { view, patient, root } = readView()
+    if (view !== 'new' || patient !== expectedPatient) return {}
+    return Object.fromEntries(
+      [...findBoxes(root, withBox(fields), {})].flatMap(([id, { box }]) => (box ? [[id, box.value]] : [])),
+    )
   }
 
   /** Estructura de la ficha para corregir el mapa de campos. Solo rótulos y clases, jamás lo escrito. */
@@ -563,5 +666,5 @@
     }
   }
 
-  globalThis.fichaVoz = { version, read, fill, diagnose }
+  globalThis.fichaVoz = { version, read, readTexts, fill, diagnose }
 })()

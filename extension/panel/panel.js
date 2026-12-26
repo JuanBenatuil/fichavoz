@@ -1,5 +1,7 @@
+import { CORRECTION_LESSON, applyChanges, understand } from '../ai/corrections.js'
 import { createOrganizer, findAI, prepareAI } from '../ai/organizer.js'
 import { repairTalk } from '../ai/repair.js'
+import { contentOf, sameWord, words } from '../ai/words.js'
 import { FIELDS } from '../fields.js'
 import { toRecord } from '../history/record.js'
 import { findFolder, keep } from '../history/store.js'
@@ -16,7 +18,9 @@ import {
   stopTest,
 } from './mic.js'
 import { doubtCards } from './doubts.js'
-import { diagnosePage, fillPage, readPage } from './page.js'
+import { element } from './dom.js'
+import { askItems, changeItems } from './fixes.js'
+import { diagnosePage, fillPage, readPage, readTexts } from './page.js'
 import { reportImage, reportText } from './report.js'
 
 const $ = (id) => document.getElementById(id)
@@ -24,8 +28,6 @@ const fieldOf = (id) => FIELDS.find((field) => field.id === id)
 const nameOf = (id) => fieldOf(id).name
 /** Alergias y antecedentes: en Philaxmed son listas, un dato por línea. */
 const isList = (id) => Boolean(fieldOf(id).list)
-/** Un dato por renglón: en las listas y en Hipótesis lo escrito se suma, no se reemplaza. */
-const isAdded = (id) => isList(id) || fieldOf(id).window === 'diagnosis'
 
 /**
  * La consulta en curso, guardada en este equipo hasta que se borre: sirve aunque Philaxmed no cargue.
@@ -33,6 +35,9 @@ const isAdded = (id) => isList(id) || fieldOf(id).window === 'diagnosis'
  * - `notes`: por campo, las frases de donde salió y lo que quedó en duda. `unused`: frases sin campo.
  * - `edited`: campos corregidos a mano, que la IA ya no toca.
  * - `written`: lo que la extensión ya escribió en la ficha, por campo.
+ * - `added`: por lista, lo que agregó la extensión y por eso puede borrar.
+ * - `dictated`: las correcciones que dictó el médico. `fixes`: qué cambió con ellas, lo más nuevo primero, y qué
+ *   falta aclarar.
  * - `seconds`: cuánto tardó en ordenarse. `voice`: con qué voz se transcribió.
  * - `results`: cómo quedó cada campo, hasta que se edite.
  */
@@ -48,6 +53,9 @@ const emptyDraft = () => ({
   texts: {},
   edited: {},
   written: {},
+  added: {},
+  dictated: [],
+  fixes: { changes: [], asks: [], ignored: [] },
   results: {},
   seconds: null,
   voice: null,
@@ -70,6 +78,9 @@ let voiceHints = null
 /** La IA, que se carga al apretar Grabar y va ordenando mientras se conversa. Promesa, o null si no se ha pedido. */
 let organizer = null
 let organizing = false
+/** Dictando correcciones, y lo que se lleva dicho. */
+let fixing = false
+let dictation = []
 let filling = false
 /** Ya se revisó qué puede hacer este computador. */
 let started = false
@@ -104,7 +115,7 @@ const AI_FAILED = {
 const FIELD_STATES = {
   filled: ['En la ficha', 'is-ok'],
   added: ['En la lista de la ficha', 'is-ok'],
-  stale: ['Agregado. Borra en Philaxmed lo que cambiaste', 'is-warn'],
+  stale: ['Borra tú en Philaxmed lo anterior', 'is-warn'],
   busy: ['Cierra la ventana abierta en Philaxmed', 'is-warn', true],
   copied: ['Copiado', 'is-ok', true],
   occupied: ['La ficha ya tiene texto', 'is-warn', true],
@@ -137,9 +148,14 @@ async function showHistory() {
 }
 const filledIds = () => Object.keys(draft.texts).filter((id) => draft.texts[id].trim())
 const hasContent = () => draft.lines.length > 0 || filledIds().length > 0
-const textsToFill = () => Object.fromEntries(filledIds().map((id) => [id, draft.texts[id]]))
+/** Escrito en la ficha y después borrado aquí: también hay que borrarlo allá. */
+const erasedIds = () => Object.keys(draft.written).filter((id) => !draft.texts[id]?.trim())
+const textsToFill = () =>
+  Object.fromEntries(
+    [...filledIds(), ...erasedIds()].map((id) => [id, draft.texts[id]?.trim() ? draft.texts[id] : '']),
+  )
 const pendingFields = () =>
-  filledIds().filter((id) => !['filled', 'stale', 'copied'].includes(draft.results[id]))
+  [...filledIds(), ...erasedIds()].filter((id) => !['filled', 'stale', 'copied'].includes(draft.results[id]))
 /** Lo escrito en la consulta misma; las listas son del paciente y siguen ahí en la próxima. */
 const writtenHere = () => Object.keys(draft.written).filter((id) => !isList(id))
 const doubtCount = () => Object.values(draft.notes).reduce((sum, note) => sum + note.doubts.length, 0)
@@ -197,6 +213,147 @@ function restoreDoubt({ id, doubt }) {
   render()
 }
 
+// ---------- Correcciones dictadas ----------
+
+function setTexts(texts) {
+  for (const { id } of FIELDS) {
+    if ((texts[id] ?? '') === (draft.texts[id] ?? '')) continue
+    draft.texts[id] = texts[id] ?? ''
+    // Manda lo que dijo el médico: la IA ya no lo toca al ordenar de nuevo.
+    draft.edited[id] = true
+    delete draft.results[id]
+    fieldView(id).text.value = draft.texts[id]
+  }
+}
+
+/** El médico pudo escribir en la misma ficha después: se corrige sobre lo que dice ahora. */
+async function takeFromPage() {
+  if (page?.view !== 'new' || conflict() || draft.patient !== page.patient) return
+  const now = (await readTexts(page.patient)) ?? {}
+  for (const [id, text] of Object.entries(now)) {
+    if (draft.written[id] === undefined || !text.trim() || text === draft.written[id]) continue
+    draft.written[id] = text
+    setTexts({ ...draft.texts, [id]: text })
+  }
+}
+
+/** Una duda que el médico ya aclaró hablando no se vuelve a preguntar. */
+function settleDoubts(changes) {
+  const said = changes.flatMap(({ from, to }) => words(`${from} ${to}`))
+  for (const note of Object.values(draft.notes))
+    note.doubts = note.doubts.filter(({ text, other }) => {
+      const isSettled = (reading) =>
+        reading && contentOf(reading).every((word) => said.some((known) => sameWord(word, known)))
+      return !isSettled(text) && !isSettled(other)
+    })
+}
+
+async function applyFix(changes) {
+  setTexts(applyChanges(draft.texts, changes))
+  draft.fixes.changes.unshift(...changes)
+  save()
+  renderFixes()
+  await updatePage()
+}
+
+/** Pasa a la ficha lo corregido, si ya estaba escrita o si se escribe sin preguntar. */
+async function updatePage() {
+  render()
+  if (reviewing || autoFill) await fillAfterRecording()
+}
+
+const INVERSE = { add: 'remove', remove: 'add', replace: 'replace' }
+async function undoFix(change) {
+  const { kind, from, to } = change
+  const texts = applyChanges(draft.texts, [{ ...change, kind: INVERSE[kind], from: to, to: from }])
+  const isSame = FIELDS.every(({ id }) => (texts[id] ?? '') === (draft.texts[id] ?? ''))
+  if (isSame) return ($('outcome').textContent = 'Eso ya cambió otra vez. Corrígelo a mano en el campo.')
+  setTexts(texts)
+  draft.fixes.changes = draft.fixes.changes.filter((other) => other !== change)
+  save()
+  renderFixes()
+  await updatePage()
+}
+
+function dismissAsk(ask) {
+  draft.fixes.asks = draft.fixes.asks.filter((other) => other !== ask)
+  save()
+  renderFixes()
+  render()
+}
+
+function renderFixes() {
+  const { changes, asks, ignored } = draft.fixes
+  const count = changes.length
+  $('fixes-title').textContent = !count
+    ? asks.length
+      ? 'Confirma antes de que lo cambie'
+      : 'No cambié nada'
+    : count === 1
+      ? 'Cambié esto'
+      : `Cambié estas ${count} cosas`
+  $('fixes-list').replaceChildren(...changeItems(changes, { undo: undoFix }))
+  $('fixes-asks').replaceChildren(
+    ...askItems(asks, {
+      dismiss: dismissAsk,
+      accept(ask) {
+        draft.fixes.asks = draft.fixes.asks.filter((other) => other !== ask)
+        return applyFix([ask])
+      },
+    }),
+  )
+  $('fixes-ignored').hidden = !ignored.length
+  $('fixes-ignored').textContent =
+    `No supe qué hacer con ${ignored.map((said) => `“${said}”`).join(' ni con ')}. Dilo de otra forma o corrígelo a mano.`
+  $('fixes').hidden = !(count || asks.length || ignored.length)
+}
+
+/** Lo dictado ya está: se entiende, se cambia y se muestra. */
+async function finishFix() {
+  const said = dictation
+  dictation = []
+  const target = draft
+  organizing = true
+  showLive('Entendiendo la corrección…')
+  render()
+  let result = null
+  let lesson = null
+  try {
+    await takeFromPage()
+    lesson = await prepareAI((loaded) => showLive(`Descargando la IA, una sola vez: ${Math.round(loaded * 100)} %`), CORRECTION_LESSON) // prettier-ignore
+    result = await understand(lesson, draft.texts, said)
+  } catch (error) {
+    console.error('No se pudo entender la corrección', error)
+  } finally {
+    lesson?.destroy()
+  }
+  organizing = false
+  fixing = false
+  showLive(IDLE)
+  // Se borró el borrador mientras tanto.
+  if (draft !== target) return render()
+  draft.dictated.push(...said)
+  if (!result) {
+    draft.fixes.ignored = said
+    save()
+    renderFixes()
+    render()
+    return showLive('La IA no respondió. Lo que dictaste quedó arriba.', 'is-error')
+  }
+  const { changes, asks, ignored } = result
+  Object.assign(draft.fixes, { asks, ignored })
+  settleDoubts(changes)
+  renderDoubts()
+  if (changes.length) await applyFix(changes)
+  else {
+    save()
+    renderFixes()
+    render()
+    if (!asks.length && !ignored.length) $('outcome').textContent = 'No oí nada que corregir.'
+  }
+  scrollTo(0, 0)
+}
+
 function addLine(spoken) {
   const line = spoken.trim()
   if (!line) return
@@ -233,6 +390,7 @@ function clearDraft() {
   save()
   $('outcome').textContent = ''
   for (const { id } of FIELDS) fieldView(id).text.value = ''
+  renderFixes()
   renderTalk()
   render()
 }
@@ -289,15 +447,15 @@ const MIC_NEEDED = {
   denied: 'El micrófono está bloqueado en Chrome. Revísalo en Ajustes',
 }
 
-const element = (tag, className, text) =>
-  Object.assign(document.createElement(tag), { className, textContent: text })
 const quote = (index) => `“${draft.lines[index]}”`
 
 /** De dónde salió cada campo. */
 function renderNotes(id) {
   const { sources = [] } = draft.notes[id] ?? {}
   fieldView(id).notes.replaceChildren(
-    ...(sources.length ? [element('p', 'field__source', sources.map(quote).join(' '))] : []),
+    ...(sources.length
+      ? [element('p', { className: 'field__source', textContent: sources.map(quote).join(' ') })]
+      : []),
   )
 }
 
@@ -318,7 +476,9 @@ function renderDoubts() {
 function renderTalk() {
   const unused = new Set(draft.organized ? draft.unused : [])
   $('talk-lines').replaceChildren(
-    ...draft.lines.map((line, index) => element('p', unused.has(index) ? 'is-unused' : '', line)),
+    ...draft.lines.map((line, index) =>
+      element('p', { className: unused.has(index) ? 'is-unused' : '', textContent: line }),
+    ),
   )
   $('talk-legend').hidden = !unused.size
   for (const { id } of FIELDS) renderNotes(id)
@@ -396,6 +556,11 @@ function render() {
   $('talk').hidden = !draft.lines.length
   $('report').hidden = busy || !draft.lines.length
   document.body.classList.toggle('is-recording', Boolean(recorder))
+  document.body.classList.toggle('is-fixing', fixing)
+  const canFix = draft.organized && filledIds().length > 0 && aiStatus !== 'unavailable' && !problem
+  $('fix').parentElement.hidden = fixing ? !recorder && !opening : !canFix || busy
+  $('fix').disabled = !started || opening
+  $('fix-label').textContent = fixing && recorder ? 'Listo, corregir' : 'Corregir hablando'
   document.body.classList.toggle('is-organizing', organizing)
   $('record-label').textContent = recorder ? 'Detener' : 'Grabar'
   $('record').disabled = !started || opening || organizing || filling
@@ -462,7 +627,7 @@ async function fill() {
   filling = true
   showLive('Escribiendo en la ficha. Toma unos segundos, no la toques…')
   render()
-  const answer = await fillPage(texts, draft.written, patient)
+  const answer = await fillPage(texts, draft.written, patient, draft.added)
   filling = false
   showLive(IDLE)
 
@@ -473,21 +638,16 @@ async function fill() {
         : 'La consulta nueva ya no está en pantalla. No se escribió nada.'
   } else {
     draft.patient = patient
+    draft.added = answer.added
     for (const [id, result] of Object.entries(answer.results)) {
       // Lo que ya se copió a mano sigue resuelto aunque la ficha no deje escribirlo.
       if (draft.texts[id] === texts[id] && (result === 'filled' || draft.results[id] !== 'copied'))
         draft.results[id] = result
     }
     for (const [id, result] of Object.entries(answer.results)) {
-      if (result !== 'filled' && result !== 'changed') continue
-      if (
-        result === 'filled' &&
-        draft.results[id] &&
-        isAdded(id) &&
-        removedItems(draft.written[id], texts[id]).length
-      )
-        draft.results[id] = 'stale'
-      draft.written[id] = texts[id]
+      if (!['filled', 'changed', 'stale'].includes(result)) continue
+      if (texts[id] || result !== 'filled') draft.written[id] = texts[id]
+      else delete draft.written[id]
     }
     leftConsultation = false
     const wasReviewing = reviewing
@@ -499,16 +659,6 @@ async function fill() {
   await refresh()
   const isLate = Object.entries(textsToFill()).some(([id, text]) => text !== texts[id])
   if (reviewing && isLate && page?.view === 'new' && !conflict()) await fill()
-}
-
-/** Datos que se escribieron antes y ya no están en el texto. */
-function removedItems(before = '', now) {
-  const items = (text) =>
-    text
-      .split(/\n|\. /)
-      .map((item) => item.trim().replace(/\.$/, ''))
-      .filter(Boolean)
-  return items(before).filter((item) => !items(now).includes(item))
 }
 
 /** Al detener la grabación. Solo sigue si no hay duda de que la ficha abierta es la del borrador. */
@@ -601,6 +751,17 @@ const micPermission = () => navigator.permissions.query({ name: 'microphone' })
 
 const askPermission = () => chrome.tabs.create({ url: chrome.runtime.getURL('voice/permission.html') })
 
+async function toggleFix() {
+  if (recorder) return recorder.stop()
+  fixing = true
+  dictation = []
+  $('outcome').textContent = ''
+  await toggleRecording()
+  // No se pudo abrir el micrófono.
+  if (!recorder) fixing = false
+  render()
+}
+
 async function toggleRecording() {
   if (recorder) return recorder.stop()
   // Un segundo clic mientras se prepara abriría dos grabaciones.
@@ -611,7 +772,8 @@ async function toggleRecording() {
 }
 
 async function prepareRecording() {
-  if (!isPrecise() || navigator.deviceMemory >= MEMORY_FOR_BOTH || aiStatus !== 'available') loadAI()
+  if (!fixing && (!isPrecise() || navigator.deviceMemory >= MEMORY_FOR_BOTH || aiStatus !== 'available'))
+    loadAI()
   await refresh() // La conversación queda atado al paciente que está en pantalla ahora.
 
   if ((await micPermission()).state !== 'granted') {
@@ -677,7 +839,7 @@ async function record(start, describe) {
     console.error('No se pudo abrir el micrófono', error)
     return showLive(explain(error), 'is-error')
   }
-  $('talk').open = true
+  if (!fixing) $('talk').open = true
   showLive('Escuchando…')
   const unwatch = watchSound(stream)
   recorder = start({
@@ -685,14 +847,16 @@ async function record(start, describe) {
     stream,
     chosen: Boolean(chosenMicrophone()),
     onInterim: (text) => (text ? showLive(text, 'is-speech') : showLive('Escuchando…')),
-    onFinal: addLine,
+    onFinal: (line) => (fixing ? line.trim() && dictation.push(line.trim()) : addLine(line)),
     onFinishing: (left) =>
       showLive(`Terminando de transcribir. ${left === 1 ? 'Queda 1 tramo' : `Quedan ${left} tramos`}…`),
     onStop(error) {
       unwatch()
       closeMicrophone(stream)
-      draft.voice = describe()
+      if (!fixing) draft.voice = describe()
       recorder = null
+      if (fixing && dictation.length) return finishFix()
+      fixing = false
       if (error && wasPrecise) checkPrecise()
       showLive(error ?? IDLE, error ? 'is-error' : '')
       render()
@@ -805,7 +969,7 @@ async function refresh() {
     else if (conflict()) {
       reviewing = false
       const done = draft.organized && Object.keys(draft.written).length && !pendingFields().length
-      if (done && !recorder) clearDraft()
+      if (done && !recorder && !organizing) clearDraft()
     } else if (writtenHere().some((id) => page.fields[id] !== 'empty')) leftConsultation = false
   }
   render()
@@ -818,6 +982,7 @@ async function start() {
   usePrecise = stored.usePrecise ?? usePrecise
   $('auto').checked = autoFill
   buildFields()
+  renderFixes()
   renderTalk()
   render()
   showLive(IDLE)
@@ -828,7 +993,7 @@ async function start() {
   $('clear').addEventListener('click', clearDraft)
   $('mismatch-clear').addEventListener('click', clearDraft)
   $('mismatch-keep').addEventListener('click', () => {
-    Object.assign(draft, { patient: page.patient, written: {}, results: {} })
+    Object.assign(draft, { patient: page.patient, written: {}, added: {}, results: {} })
     save()
     render()
   })
@@ -859,6 +1024,7 @@ async function start() {
   // Antes de esto, desmarcarlo se perdería.
   $('auto').disabled = false
   $('record').addEventListener('click', toggleRecording)
+  $('fix').addEventListener('click', toggleFix)
   $('precise-download').addEventListener('click', downloadPrecise)
   $('precise-use').addEventListener('change', () => {
     usePrecise = $('precise-use').checked

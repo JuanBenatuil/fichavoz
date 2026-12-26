@@ -1,4 +1,5 @@
 /** Lo que no se entendió bien, como preguntas que el médico responde de un clic. */
+import { button, element } from './dom.js'
 
 /** Primero lo que más daño hace si queda mal. */
 const ORDER = ['alergias', 'medicamentos', 'tratamiento', 'hipotesis', 'examenes']
@@ -8,17 +9,6 @@ const rank = (id) => ORDER.indexOf(id) + 1 || ORDER.length + 1
 const OPEN = {
   alergias: { ask: '¿Tiene alguna alergia?', none: 'No, ninguna' },
   examenes: { ask: '¿Qué otro examen pediste?', none: 'Ninguno' },
-}
-
-const element = (tag, props = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), props)
-  node.append(...children)
-  return node
-}
-const button = (text, onClick, className = 'button') => {
-  const node = element('button', { type: 'button', className, textContent: text })
-  node.addEventListener('click', onClick)
-  return node
 }
 
 /** Lo que cambia entre las dos lecturas: “amoxicilina”, y no la frase con su dosis. */

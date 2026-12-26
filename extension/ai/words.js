@@ -166,7 +166,8 @@ const LITTLE =
 const endOf = (sound) => sound.slice(-5).replace(/[eio]$/, '')
 
 /** También en plural: "anticoagulantes". */
-const isTerm = (word) => [/$/, /s$/, /es$/].some((ending) => FOLDED_TERMS.has(word.replace(ending, '')))
+export const isTerm = (word) =>
+  [/$/, /s$/, /es$/].some((ending) => FOLDED_TERMS.has(word.replace(ending, '')))
 
 /** "Vesico porostática", "acidoscopia", "códico renal". */
 export function repairTerms(line) {

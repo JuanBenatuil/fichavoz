@@ -60,6 +60,7 @@ function fakeVoice() {
       if (globalThis.aiFails) throw new Error('kErrorUnknown')
       globalThis.asked = [...(globalThis.asked ?? []), ask]
       await globalThis.aiPause
+      if (ask.includes('El médico dictó')) return globalThis.aiFixes?.shift() ?? 'nada'
       return globalThis.aiAnswers[ask] ?? 'Nada'
     },
   }
@@ -710,4 +711,109 @@ test('la hipótesis usa el código de Philaxmed y las indicaciones sus frases', 
   await expect(box(chart, 'hipotesis')).toHaveText(
     '• N40 - HIPERPLASIA DE LA PROSTATA • N201 - CALCULO DEL URETER: Cálculo ureteral derecho • H921 - OTORREA • Sinusitis • Descartar cáncer de próstata',
   )
+})
+
+/** Dicta una corrección; `answer` es lo que entendió la IA. */
+const fix = async (panel, said, understood) => {
+  await panel.evaluate((text) => (globalThis.aiFixes = [text]), understood)
+  await panel.getByRole('button', { name: 'Corregir hablando' }).click()
+  await expect(panel.getByRole('button', { name: 'Listo, corregir' })).toBeVisible()
+  await say(panel, said)
+  await panel.getByRole('button', { name: 'Listo, corregir' }).click()
+}
+
+test('corrige varias cosas de una frase en la ficha, y cada una se puede deshacer', async ({
+  chart,
+  panel,
+}) => {
+  await answer(panel, {
+    motivo: 'Dolor de oído',
+    hipotesis: 'Sinusitis',
+    tratamiento: 'Amoxicilina de 500 cada 8 horas por 7 días',
+    alergias: 'Penicilina',
+    enfermedades: 'Diabetes',
+  })
+  await record(
+    panel,
+    'me duele el oído soy alérgico a la penicilina y tengo diabetes',
+    'es una sinusitis le dejo amoxicilina de 500 cada 8 horas por 7 días',
+  )
+  await expect(panel.getByRole('alert')).toBeVisible(SLOW)
+  await expect(items(chart, 'seriousDiseases')).toHaveText(['• Diabetes'], SLOW)
+  // El médico agregó algo a mano en Philaxmed: no se pierde.
+  await box(chart, 'tratamiento').fill('Amoxicilina de 500 cada 8 horas por 7 días. Reposo de voz.')
+
+  await fix(
+    panel,
+    'la amoxicilina es por 10 días no es diabético la alergia es al látex y es una otorrea no una sinusitis',
+    `cambiar | Tratamiento | Amoxicilina de 500 cada 8 horas por 7 días | Amoxicilina de 500 cada 8 horas por 10 días
+borrar | Enfermedades | Diabetes
+cambiar | Alergias | Penicilina | Látex
+cambiar | Diagnóstico | Sinusitis | Otorrea`,
+  )
+  await expect(panel.getByRole('heading', { name: 'Cambié estas 4 cosas' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Ya revisé todo' })).toBeVisible(SLOW)
+  await expect(box(chart, 'tratamiento')).toHaveValue(
+    'Amoxicilina de 500 cada 8 horas por 10 días. Reposo de voz.',
+  )
+  await expect(box(chart, 'anamnesis')).toHaveValue('Plan: Amoxicilina de 500 cada 8 horas por 10 días.')
+  await expect(box(chart, 'hipotesis')).toHaveText('• H921 - OTORREA', SLOW)
+  await expect(items(chart, 'allergies')).toHaveText(['• Látex'], SLOW)
+  await expect(items(chart, 'seriousDiseases')).toHaveCount(0)
+  await panel.evaluate(() => scrollTo(0, 0))
+  await panel.screenshot({ path: 'test-results/corregido.png' })
+
+  await panel
+    .getByRole('listitem')
+    .filter({ hasText: 'Diabetes' })
+    .getByRole('button', { name: 'Deshacer' })
+    .click()
+  await expect(items(chart, 'seriousDiseases')).toHaveText(['• Diabetes'], SLOW)
+  await expect(items(chart, 'allergies')).toHaveText(['• Látex'])
+  expect(await chart.evaluate(() => window.clicks)).not.toContain('finish')
+})
+
+test('una corrección no borra lo que ya estaba en las listas del paciente', async ({ chart, panel }) => {
+  await chart.evaluate(() => {
+    saved.allergies = ['Penicilina']
+    drawList('allergies')
+  })
+  await answer(panel, { alergias: 'Penicilina' })
+  await record(panel, 'soy alérgico a la penicilina')
+  await expect(panel.getByRole('alert')).toBeVisible(SLOW)
+  await fix(panel, 'no es alérgico a la penicilina', 'borrar | Alergias | Penicilina')
+  await expect(panel.getByText('Falta pasar a mano: Alergias.')).toBeVisible(SLOW)
+  await expect(items(chart, 'allergies')).toHaveText(['• Penicilina'])
+})
+
+test('lo que la IA inventa al corregir se pregunta, y lo que no entendió se dice', async ({
+  chart,
+  panel,
+}) => {
+  await answer(panel, { motivo: 'Dolor de oído' })
+  await record(panel, 'me duele el oído')
+  await expect(panel.getByRole('alert')).toBeVisible(SLOW)
+  await panel.screenshot({ path: 'test-results/antes-de-corregir.png' })
+  await panel.evaluate(() => (globalThis.aiFixes = []))
+  await fix(
+    panel,
+    'agrega que ronca. y lo del hermano con marcapasos',
+    'agregar | Alergias | Penicilina\nagregar | Anamnesis | Ronca',
+  )
+  await expect(panel.getByText('¿Agrego “Penicilina” a Alergias?')).toBeVisible()
+  await expect(panel.getByText('No supe qué hacer con “y lo del hermano con marcapasos”')).toBeVisible()
+  await expect(box(chart, 'anamnesis')).toHaveValue('Ronca.')
+  await panel.screenshot({ path: 'test-results/pregunta.png' })
+  await panel.getByRole('button', { name: 'No', exact: true }).click()
+  await expect(items(chart, 'allergies')).toHaveCount(0)
+})
+
+test('si la IA falla al corregir, no se pierde lo dictado ni cambia la ficha', async ({ chart, panel }) => {
+  await answer(panel, { motivo: 'Dolor de oído' })
+  await record(panel, 'me duele el oído')
+  await expect(panel.getByRole('alert')).toBeVisible(SLOW)
+  await panel.evaluate(() => (globalThis.aiFails = true))
+  await fix(panel, 'es el oído izquierdo', '')
+  await expect(panel.getByText('“es el oído izquierdo”')).toBeVisible()
+  await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído.')
 })

@@ -6,6 +6,7 @@
 import { FIELDS } from '../fields.js'
 import { canChange } from './changes.js'
 import { checkAnswers } from './check.js'
+import { planOf } from './plan.js'
 import { rescue } from './rescue.js'
 import { repairTalk } from './repair.js'
 import { contentOf, fold } from './words.js'
@@ -88,17 +89,11 @@ export function finish(answers, spoken) {
   return result
 }
 
-/** El plan cierra la anamnesis, como lo escribe un médico. Además, Philaxmed no deja anotar exámenes en su campo. */
 function addPlan(fields) {
-  const control = fields.indicaciones?.text
-    .split('. ')
-    .find((text) => /^(control|nos vemos|volver|vuelv|regres)/i.test(text))
-  const plan = [fields.examenes?.text, fields.tratamiento?.text, control?.replace(/\.?$/, '.')].filter(
-    Boolean,
-  )
-  if (!plan.length) return
+  const plan = planOf(Object.fromEntries(Object.entries(fields).map(([id, { text }]) => [id, text])))
+  if (!plan) return
   const anamnesis = (fields.anamnesis ??= { text: '', sources: [], doubts: [] })
-  anamnesis.text = [anamnesis.text, `Plan: ${plan.join(' ')}`].filter(Boolean).join('\n\n')
+  anamnesis.text = [anamnesis.text, plan].filter(Boolean).join('\n\n')
 }
 
 /** 'available' | 'downloadable' | 'downloading' | 'unavailable' */
@@ -122,11 +117,12 @@ const LESSON = [
 /**
  * Deja la IA cargada y con la lección leída (y la descarga la primera vez). Hay que llamarla desde un clic.
  * Es más de la mitad de la espera, así que conviene hacerlo mientras se graba.
+ * @param {object[]} lesson lo que aprende: ordenar la conversación, o entender correcciones
  */
-export function prepareAI(onDownload = () => {}) {
+export function prepareAI(onDownload = () => {}, lesson = LESSON) {
   return LanguageModel.create({
     ...MODEL,
-    initialPrompts: LESSON,
+    initialPrompts: lesson,
     monitor: (target) => target.addEventListener('downloadprogress', (event) => onDownload(event.loaded)),
   })
 }

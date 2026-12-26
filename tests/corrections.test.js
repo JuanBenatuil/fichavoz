@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { applyChanges, checkChanges, itemsOf, readDictation } from '../extension/ai/corrections.js'
+
+const FICHA = {
+  motivo: 'Dolor al orinar hace cinco días.',
+  anamnesis:
+    'Hace cinco días. Sin fiebre.\n\nExamen físico: Próstata aumentada.\n\nPlan: Urocultivo. Ciprofloxacino de 500, 1 cada 12 horas por 7 días. Control en 2 semanas.',
+  examenes: 'Urocultivo.',
+  tratamiento: 'Ciprofloxacino de 500, 1 cada 12 horas por 7 días.',
+  indicaciones: 'Tomar agua. Control en 2 semanas.',
+  alergias: 'Penicilina, ronchas',
+  enfermedades: 'Hipertensión\nDiabetes\nOperación: Hernia en 2016',
+}
+/** Lo que queda en la ficha con lo dictado y lo que respondió la IA. */
+function correct(said, answer, texts = FICHA) {
+  const result = checkChanges(answer, texts, readDictation([said].flat()))
+  return { ...result, texts: applyChanges(texts, result.changes) }
+}
+
+test('encuentra cada dato, con decimales y rótulos', () => {
+  const items = itemsOf({ ...FICHA, tratamiento: 'Tamsulosina de 0,4 mg. Reposo.' })
+  assert.deepEqual(
+    items.filter(({ id }) => id === 'tratamiento').map(({ text }) => text),
+    ['Tamsulosina de 0,4 mg', 'Reposo'],
+  )
+  assert.equal(items.find(({ text }) => text === 'Hernia en 2016').prefix, 'Operación: ')
+  assert.ok(!items.some(({ prefix }) => prefix === 'Plan: '))
+})
+
+test('cambia solo el dato corregido, y el plan lo sigue', () => {
+  const { texts, asks } = correct(
+    'el ciprofloxacino es por 10 días',
+    'cambiar | Tratamiento | Ciprofloxacino de 500, 1 cada 12 horas por 7 días | 10 días',
+  )
+  assert.equal(texts.tratamiento, 'Ciprofloxacino de 500, 1 cada 12 horas por 10 días.')
+  assert.match(texts.anamnesis, /Plan: Urocultivo\. .*por 10 días\. Control en 2 semanas\.$/)
+  assert.match(texts.anamnesis, /^Hace cinco días\. Sin fiebre\.\n\nExamen físico: Próstata aumentada\.\n\n/)
+  assert.deepEqual(asks, [])
+})
+
+test('un plan que el médico cambió a mano no se rehace', () => {
+  const texts = { ...FICHA, anamnesis: 'Hace cinco días.\n\nPlan: operar.' }
+  const result = correct('saca el urocultivo', 'borrar | Exámenes pedidos | Urocultivo', texts)
+  assert.equal(result.texts.examenes, '')
+  assert.equal(result.texts.anamnesis, texts.anamnesis)
+})
+
+test('no agrega como alergia lo que se dijo que no tiene', () => {
+  const { texts } = correct('no es alérgico a la penicilina', 'agregar | Alergias | Penicilina')
+  assert.equal(texts.alergias, '')
+  const forgot = correct('no anotaste la alergia al látex', 'agregar | Alergias | Látex')
+  assert.equal(forgot.texts.alergias, 'Penicilina, ronchas\nLátex')
+  const other = correct(
+    'no es alérgico a la penicilina, es a la aspirina',
+    'cambiar | Alergias | Penicilina, ronchas | Aspirina, ronchas',
+  )
+  assert.equal(other.texts.alergias, 'Aspirina, ronchas')
+})
+
+test('pregunta por un remedio, una cifra o una alergia que no se dictó', () => {
+  for (const [said, answer] of [
+    ['agrega que ronca', 'agregar | Alergias | Aspirina'],
+    ['cambia la dosis', 'cambiar | Tratamiento | Ciprofloxacino de 500, 1 cada 12 horas por 7 días | Ciprofloxacino de 750, 1 cada 12 horas por 7 días'], // prettier-ignore
+  ]) {
+    const { changes, asks } = correct(said, answer)
+    assert.deepEqual(changes, [])
+    assert.equal(asks.length, 1)
+  }
+})
+
+test('lo de un familiar cambia de lista', () => {
+  const { texts } = correct(
+    'la hipertensión es del papá',
+    'cambiar | Enfermedades | Hipertensión | Hipertensión del papá',
+  )
+  assert.equal(texts.enfermedades, 'Diabetes\nOperación: Hernia en 2016')
+  assert.equal(texts.familiares, 'Papá: Hipertensión')
+})
+
+test('corregir hace cuánto en el motivo lo corrige también en la anamnesis', () => {
+  const { texts, changes } = correct(
+    'son cinco semanas no cinco días',
+    'cambiar | Motivo | Dolor al orinar hace cinco días | Dolor al orinar hace cinco semanas',
+  )
+  assert.match(texts.anamnesis, /^Hace cinco semanas\. Sin fiebre/)
+  assert.equal(changes.length, 2)
+})
+
+test('agrega al examen físico y a las operaciones en su lugar', () => {
+  const { texts } = correct(
+    'al examen el abdomen está blando y lo operaron de la vesícula',
+    'agregar | Examen físico | Abdomen blando\nagregar | Familiares | Operación de la vesícula',
+  )
+  assert.match(texts.anamnesis, /Examen físico: Próstata aumentada\. Abdomen blando\.\n\nPlan:/)
+  assert.match(texts.enfermedades, /\nOperación: Vesícula$/)
+})
+
+test('avisa lo que se dictó y no terminó en ningún cambio', () => {
+  const { ignored } = correct('agrega que ronca. y pídele una audiometría', 'agregar | Anamnesis | Ronca')
+  assert.deepEqual(ignored, ['y pídele una audiometría'])
+  assert.deepEqual(correct('quedó todo bien gracias', 'nada').ignored, [])
+})
+
+test('deshacer un cambio deja la ficha como estaba', () => {
+  const change = { kind: 'remove', id: 'enfermedades', prefix: 'Operación: ', from: 'Hernia en 2016', to: '' }
+  const without = applyChanges(FICHA, [change])
+  assert.equal(without.enfermedades, 'Hipertensión\nDiabetes')
+  const back = applyChanges(without, [{ ...change, kind: 'add', from: '', to: change.from }])
+  assert.deepEqual(back, FICHA)
+})
+
+test('"saca el urocultivo" lo borra aunque la IA lo agregue o no diga nada', () => {
+  for (const answer of ['agregar | Exámenes pedidos | Urocultivo', 'nada'])
+    assert.equal(correct('saca el urocultivo', answer).texts.examenes, '')
+})
+
+test('el alcohol va en la anamnesis, no en los remedios', () => {
+  const { texts } = correct('toma alcohol los fines de semana', 'agregar | Medicamentos que toma | Alcohol los fines de semana') // prettier-ignore
+  assert.equal(texts.medicamentos, undefined)
+  assert.match(texts.anamnesis, /^Hace cinco días\. Sin fiebre\. Alcohol los fines de semana\./)
+})

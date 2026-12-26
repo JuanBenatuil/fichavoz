@@ -275,6 +275,42 @@ body {
 .doubt > .link {
   margin-top: 8px;
 }
+/* Lo que cambió al dictar una corrección. */
+.fixes {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--primary-soft);
+}
+.fixes h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.fixes__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fix {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.fix del {
+  color: var(--muted);
+}
+.fix ins {
+  text-decoration: none;
+}
+.fix__why,
+.fixes__ignored {
+  margin-top: 2px;
+  color: var(--warn-text);
+  font-size: 13px;
+}
+.fixes__ignored {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+
 /* Con algo por confirmar, el aviso de revisar no compite. */
 .has-doubts #review {
   border-color: var(--border);
@@ -446,11 +482,22 @@ body {
   background: var(--danger-hover);
 }
 
-/* Cada momento muestra solo lo suyo. */
+.dock__row--fix {
+  margin-bottom: 8px;
+}
+.dock__row--fix .button {
+  flex: 1;
+}
+
+/* Cada momento muestra solo lo suyo. Al dictar correcciones, la ficha sigue a la vista para leerla. */
+.is-fixing
+  :is(.dock__row--edit, .dock__row--review, .dock__mic, .talk, .notice, .doubts, .fixes, .link--quiet),
+body:not(.is-fixing) #fix-help,
 body:not(.is-blank-draft) :is(.advice, .offer),
 .is-reviewing :is(.dock__row--edit, .dock__mic, .link--clear),
 body:not(.is-reviewing) .dock__row--review,
-:is(.is-recording, .is-organizing) :is(.fields, .doubts, .blank, .offer, .advice, .link--quiet, .dock__mic),
+body:is(.is-recording, .is-organizing):not(.is-fixing)
+  :is(.fields, .doubts, .fixes, .blank, .offer, .advice, .link--quiet, .dock__mic),
 :is(.is-recording, .is-organizing) .talk summary {
   display: none;
 }

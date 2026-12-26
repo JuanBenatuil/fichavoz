@@ -11,7 +11,7 @@ const when = (date) =>
   new Date(date).toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' })
 let records = []
 
-function version({ fields, lines }) {
+function version({ fields, lines, corrections = [] }) {
   const list = element('dl')
   for (const { name, text, written } of fields)
     list.append(
@@ -26,6 +26,16 @@ function version({ fields, lines }) {
       { className: 'entry__lines' },
       ...lines.map((line) => element('p', { textContent: line })),
     ),
+    ...(corrections.length
+      ? [
+          element('h2', { textContent: 'Correcciones dictadas' }),
+          element(
+            'div',
+            { className: 'entry__lines' },
+            ...corrections.map((line) => element('p', { textContent: line })),
+          ),
+        ]
+      : []),
   ]
 }
 
