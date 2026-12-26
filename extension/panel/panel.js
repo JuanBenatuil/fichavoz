@@ -1,6 +1,7 @@
 import { findAI, organize, prepareAI } from '../ai/organizer.js'
 import { repairTalk } from '../ai/repair.js'
 import { FIELDS } from '../fields.js'
+import { MEGABYTES, findLocalVoice, installLocalVoice, startLocalRecorder } from '../voice/local.js'
 import { findVoice, installVoice, startRecorder } from '../voice/recorder.js'
 import { diagnosePage, fillPage, readPage } from './page.js'
 import { reportImage, reportText } from './report.js'
@@ -41,6 +42,10 @@ let page = null
 let recorder = null
 let voice = null
 const failedVoices = []
+/** La voz precisa: 'available' si ya se descargó, 'downloadable' o 'unavailable'. */
+let precise = 'unavailable'
+let usePrecise = true
+let downloading = false
 /** Si la voz aceptó el vocabulario médico la última vez que se grabó. */
 let voiceHints = null
 /** La IA cargándose desde que se aprieta Grabar, para que esté lista al terminar. */
@@ -55,6 +60,8 @@ let reviewing = false
 let autoFill = true
 /** Se dejó de ver la consulta nueva: la próxima puede ser otra del mismo paciente. */
 let leftConsultation = true
+
+const isPrecise = () => precise === 'available' && usePrecise
 
 const IDLE = 'Graba la consulta y conversa normal.'
 const PAGE_STATES = {
@@ -465,7 +472,8 @@ const micPermission = () => navigator.permissions.query({ name: 'microphone' })
 
 async function toggleRecording() {
   if (recorder) return recorder.stop()
-  loadAI()
+  // Las dos juntas piden mucha memoria: con la voz precisa, la IA se carga al terminar.
+  if (!isPrecise() || aiStatus !== 'available') loadAI()
   await refresh() // La conversación queda atado al paciente que está en pantalla ahora.
 
   if ((await micPermission()).state !== 'granted') {
@@ -475,6 +483,8 @@ async function toggleRecording() {
       url: chrome.runtime.getURL('voice/permission.html'),
     })
   }
+
+  if (isPrecise()) return record(startLocalRecorder, () => 'Voz precisa')
 
   if (voice && voice.status !== 'available') {
     showLive('Descargando la voz en español. Se hace una sola vez y puede tardar unos minutos.')
@@ -495,16 +505,27 @@ async function toggleRecording() {
   if (!voice)
     return showLive('Este computador no puede transcribir sin enviar la voz a internet.', 'is-error')
 
+  record(startRecorder, () => {
+    voiceHints = recorder.usesHints()
+    return `Voz ${VOICE_LEVELS[voice?.quality]}, ${voiceHints ? 'con' : 'sin'} vocabulario médico`
+  })
+}
+
+/** Graba con una de las dos voces. `describe` dice cuál fue, para el informe de la prueba. */
+function record(start, describe) {
+  const wasPrecise = isPrecise()
   $('talk').open = true
   showLive('Escuchando…')
-  recorder = startRecorder({
+  recorder = start({
     ...voice,
     onInterim: (text) => (text ? showLive(text, 'is-speech') : showLive('Escuchando…')),
     onFinal: addLine,
+    onFinishing: (left) =>
+      showLive(`Terminando de transcribir. ${left === 1 ? 'Queda 1 tramo' : `Quedan ${left} tramos`}…`),
     onStop(error) {
-      voiceHints = recorder.usesHints()
-      draft.voice = `Voz ${VOICE_LEVELS[voice?.quality]}, ${voiceHints ? 'con' : 'sin'} vocabulario médico`
+      draft.voice = describe()
       recorder = null
+      if (error && wasPrecise) checkPrecise()
       showLive(error ?? IDLE, error ? 'is-error' : '')
       render()
       if (!error && !draft.organized) organizeTalk()
@@ -512,6 +533,35 @@ async function toggleRecording() {
     },
   })
   render()
+}
+
+const PRECISE_OFFER = `Hay una voz más precisa: pone comas y preguntas, y entiende mejor los remedios. Se descarga una sola vez (${MEGABYTES} MB) y nada de lo que se habla sale del computador.`
+
+async function checkPrecise() {
+  precise = await findLocalVoice()
+  $('precise').hidden = precise !== 'downloadable'
+  $('precise-choice').hidden = precise !== 'available'
+  $('precise-use').checked = usePrecise
+  if (!downloading) $('precise-text').textContent = PRECISE_OFFER
+}
+
+async function downloadPrecise() {
+  downloading = true
+  $('precise-download').hidden = true
+  let failed = false
+  await installLocalVoice((loaded) => {
+    $('precise-text').textContent =
+      `Descargando la voz precisa: ${Math.round(loaded * 100)} %. Deja este panel abierto; puedes grabar mientras tanto.`
+  }).catch((error) => {
+    console.error('No se pudo descargar la voz precisa', error)
+    failed = true
+  })
+  downloading = false
+  $('precise-download').hidden = false
+  await checkVoice()
+  if (failed)
+    $('precise-text').textContent =
+      `No se pudo descargar la voz precisa. Revisa internet y el espacio en disco, y aprieta de nuevo. ${PRECISE_OFFER}`
 }
 
 async function checkMic() {
@@ -527,11 +577,13 @@ async function checkMic() {
 const VOICE_LEVELS = { conversation: 'conversación', dictation: 'dictado', command: 'básico' }
 
 async function checkVoice() {
+  await checkPrecise()
   voice = await findVoice(failedVoices)
   const texts = {
     available: `Lista, sin internet. Nivel ${VOICE_LEVELS[voice?.quality]}`,
     downloading: 'Descargándose',
   }
+  if (isPrecise()) return setCheck('check-voice', true, 'Precisa, lista y sin internet')
   setCheck(
     'check-voice',
     voice?.status === 'available',
@@ -566,9 +618,10 @@ async function refresh() {
 }
 
 async function start() {
-  const stored = await chrome.storage.local.get(['draft', 'autoFill'])
+  const stored = await chrome.storage.local.get(['draft', 'autoFill', 'usePrecise'])
   draft = { ...draft, ...stored.draft }
   autoFill = stored.autoFill ?? autoFill
+  usePrecise = stored.usePrecise ?? usePrecise
   $('auto').checked = autoFill
   buildFields()
   renderTalk()
@@ -601,6 +654,12 @@ async function start() {
   // Antes de esto, desmarcarlo se perdería.
   $('auto').disabled = false
   $('record').addEventListener('click', toggleRecording)
+  $('precise-download').addEventListener('click', downloadPrecise)
+  $('precise-use').addEventListener('change', () => {
+    usePrecise = $('precise-use').checked
+    chrome.storage.local.set({ usePrecise })
+    checkVoice()
+  })
   $('reload').addEventListener('click', () => chrome.runtime.reload())
   $('report-image').addEventListener('click', () =>
     copyReport({ 'image/png': reportImage(buildReport()) }, 'Imagen copiada. Pégala con Ctrl+V.'),
@@ -613,6 +672,7 @@ async function start() {
     const report = {
       version: chrome.runtime.getManifest().version,
       voice,
+      precise: isPrecise() ? 'en uso' : precise,
       voiceHints,
       ai: aiStatus,
       page: await diagnosePage(),

@@ -72,7 +72,12 @@ const test = base.extend({
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium',
       viewport: { width: 1100, height: 900 },
-      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+      args: [
+        `--disable-extensions-except=${extensionPath}`,
+        `--load-extension=${extensionPath}`,
+        '--use-fake-ui-for-media-stream',
+        '--use-fake-device-for-media-stream',
+      ],
     })
     await context.addInitScript(fakeVoice)
     const body = await readFile(demoPath, 'utf8')
@@ -326,6 +331,10 @@ for (const moment of ['graba', 'ordena'])
 
 test('con "escribir al terminar" desmarcado, espera el botón', async ({ chart, panel }) => {
   await reviewFirst(panel)
+  // Recargar antes de que Chrome guarde la opción la perdería.
+  await expect
+    .poll(() => panel.evaluate(async () => (await chrome.storage.local.get('autoFill')).autoFill))
+    .toBe(false)
   await panel.reload()
   await answer(panel, { motivo: 'Dolor de oído' })
   await record(panel, 'me duele el oído')
@@ -412,6 +421,62 @@ test('le da vocabulario médico a la voz, y sigue sin él si Chrome no lo acepta
   expect(await panel.evaluate(() => [globalThis.starts, globalThis.hints])).toEqual([2, 0])
   await say(panel, 'me duele el oído')
   await expect(panel.getByText('me duele el oído')).toBeVisible()
+})
+
+/** Deja la voz precisa como descargada, con un modelo de mentira que transcribe `heard`, un tramo cada vez. */
+const installPreciseVoice = async (panel, heard) => {
+  await panel.evaluate(async () => {
+    const { FILES, urlOf } = await import('/voice/model.js')
+    const cache = await caches.open('modelo-de-voz')
+    for (const file of Object.values(FILES)) await cache.put(urlOf(file), new Response('x'))
+  })
+  await panel.addInitScript((lines) => {
+    globalThis.Worker = class {
+      constructor() {
+        setTimeout(() => this.onmessage({ data: { ready: true } }))
+      }
+      postMessage({ id }) {
+        setTimeout(() => this.onmessage({ data: { id, ...lines[id] } }), 300)
+      }
+      terminate() {
+        globalThis.workersClosed = (globalThis.workersClosed ?? 0) + 1
+      }
+    }
+  }, heard)
+  await panel.reload()
+}
+
+test('ofrece la voz precisa, y si la descarga falla se sigue con la de Chrome', async ({
+  context,
+  panel,
+}) => {
+  await context.route('https://huggingface.co/**', (route) => route.fulfill({ body: 'cortado' }))
+  await expect(panel.locator('#precise')).toContainText('Se descarga una sola vez')
+  await panel.screenshot({ path: 'test-results/voz-precisa.png' })
+  await panel.getByRole('button', { name: 'Descargar la voz precisa' }).click()
+  await expect(panel.locator('#precise')).toContainText('No se pudo descargar')
+  await startRecording(panel, 'me duele la garganta')
+  await expect(panel.locator('#talk-lines')).toHaveText('me duele la garganta')
+})
+
+test('con la voz precisa descargada transcribe con ella y espera el último tramo', async ({ panel }) => {
+  await installPreciseVoice(panel, [{ text: '¿Qué le pasa? Me duele la garganta.' }, { error: 'x' }])
+  await expect(panel.locator('#precise')).toBeHidden()
+  await answer(panel, { motivo: 'Dolor de garganta' })
+  await reviewFirst(panel)
+  await panel.getByRole('button', { name: 'Grabar' }).click()
+  // El micrófono de mentira de Chrome suena con un pito cada segundo.
+  await panel.waitForTimeout(3000)
+  await panel.getByRole('button', { name: 'Detener' }).click()
+  await expect(panel.locator('#live')).toContainText('Queda 1 tramo')
+  await expect(field(panel, 'Motivo de la consulta')).toHaveValue('Dolor de garganta.')
+  await expect(panel.locator('#talk-lines p').first()).toHaveText('¿Qué le pasa?')
+  expect(await panel.evaluate(() => [globalThis.workersClosed, globalThis.starts])).toEqual([1, undefined])
+
+  await panel.getByText('Comprobar que todo funciona').click()
+  await expect(panel.locator('#check-voice')).toHaveText('Precisa, lista y sin internet')
+  await panel.getByLabel('Usar la voz precisa').uncheck()
+  await expect(panel.locator('#check-voice')).toHaveText('Lista, sin internet. Nivel dictado')
 })
 
 test('si la mejor voz no se puede descargar, usa la siguiente', async ({ panel }) => {

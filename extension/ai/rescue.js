@@ -30,7 +30,7 @@ const TAKEN = /\b(toma|tomo|uso|usa|tomando|usando|(?<!\bde )remedios?|medicamen
 const STOPPED = /\b(antes|me dieron|tomaba|usaba|deje|(?<!\ble )dejo|sacaron|suspend\w+)\b/
 
 const SURGERY =
-  /\b(me (sacaron|operaron)|(me hice|me hicieron) (una |la )?(vasectomia|circuncision|litotricia|biopsia|rtu)|(?:(?:una|dos|tres|cuatro|\d) )?cesareas?|operacion de|operad[oa] de)\b/
+  /\b(me (sacaron|operaron)|me (pusieron|instalaron) (un |una )?(stent|marcapasos?|protesis|valvula|malla|cateter|implante|esfinter|placa)|(me hice|me hicieron) (una |la )?(vasectomia|circuncision|litotricia|biopsia|rtu)|(?:(?:una|dos|tres|cuatro|\d) )?cesareas?|operacion de|operad[oa] de)\b/
 /** "Mi hijo" no: en una consulta de niños, es el paciente. */
 const FAMILY =
   /\bmi (mam[aá]|pap[aá]|madre|padre|herman[oa]|abuel[oa]|t[ií][oa]|prim[oa]) (?:también )?(?:es|era|tiene|tuvo|tenía|murió de|ha tenido|han tenido|sufre de) (?:una? |el |la )?(.+?)(?= y (?:mi|yo) |$)/gi
@@ -52,6 +52,7 @@ const SYMPTOMS = [
   [/erecci|eyacul/],
   [/colico/],
   [/tapad/],
+  [/quedo dormid/],
   [/ahog|respirar/],
   [/tos\b|\btoso\b/],
   [/escucho (menos|mal|poco|bien)/],
@@ -143,12 +144,15 @@ const DENIED_HERE = [
   [/\bsangre (no|nada)\b/, 'sangre', /sangre/],
   [/\bdolor (no|nada)\b/, 'dolor', /dolor|duele/],
 ]
-/** Lo que el médico dice en voz alta al examinar. */
-const EXPLORATION = [
-  [/abdomen (?:blando|depresible|sensible|distendido).*/i, /abdomen/i],
-  [/test[ií]culos? (?:\p{L}+ )?normal(?:es)?(?!\p{L})/iu, /test[ií]culos? .*normal/i],
-  [/pr[oó]stata (?:de |como )*(?:unos )?\d+ gramos.*/i, /gramos/i],
-]
+/** Lo que el médico dice en voz alta al examinar: la parte del cuerpo y cómo está. */
+const EXAMINED =
+  /^(?:y )?(?:(?:el|la|los|las|tiene (?:el|la|los|las|un|una)) )?(abdomen|testiculos?|prostata|pene|prepucio|escroto|timpanos?|oidos?|conductos?|amigdalas?|faringe|garganta|mucosas?|cornetes?|tabique|cuerdas vocales|laringe|cuello|tiroides|pulmones|nariz)\b/
+/** Sin comas, un hallazgo sigue al otro: "abdomen blando testículos normales". */
+const BEFORE_ORGAN =
+  / (?=(?:abdomen|test[ií]culos?|pr[oó]stata|t[ií]mpanos?|am[ií]gdalas?|faringe|mucosas?|cornetes?|tabique|cuerdas vocales|laringe) )/i
+const FINDING =
+  /\b(blando|depresible|sensible|distendido|normal(es)?|san[oa]s?|roj[oa]s?|congestiv[oa]s?|palid[oa]s?|desviad[oa]|inflamad[oa]s?|hinchad[oa]s?|hipertrofic[oa]s?|abombad[oa]s?|perforad[oa]s?|opac[oa]s?|integr[oa]s?|limpi[oa]s?|grandes?|aumentad[oa]s?|gramos|grado|nodulos?|lis[oa]|dur[oa]|moviles|secrecion|liquido)\b/
+
 /** La voz no pone comas: "creatinina orina completa" son dos exámenes. */
 export const NEXT_EXAM =
   /(?<!^|[,.(]|(?<!\p{L})(?:con|de|del|una?|y|la|el)) (?=(?:ant[ií]geno|creatinina|orina completa|examen de|urocultivo|ecograf[ií]a|uroflujometr[ií]a|cistoscop[ií]a|hemograma|glicemia|perfil|radiograf[ií]a|audiometr[ií]a|esc[aá]ner|resonancia)(?!\p{L}))/giu
@@ -183,7 +187,9 @@ const COMPLAINTS = [
   {
     known: /cuesta empezar|esper|salga/,
     find: ({ said }) =>
-      /\b(quedo|esper\w+)\b.*\b(que )?(salga|empiece)\b/.test(said) ? 'Le cuesta empezar a orinar' : null,
+      /\b(quedo|esper(o|ar|ando)|demora|cuesta)\b.*\b(salga|salir|empiece|empezar)\b/.test(said)
+        ? 'Le cuesta empezar a orinar'
+        : null,
   },
   {
     known: /vaci/,
@@ -207,7 +213,7 @@ const COMPLAINTS = [
   },
 ]
 
-export function rescue(texts, lines) {
+export function rescue(texts, lines, questions = []) {
   const topics = topicsOf(lines)
   const found = []
   /** Lo que ya está en la anamnesis, contando lo que se acaba de rescatar. */
@@ -232,6 +238,9 @@ export function rescue(texts, lines) {
     const said = fold(line)
     const before = fold(lines[index - 1] ?? '')
     const after = fold(lines[index + 1] ?? '')
+    /** La última pregunta, aunque entre medio alguien se haya corregido. */
+    const last = lines.findLastIndex((other, at) => at < index && other)
+    const question = questions[last] ? fold(lines[last]) : ''
 
     for (const drug of drugsIn(line)) {
       if (somewhere(drug) || STOPPED.test(said) || /alergic|alergia (a|al)\b/.test(said)) continue
@@ -272,10 +281,9 @@ export function rescue(texts, lines) {
         .replace(/^me (hice|hicieron) (una |la )?/i, '')
         .replace(/^me /i, 'le ')
       const topics = contentOf(answer).filter(
-        (word) => !/^(sacaron|operaron|operacion|operad[oa]|\d+)$/.test(word),
+        (word) => !/^(sacaron|operaron|pusieron|instalaron|operacion|operad[oa]|\d+)$/.test(word),
       )
-      if (topics.length && !topics.some((word) => has('enfermedades', word)))
-        found.push({ id: 'enfermedades', answer })
+      if (topics.length && !has('enfermedades', topics[0])) found.push({ id: 'enfermedades', answer })
     }
 
     const operation = from(line, OPERATIONS)
@@ -287,7 +295,8 @@ export function rescue(texts, lines) {
     // "Tengo hipotiroidismo", "soy hipertenso": una enfermedad de siempre no se puede perder.
     for (const [chronic] of said.matchAll(new RegExp(CHRONIC, 'g')))
       if (
-        (/\b(tengo|soy|sufro)\b/.test(said) || topics[index] === 'disease') &&
+        (/\b(tengo|soy|sufro|(tomo|uso) .* (por|para) (el|la))\b/.test(said) ||
+          topics[index] === 'disease') &&
         !/\bmi (?!s)\w+ (es|tiene|era|tenia|tuvo)\b/.test(said) &&
         !new RegExp(`\\bno (\\w+ ){0,2}${chronic}`).test(said) &&
         !['enfermedades', 'anamnesis', 'hipotesis'].some((id) => has(id, chronic))
@@ -333,10 +342,14 @@ export function rescue(texts, lines) {
         })
     }
 
-    if (/\bno fumo\b/.test(said) && !has('anamnesis', 'fuma'))
+    if (
+      (/\bno fumo\b/.test(said) ||
+        (/^(y )?fuma\b/.test(said) && /^(no|nunca|jamas)\b(?!.*\b(deje|antes|ya)\b)/.test(after))) &&
+      !has('anamnesis', 'fuma')
+    )
       found.push({ id: 'anamnesis', answer: 'No fuma' })
 
-    for (const { known, find } of COMPLAINTS) {
+    for (const { known, find } of questions[index] ? [] : COMPLAINTS) {
       const earlier = fold(lines[index - 2] ?? '')
       const next = lines.slice(index + 1, index + 3).map(fold)
       const complaint = known.test(noted()) ? null : find({ line, said, before, earlier, next })
@@ -344,11 +357,19 @@ export function rescue(texts, lines) {
     }
 
     // Lo que el paciente contó con sus palabras y no quedó: va citado.
-    if (FIRST_PERSON.test(said) && !FAMILY_FIRST.test(said) && !SURGERY.test(said)) {
+    if (!questions[index] && FIRST_PERSON.test(said) && !FAMILY_FIRST.test(said) && !SURGERY.test(said)) {
       const clauses = line.split(/ (?:pero|y (?=me |tengo |ando )|porque) ?/i)
       for (const clause of clauses) {
         const symptom = SYMPTOMS.find(([pattern]) => pattern.test(fold(clause)))
         if (!symptom || symptom[0].test(noted())) continue
+        // "No me arde": lo negó, no lo cuenta.
+        const denied =
+          /^no (me|tengo|he|siento)\b/.test(fold(clause).trim()) &&
+          DENIABLE.find(([pattern]) => pattern.test(fold(clause)))
+        if (denied) {
+          found.push({ id: 'anamnesis', answer: `Niega ${denied[1]}` })
+          continue
+        }
         const told = clause
           .trim()
           .replace(/^\p{L}+ (?:no|nada)(?: tuve)? (?=el |la |pero |dolor |sangre |fiebre )/iu, '')
@@ -440,13 +461,48 @@ export function rescue(texts, lines) {
         found.push({ id: 'anamnesis', answer: `Niega ${name}` })
 
     // "¿Ha tenido fiebre?" "Sí, ayer 38."
-    const asked = /^s[ií] \p{L}/iu.test(line) ? DENIABLE.filter(([pattern]) => pattern.test(before)) : []
+    const asked = /^(?:\p{L}+ )?s[ií] \p{L}/iu.test(line)
+      ? DENIABLE.filter(([pattern]) => pattern.test(before))
+      : []
     if (asked.length === 1 && !FIRST_PERSON.test(before) && !asked[0][0].test(fold(texts.anamnesis ?? '')))
       found.push({
         id: 'anamnesis',
         answer: `${asked[0][1][0].toUpperCase()}${asked[0][1].slice(1)}: “${line}”`,
         quote: true,
+        longer: true,
       })
+
+    // "¿Tiene la nariz tapada?" "La derecha, siempre.": la molestia quedó en la pregunta.
+    if (
+      /^(solo |mas )?(a |de |en )?(la|el|las|los|ambos|ambas) (derech|izquierd|dos)/.test(said) &&
+      SYMPTOMS.some(
+        ([pattern]) =>
+          pattern.test(question) &&
+          !noted()
+            .split('. ')
+            .some((told) => pattern.test(told) && /derech|izquierd|ambos|los dos/.test(told)),
+      )
+    ) {
+      const topic = lines[last].replace(
+        /^(?:y )?(?:(?:tiene|siente|le|ha tenido|se le) )*(?:la |el |los |las )?/i,
+        '',
+      )
+      found.push({
+        id: 'anamnesis',
+        answer: `${topic[0].toUpperCase()}${topic.slice(1)}: “${line}”`,
+        quote: true,
+      })
+    }
+
+    // "¿Cuánto pesa?" "112."
+    const weight = /cuanto pesa/.test(question) && said.match(/\b\d{2,3}(,\d)?\b/)?.[0]
+    if (weight && !noted().includes(weight))
+      found.push({ id: 'anamnesis', answer: `Pesa ${weight} kilos`, longer: true })
+
+    // "Es la tercera vez este año."
+    const again = said.match(/\b(segunda|tercera|cuarta|quinta) vez\b/)?.[0]
+    if (again && !questions[index] && !noted().includes(again))
+      found.push({ id: 'anamnesis', answer: `Refiere: “${line}”`, quote: true })
 
     // "Sangre, una vez, en octubre": cuántas veces y cuándo.
     const counted = line.match(
@@ -472,16 +528,25 @@ export function rescue(texts, lines) {
     if (now && !`${fold(texts.motivo ?? '')} ${noted()}`.includes(fold(now[1])))
       found.push({ id: 'anamnesis', answer: now[0] })
 
-    for (const [pattern, known] of EXPLORATION) {
-      const finding = line.match(pattern)?.[0]
-      if (finding && !known.test(texts.anamnesis ?? ''))
-        found.push({ id: 'anamnesis', prefix: 'Examen físico: ', answer: finding })
+    // "Próstata de 40 gramos", "Tímpanos sanos": lo dice el médico, no el paciente.
+    for (const part of questions[index] || FIRST_PERSON.test(said) || /\bmi \w+/.test(said)
+      ? []
+      : line.split(BEFORE_ORGAN)) {
+      const organ = fold(part).match(EXAMINED)?.[1].split(' ')[0]
+      if (
+        organ &&
+        FINDING.test(fold(part)) &&
+        !DIAGNOSED.test(fold(part)) &&
+        !words(texts.anamnesis ?? '').some((word) => sameWord(word, organ))
+      )
+        found.push({ id: 'anamnesis', prefix: 'Examen físico: ', answer: part })
     }
 
     // De qué lado: se pierde fácil y cambia todo.
     const side = said.match(SIDE)?.[0]
     if (
       side &&
+      !questions[index] &&
       topics[index] !== 'other' &&
       ![...Object.values(texts), noted()].some((text) => fold(text).includes(side.split(' ')[1].slice(0, -1)))
     )

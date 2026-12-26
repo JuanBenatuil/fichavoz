@@ -23,7 +23,7 @@ test('escribe lo que se dijo, con puntos, y guarda de qué frase salió', () => 
     'nariz tapada hace dos semanas\n- fiebre un día, 38 y medio',
     talk('sinusitis'),
   )
-  assert.equal(field.text, 'Nariz tapada hace dos semanas. Fiebre un día, 38 y medio.')
+  assert.equal(field.text, 'Nariz tapada hace dos semanas. Fiebre un día, 38,5.')
   assert.deepEqual(field.sources, [1, 2, 3])
   assert.deepEqual(field.doubts, [])
 })
@@ -162,7 +162,7 @@ test('no pone como propio lo de un familiar, una alergia o un remedio que dejó'
 })
 
 test('si el médico se corrige al hablar, vale lo último', () => {
-  assert.equal(fixHearing('una al día por siete no por diez días'), 'una al día por diez días')
+  assert.equal(fixHearing('una al día por siete no por diez días'), 'una al día por 10 días')
   assert.equal(fixHearing('3 gotas no perdón 4 gotas'), '4 gotas')
   assert.equal(fixHearing('tuve 38 no dos días'), 'tuve 38 no dos días')
 })
@@ -175,7 +175,7 @@ test('rescata remedios, operaciones, tabaco, familiares y el control que la IA s
   const long = texts('larga')
   assert.equal(long.medicamentos, 'Losartán de 50 en la mañana\nAtorvastatina de 20 en la noche')
   assert.equal(long.familiares, 'Mamá: asmática\nHermano: pólipos en la nariz')
-  assert.match(long.tratamiento, /Levofloxacino de 500 una al día por diez días\./)
+  assert.match(long.tratamiento, /Levofloxacino de 500 una al día por 10 días\./)
   assert.match(long.indicaciones, /^Si le da fiebre alta .* urgencia\. Control en tres semanas\.$/)
   assert.equal(long.alergias, 'Amoxicilina')
   const heard = texts('ronquera-oida')
@@ -434,7 +434,7 @@ test('con la voz de verdad, lo que se oyó llega a la ficha', () => {
   for (const id of ['anamnesis', 'examenes', 'indicaciones', 'alergias', 'enfermedades', 'familiares'])
     assert.match(fields[id].text, must[id], id)
   for (const [id, wrong] of Object.entries(never)) assert.doesNotMatch(fields[id]?.text ?? '', wrong, id)
-  assert.match(doubts(fields.tratamiento).join('\n'), /^Tamsulosina de 0,4,? en la noche por 30 días$/)
+  assert.match(fields.tratamiento.text, /^Tamsulosina de 0,4,? en la noche por 30 días\.$/)
   assert.deepEqual(doubts(fields.medicamentos), ['Metformina de 850'])
 })
 
@@ -470,4 +470,53 @@ test('lo que contestó la IA con la voz de verdad queda completo y sin errores g
   assert.equal(fields.motivo.text, 'Se levanta a orinar en la noche.')
   for (const [id, right] of Object.entries(must)) assert.match(fields[id].text, right, id)
   for (const [id, wrong] of Object.entries(never)) assert.doesNotMatch(fields[id]?.text ?? '', wrong, id)
+})
+
+test('con puntuación: junta la condición con qué hacer, y no da por dicho lo que solo se preguntó', () => {
+  const lines = [
+    '¿Fiebre?',
+    'Dolor.',
+    '¿Enfermedades?',
+    'Ninguna.',
+    '¿Remedios?',
+    'Mi papá sí, toma warfarina por una arritmia.',
+    'Tomo poca agua.',
+    'Le dejo levofloxacino de quinientos, uno al día por siete días.',
+    'Si se le duerme la cara o no puede hablar.',
+    'Vaya a urgencia.',
+  ]
+  const { fields } = finish(
+    [
+      { id: 'anamnesis', answer: 'Fiebre\nDolor' },
+      { id: 'tratamiento', answer: 'DJ levofloxacino de quinientos, uno al día por siete días' },
+      { id: 'indicaciones', answer: 'Vaya a urgencia\nTomar poca agua' },
+      { id: 'medicamentos', answer: 'Warfarina por una arritmia' },
+      { id: 'familiares', answer: 'Papá: arritmia' },
+    ],
+    lines,
+  )
+  assert.doesNotMatch(fields.anamnesis?.text ?? '', /^(Fiebre|Dolor)|\. (Fiebre|Dolor)/)
+  assert.equal(fields.tratamiento.text, 'Levofloxacino de 500, uno al día por siete días.')
+  assert.doesNotMatch(fields.indicaciones.text, /agua/)
+  assert.doesNotMatch(fields.medicamentos?.text ?? '', /warfarina/i)
+  assert.match(fields.familiares.text, /Papá: arritmia/)
+  const { lines: understood } = repairTalk(lines)
+  assert.equal(understood[9], 'Si se le duerme la cara o no puede hablar, vaya a urgencia.')
+})
+
+test('corrige exámenes y frases médicas mal oídas sin tocar las que se parecen', () => {
+  const { lines } = repairTalk([
+    'Le pido una ecografía renal y vesico porostática.',
+    'Es un códico renal.',
+    'No tengo diabetes ni hipertensión.',
+    '¿Toma anticoagulantes?',
+    'No, piscina no por dos semanas.',
+  ])
+  assert.deepEqual(lines, [
+    'Le pido una ecografía renal y vesicoprostática.',
+    'Es un cólico renal.',
+    'No tengo diabetes ni hipertensión.',
+    '¿Toma anticoagulantes?',
+    'No, piscina no por dos semanas.',
+  ])
 })

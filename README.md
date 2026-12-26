@@ -16,11 +16,11 @@ conviene usarla con pacientes reales.
 - **Desconfía de la IA.** Cada dato se compara con lo que se dijo. Las negaciones, remedios, dosis, alergias o diagnósticos que nadie dijo no se escriben: quedan como duda, y el médico los agrega con un botón si son correctos.
 - **Entiende a quien se corrige.** De “dos veces, más bien cinco” queda cinco, se diga como se diga, y lo que toma o tiene otra persona no se le anota al paciente.
 - **Corrige lo mal oído.** “Nasofiroscopia” pasa a ser nasofibroscopía. Un remedio que no reconoce no se escribe: propone el más parecido y pide confirmarlo.
-- **Conoce el vocabulario.** La voz recibe una lista de remedios, diagnósticos y exámenes de urología y otorrino, y usa el mejor nivel de reconocimiento que ofrezca el computador.
+- **Conoce el vocabulario.** Las dos voces reciben una lista de remedios, diagnósticos y exámenes de urología y otorrino, para inclinarse hacia esas palabras.
 - **Llena también las listas.** Alergias, enfermedades, antecedentes familiares y medicamentos se agregan sin repetir lo que ya estaba.
 - **Muestra de dónde salió.** Bajo cada campo está la frase original, y en la conversación se destaca lo que no quedó en ningún campo.
 - **Muestra la prueba completa.** Un botón copia una sola imagen, o un texto, con los campos, las dudas y la conversación. Queda en el portapapeles del computador.
-- **Transcribe en el equipo.** Usa el reconocimiento de voz local de Chrome. Si el computador no puede, lo dice y no escucha: nunca recurre a la nube.
+- **Transcribe en el equipo.** Tiene dos voces, y ninguna envía el audio. La precisa pone comas y signos de pregunta, y se descarga una sola vez con un botón (660 MB). Mientras no esté, usa el reconocimiento local de Chrome. Si el computador no puede con ninguna, lo dice y no escucha.
 - **Escribe al terminar de grabar.** Quien prefiera revisar antes puede desmarcar esa opción y pasar el borrador con un botón.
 - **Funciona sin internet.** El borrador queda guardado en el computador hasta que se borra, y se pasa a la ficha cuando esta vuelva a cargar.
 
@@ -49,6 +49,16 @@ cuadros empatan, no escribe. Los rótulos están en [`extension/fields.js`](exte
 
 Para actualizar, reemplaza el contenido de esa carpeta y aprieta **Recargar la extensión** en el panel, dentro de “Comprobar que todo funciona”. Necesita Chrome 150 o posterior.
 
+## La voz precisa
+
+Es [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), de NVIDIA, en la
+[versión comprimida de istupakov](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx). Corre en el procesador
+con ONNX Runtime Web, sin tarjeta gráfica, y pide 8 GB de memoria.
+
+La extensión corta el audio en las pausas, transcribe cada tramo apenas termina y sigue varias versiones de cada frase
+a la vez, para preferir las que tienen palabras del vocabulario médico. El modelo se comprueba con su huella SHA-256
+antes de usarlo y se libera de la memoria al detener la grabación, porque la IA que ordena también la necesita.
+
 ## Desarrollo
 
 ```bash
@@ -59,7 +69,7 @@ npm run demo       # probarla a mano, sin Philaxmed
 npm run zip        # dist/fichavoz-<versión>.zip
 ```
 
-JavaScript sin compilar ni dependencias en la extensión. Las pruebas usan una voz y una IA
+JavaScript sin compilar. La única dependencia de la extensión es ONNX Runtime Web, incluida en `extension/voice/runtime/`. Las pruebas usan una voz y una IA
 simuladas: la calidad real depende del computador y del micrófono. Las consultas inventadas para probar la IA de
 verdad están en [`tests/consultas.js`](tests/consultas.js).
 
@@ -67,4 +77,6 @@ verdad están en [`tests/consultas.js`](tests/consultas.js).
 
 Proyecto independiente, sin relación con Philaxmed. La letra es
 [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next), con licencia
-[OFL](extension/fonts/LICENSE.txt).
+[OFL](extension/fonts/LICENSE.txt). El modelo de voz es de NVIDIA, con licencia
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), y [ONNX Runtime](https://github.com/microsoft/onnxruntime)
+es de Microsoft, con licencia [MIT](extension/voice/runtime/LICENSE.txt).

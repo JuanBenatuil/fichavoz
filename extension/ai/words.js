@@ -1,6 +1,7 @@
 /** Palabras: cómo se comparan, qué términos se oyen mal y cuáles son delicados. No conoce la ficha. */
 
-import { CONDITIONS, DRUGS, MISHEARD, OTHER_TERMS } from './vocabulary.js'
+import { writeNumbers } from './numbers.js'
+import { CONDITIONS, DRUGS, MISHEARD, OTHER_TERMS, PHRASES } from './vocabulary.js'
 
 export const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
@@ -79,9 +80,13 @@ export function guessDrug(text) {
   return best
 }
 
+/** "Anticoagulantes" y "kinesióloga" están bien dichas: solo cambian de género o de número. */
+const isSameStem = (word, term) =>
+  /[aeo]s?$/.test(fold(word)) && fold(word).replace(/[aeo]?s?$/, '') === fold(term).replace(/[aeo]?s?$/, '')
+
 /** Corrige lo que el reconocimiento de voz suele oír mal: términos médicos "la veo" en una palabra, y lo que se corrigió al hablar. */
 export function fixHearing(line) {
-  const meant = MISHEARD.reduce((text, [pattern, word]) => text.replace(pattern, word), line)
+  const meant = MISHEARD.reduce((text, [pattern, word]) => text.replace(pattern, word), writeNumbers(line))
   return (
     CORRECTIONS.reduce((text, pattern) => text.replace(pattern, ''), meant)
       // "Cero coma 4" es una dosis.
@@ -98,23 +103,70 @@ export function fixHearing(line) {
         if (FOLDED_TERMS.has(joined)) return FOLDED_TERMS.get(joined)
         return joined.length >= 12 && !FOLDED_TERMS.has(fold(b)) ? (termFor(a + b) ?? pair) : pair
       })
-      .replace(/\p{L}{7,}/gu, (word) => termFor(word) ?? word)
+      .replace(/\p{L}{7,}/gu, (word) => {
+        const term = termFor(word)
+        return term && !isSameStem(word, term) ? term : word
+      })
   )
 }
 
 /** Como suena: la voz parte y confunde letras parecidas ("tan solo osina" es "tamsulosina"). */
 const soundOf = (text) =>
   fold(text)
-    .replace(/\s+/g, '')
+    .replace(/[^a-zñ\d]+/g, '')
     .replace(/h/g, '')
-    .replace(/m(?=[bcdfgklnpqrstvz])/g, 'n')
+    .replace(/m(?=[bcdfgklnpqrstvz]|$)/g, 'n')
     .replace(/v/g, 'b')
     .replace(/z|c(?=[ei])/g, 's')
     .replace(/qu|k/g, 'c')
     .replace(/y|ll/g, 'i')
     .replace(/u/g, 'o')
     .replace(/(.)\1+/g, '$1')
-const DRUG_SOUNDS = DRUGS.filter((drug) => drug.length > 7).map((drug) => [drug, soundOf(drug)])
+const DRUG_SOUNDS = DRUGS.filter((drug) => drug.length > 6).map((drug) => [drug, soundOf(drug)])
+
+/** Exámenes, diagnósticos y frases hechas: se corrigen sin preguntar. */
+const TERM_SOUNDS = [...CONDITIONS, ...OTHER_TERMS, ...PHRASES]
+  .filter((term) => term.length > 9)
+  .map((term) => [term, soundOf(term)])
+
+const LITTLE =
+  /^(el|la|los|las|un|una|unos|unas|de|del|al|a|y|e|o|ni|en|por|para|con|sin|que|si|no|es|se|le|lo|su|mi)$/
+
+/** También en plural: "anticoagulantes". */
+const isTerm = (word) => [/$/, /s$/, /es$/].some((ending) => FOLDED_TERMS.has(word.replace(ending, '')))
+
+/** "Vesico porostática", "acidoscopia", "códico renal". */
+export function repairTerms(line) {
+  const parts = line.split(' ')
+  let best = null
+  for (let start = 0; start < parts.length; start++)
+    for (let end = start + 1; end <= Math.min(parts.length, start + 3); end++) {
+      const said = parts.slice(start, end).join(' ')
+      const sound = soundOf(said)
+      if (sound.length < 9 || /[,.;:?!] /.test(said) || drugsIn(said).length) continue
+      const heard = words(said)
+      if (end - start === 1 && isTerm(heard[0])) continue
+      if (LITTLE.test(heard[0]) || LITTLE.test(heard.at(-1))) continue
+      // "El tabique está desviado" no es una frase mal oída.
+      if (heard.some((word) => /^(esta|estan|muy|no|sin|parece)$/.test(word))) continue
+      const known = heard.filter(isTerm)
+      for (const [term, target] of TERM_SOUNDS) {
+        const count = term.split(' ').length
+        const allowed = sound.slice(-7) === target.slice(-7) ? 3 : target.length >= 11 ? 2 : 1
+        if (Math.abs(sound.length - target.length) > allowed) continue
+        // Partida en más o menos palabras, o con el comienzo cambiado: el final tiene que calzar.
+        if (sound.slice(-5) !== target.slice(-5)) continue
+        // Lo que ya se oyó bien no se pierde.
+        if (known.length && (count === 1 || !known.every((word) => words(term).includes(word)))) continue
+        const away = distance(sound, target)
+        if (!away && end - start === count) continue
+        if (away <= allowed && away < (best?.away ?? 9)) best = { start, end, term, away }
+      }
+    }
+  if (!best) return line
+  const [closing] = parts[best.end - 1].match(/[.,;:?!]*$/)
+  return repairTerms([...parts.slice(0, best.start), best.term + closing, ...parts.slice(best.end)].join(' '))
+}
 
 /** "Por mina de 850": solo se oyó el final de "metformina". Con la dosis al lado, se puede preguntar. */
 function drugEnding(parts) {
@@ -132,6 +184,9 @@ function drugEnding(parts) {
   return null
 }
 
+/** Cuántos sonidos pueden cambiar, según el largo del remedio y en cuántas palabras se oyó. */
+const tolerated = (length, count) => (length >= 12 ? 3 : length >= 9 ? 2 : length >= 8 && count > 1 ? 1 : 0)
+
 /**
  * Junta los remedios que la voz partió en varias palabras. Los que quedan lejos se anotan en `heard`:
  * sirven para entender la frase, pero los confirma el médico.
@@ -143,30 +198,32 @@ export function repairDrugs(line, heard) {
     for (let end = start + 1; end <= Math.min(parts.length, start + 4); end++) {
       const said = parts.slice(start, end).join(' ')
       const sound = soundOf(said)
-      if (sound.length < 7 || drugsIn(said).length || (end === start + 1 && FOLDED_TERMS.has(fold(said))))
+      if (
+        /[,.;:?!] /.test(said) ||
+        sound.length < 7 ||
+        drugsIn(said).length ||
+        (end === start + 1 && FOLDED_TERMS.has(fold(said)))
+      )
         continue
       for (const [drug, target] of DRUG_SOUNDS) {
-        const allowed =
-          end - start > 1
-            ? target.length >= 12
-              ? 3
-              : target.length >= 9
-                ? 1
-                : 0
-            : target.length >= 10
-              ? 2
-              : target.length >= 9
-                ? 1
-                : 0
-        if (Math.abs(sound.length - target.length) > allowed || sound.slice(-4) !== target.slice(-4)) continue
+        const allowed = tolerated(target.length, end - start)
+        if (Math.abs(sound.length - target.length) > allowed) continue
+        // Con el final distinto suele ser otro remedio, o ninguno.
+        if (sound.slice(-3) !== target.slice(-3)) continue
         const away = distance(sound, target)
-        if (away <= allowed && away < (best?.away ?? 9)) best = { start, end, said, drug, away }
+        const score = away / target.length ** 2
+        if (away <= allowed && score < (best?.score ?? 1)) best = { start, end, said, drug, away, score }
       }
     }
   best ??= drugEnding(parts)
   if (!best) return line
-  if (best.away > 1) heard.set(fold(best.drug), best.said)
-  const fixed = [...parts.slice(0, best.start), best.drug, ...parts.slice(best.end)].join(' ')
+  // Casi igual y con su dosis al lado: se entiende.
+  const isClear =
+    best.away <= 1 ||
+    (best.away / best.drug.length < 0.2 && /^de \d/.test(parts.slice(best.end, best.end + 2).join(' ')))
+  if (!isClear) heard.set(fold(best.drug), best.said)
+  const [closing] = parts[best.end - 1].match(/[.,;:?!]*$/)
+  const fixed = [...parts.slice(0, best.start), best.drug + closing, ...parts.slice(best.end)].join(' ')
   return repairDrugs(fixed, heard)
 }
 

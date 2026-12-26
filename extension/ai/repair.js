@@ -5,7 +5,7 @@
  * Solo quita o reordena palabras que se dijeron. Devuelve la misma cantidad de frases, para poder citarlas.
  */
 import { CHRONIC, CONDITIONS, EXAMS } from './vocabulary.js'
-import { drugsIn, fixHearing, fold, numberOf, repairDrugs } from './words.js'
+import { drugsIn, fixHearing, fold, numberOf, repairDrugs, repairTerms } from './words.js'
 
 const UNITS = {
   time: /^(dias?|semanas?|mes(es)?|anos?|horas?|minutos?|segundos?)$/,
@@ -225,6 +225,26 @@ function toLines(tokens, count) {
   )
 }
 
+/** La frase es una pregunta: que se nombre algo ahí no significa que el paciente lo tenga. */
+export const isQuestion = (line) => /\?$/.test(line.trim())
+
+/** "En septiembre." "No, en octubre.": el punto separó la corrección de lo que corrige. */
+function joinCorrections(lines) {
+  lines.forEach((line, index) => {
+    const before = lines[index - 1]
+    if (!before || !line || isQuestion(before) || isQuestion(line)) return
+    const tokens = toTokens([before, line])
+    const start = tokens.findIndex((token) => token.line === 1)
+    const connector = connectorAt(tokens, start)
+    if (!connector || !/[,.]$/.test(tokens[connector.end - 1].word)) return
+    const nearest = itemsBefore(tokens, connector).filter(({ gap }) => gap <= 2)
+    if (!nearest.some((item) => itemAfter(tokens, { ...connector, strong: false }, item))) return
+    lines[index] = `${before.replace(/[.,…]+$/, ',')} ${line}`
+    lines[index - 1] = ''
+  })
+  return lines
+}
+
 function resolveCorrections(lines) {
   let tokens = toTokens(lines)
   for (let round = 0; round < 60; round++) {
@@ -245,7 +265,10 @@ const NOT_MINE = [
     `(?<!\\p{L})(?:y )?mi ${OTHERS} (?:también )?(?:toma|usa|tiene|tuvo|tomaba|se oper[oó]|la operaron|lo operaron)(?!\\p{L})${UNTIL_ME}`,
     'giu',
   ),
-  new RegExp(`(?<!\\p{L})(?:y )?mi ${FAMILY} (?:también )?(?:toma|usa|tomaba)(?!\\p{L})${UNTIL_ME}`, 'giu'),
+  new RegExp(
+    `(?<!\\p{L})(?:(?:y )?(?:mi|su|el|la)|y) ${FAMILY},? (?:también,? |sí,? |igual )?(?:toma|usa|tomaba)(?!\\p{L})${UNTIL_ME}`,
+    'giu',
+  ),
 ]
 /** "De la vesícula. Ay, no, esa fue mi señora": lo anterior era de otra persona. */
 const WAS_OTHERS =
@@ -265,9 +288,19 @@ const NEAR_OTHERS = new RegExp(
 const dropNearOthers = (line) =>
   line.replace(NEAR_OTHERS, (said) => (OPERATED.test(fold(said)) || drugsIn(said).length ? '' : said))
 
+/** "Mi papá toma warfarina por una arritmia": el remedio no es del paciente, pero la enfermedad es un antecedente. */
+const onlyDisease = (told) => {
+  const relative = told.match(new RegExp(FAMILY, 'iu'))?.[0]
+  const disease = told.match(/ (?:por|para) ((?:una? |el |la |su )\p{L}{4,}.*)$/iu)?.[1]
+  return relative && disease ? `mi ${relative} tiene ${disease}` : ''
+}
+
 function dropOthers(lines) {
   return lines.map((line, index) => {
-    let own = NOT_MINE.reduce((text, pattern) => text.replace(pattern, ''), line).replace(IS_OTHERS, '')
+    let own = NOT_MINE.reduce((text, pattern) => text.replace(pattern, onlyDisease), line).replace(
+      IS_OTHERS,
+      '',
+    )
     own = dropNearOthers(own)
     const [whole, before] = own.match(WAS_OTHERS) ?? []
     if (whole) {
@@ -337,13 +370,37 @@ function lastDurationWins(lines) {
   })
 }
 
+/** "Si se le duerme la cara o no puede hablar." "Vaya a urgencia.": la condición y qué hacer van juntas. */
+function joinAdvice(lines) {
+  lines.forEach((line, index) => {
+    const before = lines[index - 1] ?? ''
+    if (
+      !/^(y |pero )?si (se|le|no|tiene|hay|sigue|aparece|siente|sangra|vuelve|sube|empeora)\b/.test(
+        fold(before),
+      )
+    )
+      return
+    if (
+      isQuestion(before) ||
+      ADVISED.test(fold(before)) ||
+      !new RegExp(`^${ADVISED.source}`).test(fold(line))
+    )
+      return
+    lines[index] = `${before.replace(/[.,…]+$/, ',')} ${line[0].toLowerCase()}${line.slice(1)}`
+    lines[index - 1] = ''
+  })
+  return lines
+}
+const ADVISED =
+  /(?:se )?(?:va|vaya|venga|vuelva|parta|llame|llameme|consulte|acuda|avise|aviseme|tome|suspenda|me (?:lo|la) trae|a urgencia|directo|de inmediato)\b/
+
 /** "Una hernia inguinal." "2016": la voz cortó el año. */
 const joinYears = (lines) => {
   lines.forEach((line, index) => {
-    const [whole, year] = line.match(/^(?:(?:el|en) )?((?:19|20)\d\d)(?!\d) ?/) ?? []
+    const [whole, year] = line.match(/^(?:(?:el|en) )?((?:19|20)\d\d)(?!\d)[.,]? ?/i) ?? []
     const before = lines[index - 1] ?? ''
     if (!whole || !OPERATED.test(fold(before)) || /\b(19|20)\d\d\b/.test(before)) return
-    lines[index - 1] = `${before} el ${year}`
+    lines[index - 1] = `${before.replace(/[.,]$/, '')} el ${year}`
     lines[index] = line.slice(whole.length)
   })
   return lines
@@ -380,14 +437,31 @@ const clean = (line) =>
     .replace(/ {2,}/g, ' ')
     .trim()
 
+/** Sin puntuación, para reconocer frases sin importar dónde puso las comas la voz. */
+const plain = (line) =>
+  line
+    .replace(/[¿?¡!…"]/g, '')
+    .replace(/[,;:.](?!\d)/g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .trim()
+
 /**
  * @param {string[]} spoken
- * @returns {{ lines: string[], heard: Map<string, string> }} `heard`: remedios que se adivinaron, y qué se oyó
+ * @returns {{ lines: string[], plain: string[], asked: boolean[], heard: Map<string, string> }}
+ *   `plain`: sin puntuación. `asked`: es una pregunta. `heard`: remedios que se adivinaron, y qué se oyó
  */
 export function repairTalk(spoken) {
   const heard = new Map()
-  const known = joinYears(spoken.map((line) => repairDrugs(fixHearing(line), heard)))
-  const steps = [dropCancelled, resolveCorrections, dropOthers, dropCancelled, lastDurationWins]
+  const known = joinYears(spoken.map((line) => repairDrugs(repairTerms(fixHearing(line)), heard)))
+  const steps = [
+    joinCorrections,
+    dropCancelled,
+    resolveCorrections,
+    dropOthers,
+    dropCancelled,
+    joinAdvice,
+    lastDurationWins,
+  ]
   const lines = steps.reduce((said, step) => step([...said]), known).map(clean)
   // Un adjetivo suelto termina el examen de la frase anterior: "ecografía renal" "y prostática".
   lines.forEach((line, index) => {
@@ -401,5 +475,5 @@ export function repairTalk(spoken) {
       lines[index] = ''
     }
   })
-  return { lines, heard }
+  return { lines, plain: lines.map(plain), asked: lines.map(isQuestion), heard }
 }
