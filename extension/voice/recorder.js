@@ -115,6 +115,8 @@ export function startRecorder({ lang, quality, stream, chosen, onInterim, onFina
   return {
     /** La voz está usando el vocabulario médico. */
     usesHints: () => useHints,
+    /** Tramos por transcribir: Chrome va al día. */
+    pending: () => 0,
     /** Termina y entrega lo último que se dijo antes de avisar por `onStop`. */
     stop() {
       wanted = false
