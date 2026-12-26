@@ -24,6 +24,6 @@ async function call(method, ...args) {
   }
 }
 
-export const readPage = () => call('read', FIELDS)
-export const fillPage = (texts, patient) => call('fill', FIELDS, texts, patient)
+export const readPage = (written) => call('read', FIELDS, written)
+export const fillPage = (texts, written, patient) => call('fill', FIELDS, texts, written, patient)
 export const diagnosePage = () => call('diagnose', FIELDS)

@@ -153,6 +153,29 @@ body {
   resize: none;
 }
 
+/* El borrador para leer: el mismo listado, sin cajas ni controles. */
+.field__read {
+  display: none;
+  margin-top: 2px;
+  font-size: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.field__read.is-empty {
+  color: var(--muted);
+  font-size: 13px;
+}
+.is-reviewing .field__read {
+  display: block;
+}
+.is-reviewing .field {
+  border-left-color: transparent;
+}
+.is-reviewing :is(.voice, .help, .field__text, .actions__auto, .actions__row--edit),
+body:not(.is-reviewing) .actions__row--review {
+  display: none;
+}
+
 .help {
   padding: 0 16px;
   border-bottom: 1px solid var(--border);
@@ -203,6 +226,21 @@ body {
 }
 .actions__outcome:not(:empty) {
   margin-bottom: 10px;
+}
+.actions__auto {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.actions__auto input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--primary);
 }
 .actions__row {
   display: flex;

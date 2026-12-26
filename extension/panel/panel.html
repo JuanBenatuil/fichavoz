@@ -13,6 +13,10 @@
       <p id="chart-detail" class="chart__detail"></p>
     </header>
 
+    <section id="review" class="notice" role="alert" hidden>
+      <p><b>Revisa todos los campos antes de terminar la consulta.</b> <span id="review-detail"></span></p>
+    </section>
+
     <section id="mismatch" class="notice" role="alert" hidden>
       <p id="mismatch-text"></p>
       <div class="notice__actions">
@@ -22,7 +26,7 @@
     </section>
 
     <section class="voice" aria-label="Dictado">
-      <button id="record" class="button button--record" type="button">
+      <button id="record" class="button button--record" type="button" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="9" y="3" width="6" height="11" rx="3" />
           <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
@@ -67,10 +71,18 @@
 
     <footer class="actions">
       <p id="outcome" class="actions__outcome" role="status"></p>
+      <label class="actions__auto">
+        <input id="auto" type="checkbox" />
+        Escribir en la ficha al terminar de grabar
+      </label>
       <p id="hint" class="actions__outcome">
         Revisa antes: Philaxmed guarda automáticamente lo que pasa a la ficha.
       </p>
-      <div class="actions__row">
+      <div class="actions__row actions__row--review">
+        <button id="edit" class="button" type="button">Seguir editando</button>
+        <button id="reviewed" class="button button--primary" type="button">Ya revisé todo</button>
+      </div>
+      <div class="actions__row actions__row--edit">
         <button id="clear" class="button" type="button">Borrar borrador</button>
         <button id="fill" class="button button--primary" type="button">Rellenar la ficha</button>
       </div>
@@ -84,6 +96,7 @@
           <button class="field__copy" type="button" hidden>Copiar</button>
         </div>
         <textarea class="field__text" rows="1" maxlength="8000"></textarea>
+        <p class="field__read"></p>
       </section>
     </template>
   </body>

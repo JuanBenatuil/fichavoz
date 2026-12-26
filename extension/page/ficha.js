@@ -1,7 +1,7 @@
 /**
  * Se inyecta en la pestaña de Philaxmed. Lee la estructura de la ficha y escribe en ella.
  * Nunca hace clic en nada: terminar la consulta es siempre del médico. Ojo: Philaxmed guarda por su
- * cuenta lo que se escribe en la ficha, así que `fill` solo corre cuando el médico lo pide.
+ * cuenta lo que se escribe en la ficha, así que lo escrito queda guardado.
  *
  * Los campos de Philaxmed no tienen `id` ni `name`, así que se ubican por su rótulo visible.
  */
@@ -17,9 +17,6 @@
   /** Rótulos que no dicen qué campo es: se sigue buscando más arriba. */
   const GENERIC_TITLES = new Set(['', 'texto', 'detalle', 'descripcion', 'comentario'])
   const MAX_CLIMB = 10
-
-  /** Lo que escribió la extensión en cada cuadro: mientras siga igual, se puede corregir. */
-  const written = new WeakMap()
 
   const clean = (text) => text.replace(/\s+/g, ' ').trim()
   const fold = (text) =>
@@ -91,7 +88,7 @@
   }
 
   /** Un cuadro por campo: el que tiene el rótulo más cerca. Si hay empate, no se elige ninguno. */
-  function findBoxes(root, fields) {
+  function findBoxes(root, fields, written) {
     const found = new Map(fields.map((field) => [field.id, []]))
     for (const box of visible('textarea', root)) {
       if (box.closest(`${NEW_CONSULTATION}, ${PAST_CONSULTATION}`) !== root || box.closest(PERMANENT))
@@ -106,21 +103,25 @@
           .sort((a, b) => a.depth - b.depth)
         if (!first) return [id, { state: candidates.length ? 'locked' : 'missing' }]
         if (first.depth === second?.depth) return [id, { state: 'missing' }]
-        return [id, { box: first.box, state: boxState(first.box) }]
+        return [id, { box: first.box, state: boxState(first.box, written[id]) }]
       }),
     )
   }
 
-  function boxState(box) {
-    if (box.value.trim() === '' || written.get(box) === box.value) return 'free'
-    return 'occupied'
+  /** `ours`: sigue tal como lo escribió la extensión, así que se puede corregir sin pisar al médico. */
+  function boxState(box, ourText) {
+    if (box.value.trim() === '') return 'empty'
+    return ourText !== undefined && sameText(box.value, ourText) ? 'ours' : 'occupied'
   }
 
-  /** Qué hay en pantalla. No devuelve nada de lo escrito en la ficha. */
-  function read(fields) {
+  /**
+   * Qué hay en pantalla. No devuelve nada de lo escrito en la ficha.
+   * @param {Record<string, string>} written lo que la extensión ya escribió en esta consulta, por campo
+   */
+  function read(fields, written) {
     const { view, patient, root } = readView()
     const states = root
-      ? Object.fromEntries([...findBoxes(root, fields)].map(([id, f]) => [id, f.state]))
+      ? Object.fromEntries([...findBoxes(root, fields, written)].map(([id, f]) => [id, f.state]))
       : {}
     return { view, patient, fields: states }
   }
@@ -133,19 +134,19 @@
   }
 
   /**
-   * Escribe los textos en los campos libres y relee cada uno para confirmar.
+   * Escribe los textos en los campos vacíos o propios y relee cada uno para confirmar.
    * @returns {Promise<{ error?: 'view' | 'patient', results: Record<string, string> }>}
    */
-  async function fill(fields, texts, expectedPatient) {
+  async function fill(fields, texts, written, expectedPatient) {
     const { view, patient, root } = readView()
     if (view !== 'new') return { error: 'view', results: {} }
     if (patient !== expectedPatient) return { error: 'patient', results: {} }
 
-    const boxes = findBoxes(root, fields)
+    const boxes = findBoxes(root, fields, written)
     const results = {}
     for (const [id, text] of Object.entries(texts)) {
       const { box, state } = boxes.get(id)
-      if (state !== 'free') results[id] = state
+      if (state !== 'empty' && state !== 'ours') results[id] = state
       else if (box.maxLength > 0 && text.length > box.maxLength) results[id] = 'too-long'
       else {
         write(box, text)
@@ -157,8 +158,7 @@
     await new Promise((resolve) => setTimeout(resolve, 300))
     for (const id of Object.keys(results).filter((key) => results[key] === 'filled')) {
       const { box } = boxes.get(id)
-      if (box.isConnected && sameText(box.value, texts[id])) written.set(box, box.value)
-      else results[id] = 'changed'
+      if (!box.isConnected || !sameText(box.value, texts[id])) results[id] = 'changed'
     }
     return { results }
   }

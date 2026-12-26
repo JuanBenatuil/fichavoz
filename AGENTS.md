@@ -7,7 +7,7 @@ La usan médicos en consulta. Es una herramienta aparte de [SisMed](https://gith
 
 1. **El repositorio es público.** Nada de datos de pacientes, capturas de Philaxmed ni HTML copiado de ahí. Para probar está `demo/index.html`, con datos inventados.
 2. **La voz no sale del computador.** Siempre `processLocally: true`; si el equipo no puede, se avisa y no se escucha.
-3. **La extensión nunca hace clic en la página**, y solo escribe cuando el médico aprieta "Rellenar la ficha". Philaxmed guarda la consulta por su cuenta, así que lo escrito en la ficha se trata como guardado.
+3. **La extensión nunca hace clic en la página**, y solo escribe cuando el médico detiene la grabación o aprieta "Rellenar la ficha". Philaxmed guarda la consulta por su cuenta, así que lo escrito se trata como guardado: después de escribir, siempre se pide revisar. Terminar la consulta es del médico.
 4. **Ante la duda, no escribe.** Solo en una consulta nueva, del paciente esperado, en campos vacíos (o que escribió ella misma), y releyendo después.
 5. **No es un producto de Philaxmed** y no se presenta como tal.
 

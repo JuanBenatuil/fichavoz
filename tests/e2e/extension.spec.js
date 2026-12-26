@@ -88,9 +88,23 @@ const box = (page, name) => page.locator(`[data-test=${name}]`)
 const field = (panel, name) => panel.getByLabel(name, { exact: true })
 const say = (panel, text, isFinal) => panel.evaluate(([t, f]) => globalThis.say(t, f), [text, isFinal])
 
-test('dicta por campos y rellena la ficha sin tocar ningún botón', async ({ chart, panel }) => {
-  await expect(panel.getByRole('heading', { level: 1 })).toHaveText('Paciente Ficticia Uno')
+const reviewFirst = (panel) => panel.getByLabel('Escribir en la ficha al terminar de grabar').uncheck()
+const record = async (panel, ...phrases) => {
   await panel.getByRole('button', { name: 'Grabar' }).click()
+  await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
+  for (const phrase of phrases) await say(panel, phrase)
+  await panel.getByRole('button', { name: 'Detener' }).click()
+}
+
+test('al terminar de grabar escribe en la ficha y pide revisar, sin tocar ningún botón', async ({
+  chart,
+  context,
+  panel,
+}) => {
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText('Paciente Ficticia Uno')
+  const clicksBefore = await chart.evaluate(() => window.clicks.length)
+  await panel.getByRole('button', { name: 'Grabar' }).click()
+  await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
   await say(panel, 'motivo de cons', false)
   await expect(panel.locator('#live')).toHaveText('motivo de cons')
   await say(panel, 'motivo de consulta dolor de oído')
@@ -101,23 +115,92 @@ test('dicta por campos y rellena la ficha sin tocar ningún botón', async ({ ch
   await panel.screenshot({ path: 'test-results/grabando.png' })
   await panel.getByRole('button', { name: 'Detener' }).click()
 
-  expect(await box(chart, 'motivo').inputValue()).toBe('') // Nada pasa a la ficha hasta apretar Rellenar.
-  await expect(panel.getByText('Philaxmed guarda automáticamente lo que pasa a la ficha')).toBeVisible()
-  const clicksBefore = await chart.evaluate(() => window.clicks.length)
-  await panel.getByRole('button', { name: 'Rellenar la ficha' }).click()
-  await expect(panel.getByRole('status')).toHaveText(
-    '3 campos quedaron en la ficha. Falta a mano: Hipótesis diagnóstica.',
+  await expect(panel.getByRole('alert')).toContainText(
+    'Revisa todos los campos antes de terminar la consulta. Falta pasar a mano: Hipótesis diagnóstica.',
   )
-  await panel.screenshot({ path: 'test-results/rellenado.png' })
+  await panel.screenshot({ path: 'test-results/revision.png' })
   await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído')
   await expect(box(chart, 'anamnesis')).toHaveValue('Hace tres días, ha tenido tratamiento con gotas')
   await expect(box(chart, 'tratamiento')).toHaveValue('Reposo')
   for (const name of ['hipotesis', 'examenes', 'notas', 'permanente'])
     await expect(box(chart, name)).toHaveValue('')
   expect(await chart.evaluate(() => window.clicks.length)).toBe(clicksBefore)
+
+  const reviewed = panel.getByRole('button', { name: 'Ya revisé todo' })
+  await expect(reviewed).toBeDisabled()
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await panel.bringToFront()
+  await panel.getByRole('button', { name: 'Copiar Hipótesis diagnóstica' }).click()
+  await reviewed.click()
+  await expect(field(panel, 'Motivo de la consulta')).toHaveValue('')
+})
+
+test('se puede seguir dictando después de revisar', async ({ chart, panel }) => {
+  await record(panel, 'motivo dolor de oído')
+  await panel.getByRole('button', { name: 'Seguir editando' }).click()
+  await record(panel, 'motivo y fiebre')
+  await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído y fiebre')
+})
+
+test('lo ya escrito no pasa a la consulta siguiente, ni del mismo paciente ni de otro', async ({
+  chart,
+  panel,
+}) => {
+  await record(panel, 'motivo dolor de oído')
+  await expect(panel.getByRole('alert')).toContainText('Lo dictado ya está en Philaxmed.')
+  await chart.getByRole('button', { name: 'Terminar Consulta' }).click()
+  await expect(panel.getByText('Estás viendo consultas anteriores')).toBeVisible()
+  await chart.getByRole('button', { name: 'Nueva Consulta' }).click()
+  await expect(panel.getByRole('button', { name: 'Grabar' })).toBeVisible()
+  await expect(field(panel, 'Motivo de la consulta')).toHaveValue('')
+
+  await record(panel, 'motivo control')
+  await expect(panel.getByRole('alert')).toContainText('Lo dictado ya está en Philaxmed.')
+  await expect(box(chart, 'motivo')).toHaveValue('Control')
+  await chart.getByRole('button', { name: 'Otro paciente' }).click()
+  await expect(panel.getByRole('button', { name: 'Grabar' })).toBeVisible()
+  await expect(field(panel, 'Motivo de la consulta')).toHaveValue('')
+})
+
+test('un borrador con algo sin pasar avisa al abrir otra consulta del mismo paciente', async ({
+  chart,
+  panel,
+}) => {
+  await record(panel, 'motivo dolor de oído', 'diagnóstico otitis')
+  await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído')
+  await expect(panel.getByRole('alert')).toContainText('Hipótesis diagnóstica')
+  await chart.getByRole('button', { name: 'Terminar Consulta' }).click()
+  await expect(panel.getByText('Estás viendo consultas anteriores')).toBeVisible()
+  await chart.getByRole('button', { name: 'Nueva Consulta' }).click()
+  await expect(panel.getByText('ya se escribió en otra consulta de Paciente Ficticia Uno')).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Rellenar la ficha' })).toBeDisabled()
+  await record(panel, 'motivo control')
+  await expect(box(chart, 'motivo')).toHaveValue('')
+})
+
+test('si cambia el paciente mientras se graba, no escribe', async ({ chart, panel }) => {
+  await panel.getByRole('button', { name: 'Grabar' }).click()
+  await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
+  await say(panel, 'motivo dolor de oído')
+  await chart.getByRole('button', { name: 'Otro paciente' }).click()
+  await panel.getByRole('button', { name: 'Detener' }).click()
+  await expect(panel.getByRole('alert')).toContainText('Este borrador es de Paciente Ficticia Uno')
+  await expect(box(chart, 'motivo')).toHaveValue('')
+})
+
+test('con "escribir al terminar" desmarcado, espera el botón', async ({ chart, panel }) => {
+  await reviewFirst(panel)
+  await panel.reload()
+  await record(panel, 'motivo dolor de oído')
+  await expect(panel.getByText('Philaxmed guarda automáticamente lo que pasa a la ficha')).toBeVisible()
+  await expect(box(chart, 'motivo')).toHaveValue('')
+  await panel.getByRole('button', { name: 'Rellenar la ficha' }).click()
+  await expect(panel.getByRole('status')).toContainText('1 campo quedó en la ficha.')
+  await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído')
 })
 
 test('no pisa lo que ya estaba escrito, pero sí corrige lo suyo', async ({ chart, panel }) => {
+  await reviewFirst(panel)
   await box(chart, 'motivo').fill('Escrito por el médico')
   await field(panel, 'Motivo de la consulta').fill('Otro motivo')
   await field(panel, 'Tratamiento').fill('Reposo')
@@ -138,6 +221,7 @@ test('no pisa lo que ya estaba escrito, pero sí corrige lo suyo', async ({ char
 })
 
 test('avisa si la página cambia lo escrito', async ({ chart, panel }) => {
+  await reviewFirst(panel)
   await box(chart, 'motivo').evaluate((el) => el.addEventListener('change', () => (el.value = '')))
   await field(panel, 'Motivo de la consulta').fill('Dolor')
   await panel.getByRole('button', { name: 'Rellenar la ficha' }).click()

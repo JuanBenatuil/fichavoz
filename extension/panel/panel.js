@@ -6,16 +6,26 @@ import { diagnosePage, fillPage, readPage } from './page.js'
 const $ = (id) => document.getElementById(id)
 const nameOf = (id) => FIELDS.find((field) => field.id === id).name
 
-/** Lo dictado, guardado en este equipo hasta que se borre: sirve aunque Philaxmed no cargue. */
-let draft = { patient: null, active: FIELDS[0].id, texts: {} }
+/**
+ * Lo dictado, guardado en este equipo hasta que se borre: sirve aunque Philaxmed no cargue.
+ * - `written`: lo que la extensión ya escribió en la ficha, por campo.
+ * - `results`: cómo quedó cada campo, hasta que se edite.
+ */
+const emptyDraft = () => ({ patient: null, active: FIELDS[0].id, texts: {}, written: {}, results: {} })
+let draft = emptyDraft()
 /** Lo que hay en la pestaña: { view, patient, fields }. */
 let page = null
-/** Resultado del último "Rellenar" por campo, hasta que se edite. */
-let results = {}
 let recorder = null
 let voice = null
 let filling = false
+/** Mostrando el borrador ya escrito en la ficha, para revisarlo. */
+let reviewing = false
+/** Escribir en la ficha apenas se detiene la grabación. */
+let autoFill = true
+/** Se dejó de ver la consulta nueva: la próxima puede ser otra del mismo paciente. */
+let leftConsultation = true
 
+const IDLE = 'Di el nombre de un campo y sigue hablando.'
 const PAGE_STATES = {
   none: ['Abre una consulta nueva', 'En la ficha del paciente, aprieta “Nueva Consulta”.'],
   past: ['Abre una consulta nueva', 'Estás viendo consultas anteriores y ahí Philaxmed no guarda.'],
@@ -23,6 +33,7 @@ const PAGE_STATES = {
 }
 const FIELD_STATES = {
   filled: ['En la ficha', 'is-ok'],
+  copied: ['Copiado', 'is-ok', true],
   occupied: ['La ficha ya tiene texto', 'is-warn', true],
   locked: ['Bloqueado en la ficha', 'is-warn', true],
   missing: ['No está en la ficha', 'is-warn', true],
@@ -34,21 +45,33 @@ const FIELD_STATES = {
 
 const save = () => chrome.storage.local.set({ draft })
 const hasText = () => Object.values(draft.texts).some((text) => text.trim())
-const isOtherPatient = () =>
-  Boolean(page?.view === 'new' && draft.patient && draft.patient !== page.patient && hasText())
+const textsToFill = () => Object.fromEntries(Object.entries(draft.texts).filter(([, text]) => text.trim()))
+const pendingFields = () =>
+  Object.keys(textsToFill()).filter((id) => !['filled', 'copied'].includes(draft.results[id]))
+
+/** Por qué este borrador no debe entrar en la ficha abierta, o null. */
+function conflict() {
+  if (page?.view !== 'new' || !hasText()) return null
+  if (draft.patient && draft.patient !== page.patient)
+    return `Este borrador es de ${draft.patient}, y la ficha abierta es de ${page.patient}.`
+  const written = Object.keys(draft.written)
+  if (leftConsultation && written.length && written.every((id) => page.fields[id] === 'empty'))
+    return `Este borrador ya se escribió en otra consulta de ${page.patient}.`
+  return null
+}
 
 function setText(id, text) {
   // El borrador pertenece a la ficha que estaba abierta al empezarlo.
   if (!hasText()) draft.patient = page?.view === 'new' ? page.patient : null
   draft.texts[id] = text
-  delete results[id]
+  delete draft.results[id]
   $('outcome').textContent = ''
   save()
 }
 
 function clearDraft() {
-  draft = { patient: null, active: FIELDS[0].id, texts: {} }
-  results = {}
+  draft = emptyDraft()
+  reviewing = false
   save()
   $('outcome').textContent = ''
   for (const { id } of FIELDS) fieldView(id).text.value = ''
@@ -70,6 +93,7 @@ function buildFields() {
       state: find('state'),
       copy: find('copy'),
       text: find('text'),
+      read: find('read'),
     }
     view.name.textContent = name
     view.text.id = `text-${id}`
@@ -84,9 +108,12 @@ function buildFields() {
       setText(id, view.text.value)
       render()
     })
-    view.copy.addEventListener('click', () =>
-      copy(draft.texts[id], `Copiaste ${name}. Pégalo en la ficha con Ctrl+V.`),
-    )
+    view.copy.addEventListener('click', async () => {
+      await copy(draft.texts[id], `Copiaste ${name}. Pégalo en la ficha con Ctrl+V.`)
+      draft.results[id] = 'copied'
+      save()
+      render()
+    })
     views.set(id, view)
     $('fields').append(root)
   }
@@ -94,7 +121,7 @@ function buildFields() {
 
 function fieldState(id) {
   if (!draft.texts[id]?.trim()) return []
-  if (results[id]) return FIELD_STATES[results[id]]
+  if (draft.results[id]) return FIELD_STATES[draft.results[id]]
   return (page?.view === 'new' && FIELD_STATES[page.fields[id]]) || []
 }
 
@@ -107,14 +134,23 @@ function render() {
   $('chart-title').title = title
   $('chart-detail').textContent = detail
 
-  const other = isOtherPatient()
-  $('mismatch').hidden = !other
-  if (other)
-    $('mismatch-text').textContent =
-      `Este borrador es de ${draft.patient}, y la ficha abierta es de ${page.patient}.`
+  const problem = conflict()
+  $('mismatch').hidden = !problem
+  $('mismatch-text').textContent = problem ?? ''
+
+  const pending = pendingFields()
+  document.body.classList.toggle('is-reviewing', reviewing)
+  $('review').hidden = !reviewing
+  $('review-detail').textContent = pending.length
+    ? `Falta pasar a mano: ${pending.map(nameOf).join(', ')}.`
+    : 'Lo dictado ya está en Philaxmed.'
+  $('reviewed').disabled = pending.length > 0
 
   for (const { id } of FIELDS) {
-    const { root, state, copy: copyButton } = fieldView(id)
+    const { root, state, copy: copyButton, read } = fieldView(id)
+    const text = draft.texts[id]?.trim()
+    read.textContent = text || 'Sin dictar'
+    read.classList.toggle('is-empty', !text)
     const [label = '', tone = '', canCopy = false] = fieldState(id)
     root.classList.toggle('is-active', id === draft.active)
     state.textContent = label
@@ -122,8 +158,8 @@ function render() {
     copyButton.hidden = !canCopy
   }
 
-  $('fill').disabled = !ready || other || !hasText() || filling || Boolean(recorder)
-  $('hint').hidden = $('fill').disabled || $('outcome').textContent !== ''
+  $('fill').disabled = !ready || Boolean(problem) || !hasText() || filling || Boolean(recorder)
+  $('hint').hidden = autoFill || $('fill').disabled || $('outcome').textContent !== ''
   $('clear').disabled = !hasText()
   document.body.classList.toggle('is-recording', Boolean(recorder))
   $('record-label').textContent = recorder ? 'Detener' : 'Grabar'
@@ -148,11 +184,11 @@ async function copy(text, done) {
 // ---------- Rellenar ----------
 
 async function fill() {
-  const texts = Object.fromEntries(Object.entries(draft.texts).filter(([, text]) => text.trim()))
+  const texts = textsToFill()
   const patient = page.patient
   filling = true
   render()
-  const answer = await fillPage(texts, patient)
+  const answer = await fillPage(texts, draft.written, patient)
   filling = false
 
   if (!answer || answer.error) {
@@ -161,12 +197,31 @@ async function fill() {
         ? 'Cambió el paciente en pantalla. No se escribió nada.'
         : 'La consulta nueva ya no está en pantalla. No se escribió nada.'
   } else {
-    results = answer.results
     draft.patient = patient
+    for (const [id, result] of Object.entries(answer.results)) {
+      // Lo que ya se copió a mano sigue resuelto aunque la ficha no deje escribirlo.
+      if (result === 'filled' || draft.results[id] !== 'copied') draft.results[id] = result
+    }
+    for (const [id, result] of Object.entries(answer.results))
+      if (result === 'filled' || result === 'changed') draft.written[id] = texts[id]
+    leftConsultation = false
+    reviewing = autoFill
     save()
-    $('outcome').textContent = summarize(results)
+    $('outcome').textContent = reviewing ? '' : summarize(answer.results)
+    if (reviewing) scrollTo(0, 0)
   }
   await refresh()
+}
+
+/** Al detener la grabación. Solo sigue si no hay duda de que la ficha abierta es la del borrador. */
+async function fillAfterRecording() {
+  await refresh()
+  if (page?.view === 'new' && !conflict() && draft.patient === page.patient) return fill()
+  if (conflict()) return
+  $('outcome').textContent =
+    page?.view === 'new'
+      ? 'Empezaste a dictar sin una ficha abierta. Confirma el paciente y aprieta Rellenar la ficha.'
+      : 'Todavía no se escribe en la ficha. Abre una consulta nueva y aprieta Rellenar la ficha.'
 }
 
 function summarize(byField) {
@@ -184,6 +239,7 @@ const micPermission = () => navigator.permissions.query({ name: 'microphone' })
 
 async function toggleRecording() {
   if (recorder) return recorder.stop()
+  await refresh() // Lo primero que se dicte queda atado al paciente que está en pantalla ahora.
 
   if ((await micPermission()).state !== 'granted') {
     // Un panel lateral no puede mostrar la pregunta de Chrome; una pestaña sí.
@@ -212,8 +268,9 @@ async function toggleRecording() {
     onFinal: dictate,
     onStop(error) {
       recorder = null
-      showLive(error ?? 'Di el nombre de un campo y sigue hablando.', error ? 'is-error' : '')
+      showLive(error ?? IDLE, error ? 'is-error' : '')
       render()
+      if (!error && autoFill && hasText()) fillAfterRecording()
     },
   })
   render()
@@ -259,24 +316,47 @@ async function checkVoice() {
 // ---------- Inicio ----------
 
 async function refresh() {
-  if (!filling) page = await readPage()
+  if (!filling) {
+    page = await readPage(draft.written)
+    if (page?.view !== 'new') leftConsultation = true
+    // Lo que ya quedó en la ficha se borra solo al pasar a otra; lo que falta pasar, se avisa.
+    else if (conflict()) {
+      reviewing = false
+      if (!pendingFields().length) clearDraft()
+    } else if (Object.keys(draft.written).some((id) => page.fields[id] !== 'empty')) leftConsultation = false
+  }
   render()
 }
 
 async function start() {
-  draft = (await chrome.storage.local.get('draft')).draft ?? draft
+  const stored = await chrome.storage.local.get(['draft', 'autoFill'])
+  draft = { ...draft, ...stored.draft }
+  autoFill = stored.autoFill ?? autoFill
+  $('auto').checked = autoFill
   buildFields()
   render()
-  showLive('Di el nombre de un campo y sigue hablando.')
+  showLive(IDLE)
   $('version').textContent = chrome.runtime.getManifest().version
 
   $('fill').addEventListener('click', fill)
   $('clear').addEventListener('click', clearDraft)
   $('mismatch-clear').addEventListener('click', clearDraft)
   $('mismatch-keep').addEventListener('click', () => {
-    draft.patient = page.patient
-    results = {}
+    Object.assign(draft, { patient: page.patient, written: {}, results: {} })
     save()
+    render()
+  })
+  $('edit').addEventListener('click', () => {
+    reviewing = false
+    render()
+  })
+  $('reviewed').addEventListener('click', () => {
+    clearDraft()
+    $('outcome').textContent = 'Revisado. Ya puedes terminar la consulta en Philaxmed.'
+  })
+  $('auto').addEventListener('change', () => {
+    autoFill = $('auto').checked
+    chrome.storage.local.set({ autoFill })
     render()
   })
   $('record').addEventListener('click', toggleRecording)
@@ -292,6 +372,7 @@ async function start() {
   const mic = await micPermission()
   mic.addEventListener('change', checkMic)
   await Promise.all([checkMic(), checkVoice(), refresh()])
+  $('record').disabled = false
   setInterval(refresh, 1000)
 }
 

@@ -1,7 +1,7 @@
 # FichaVoz
 
 Extensión de Chrome para llenar la ficha clínica de Philaxmed dictando. El médico habla, el texto aparece
-repartido por campos en un panel al costado y, con un clic, pasa a la ficha.
+repartido por campos en un panel al costado y, al terminar de grabar, pasa a la ficha para que lo revise.
 
 ![Panel de FichaVoz junto a una ficha de ejemplo](docs/fichavoz.png)
 
@@ -13,6 +13,7 @@ _La imagen usa la ficha de ejemplo de este repositorio, con datos inventados._
 
 - **Dicta por campos.** “Motivo de consulta dolor de oído. Anamnesis hace tres días…” queda separado en dos campos. Las palabras comunes en medio de una frase (“ha tenido tratamiento con…”) no cambian de campo.
 - **Transcribe en el equipo.** Usa el reconocimiento de voz local de Chrome. Si el computador no puede, lo dice y no escucha: nunca recurre a la nube.
+- **Escribe al terminar de grabar.** Quien prefiera revisar antes puede desmarcar esa opción y pasar el borrador con un botón.
 - **Funciona sin internet.** El borrador queda guardado en el computador hasta que se borra, y se pasa a la ficha cuando esta vuelva a cargar.
 
 ## Cómo evita errores
@@ -23,7 +24,7 @@ Escribir en la ficha equivocada es peor que no escribir. Por eso FichaVoz:
 - ata el borrador al paciente que estaba en pantalla y se detiene si cambia;
 - llena solo campos vacíos, y relee cada uno para confirmar que quedó;
 - ofrece copiar el texto cuando un campo está bloqueado o no aparece;
-- deja todo en el panel hasta que el médico aprieta “Rellenar la ficha”, porque Philaxmed guarda por su cuenta lo que se escribe en ella;
+- después de escribir, muestra el borrador completo y pide revisarlo antes de terminar la consulta;
 - nunca hace clic en la página: terminar la consulta es del médico.
 
 ## Cómo encuentra los campos

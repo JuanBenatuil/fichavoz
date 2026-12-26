@@ -137,10 +137,11 @@
         const { action } = target.dataset
         window.clicks.push(action ?? target.tagName)
         if (action in views) show(action)
-        if (action === 'other-patient') {
+        if (action === 'finish') show('past')
+        if (action === 'other-patient')
           document.querySelector('.patientTopBar-nameLabel').textContent = 'Paciente Ficticio Dos'
+        if (action === 'other-patient' || action === 'finish')
           for (const box of document.querySelectorAll('.newConsultation textarea')) box.value = ''
-        }
       })
     </script>
   </body>
