@@ -82,6 +82,15 @@ export const HINTS = [
 /** Lo que la voz suele oír en vez de otra cosa. Solo confusiones que no quieren decir nada en una consulta. */
 export const MISHEARD = [
   [/lav[eé]o/, 'la veo'],
+  [/cancel[oó](?= en (?:la|su) familia)/, 'cáncer'],
+  [/pre diab[eé]tico/, 'prediabético'],
+  [/pre diab[eé]tica/, 'prediabética'],
+  [/tarde(?= ha visto sangre)/, 'le arde'],
+  [/ardernos/, 'arder no'],
+  [/volte[oó](?= (?:el|un) c[aá]lculo)/, 'boté'],
+  [/(?:puro|uro|euro) flujo ?metr[ií]a|puro ?flujometr[ií]a/, 'uroflujometría'],
+  [/pos ?mi[cs]+ional/, 'postmiccional'],
+  [/cito ?scop[ií]a/, 'cistoscopía'],
   [
     /(?:el|la|lo) (?:avi[oó]n|lavi[oó]n)(?: en)?(?= (?:un|una|dos|tres|cuatro|seis|\d+) (?:d[ií]as?|semanas?|mes(?:es)?))/,
     'la veo en',
@@ -103,6 +112,10 @@ export const MISHEARD = [
   [/like(?= )/, ''],
 ].map(([pattern, meant]) => [new RegExp(`(?<!\\p{L})(?:${pattern.source})(?!\\p{L})`, 'giu'), meant])
 
+/** Enfermedades de siempre, sobre texto sin tildes. */
+export const CHRONIC =
+  /\b(hipertens[oa]|hipertension|(?:pre)?diabetic[oa]|(?:pre)?diabetes|hipotiroidismo|hipertiroidismo|asmatic[oa]|asma|epilepsia|insuficiencia renal)\b/
+
 /** Nombres de exámenes, sobre texto sin tildes. */
 export const EXAMS =
-  /radiograf|escaner|\btac\b|resonancia|tomograf|ecograf|audiometr|impedanci|timpanometr|polisomno|poligraf|hemograma|examen|orina completa|^orina$|cultivo|\bpsa\b|antigeno|uroflujo|cistoscop|espermiogram|\w+tac\b|creatinina|urodinam|cintigra|biopsia|endoscop|fibroscop|electro|\binr\b|glicemia|prick|\btest\b|perfil|nistagmo|\bvhit\b|potencial/
+  /radiograf|escaner|\btac\b|resonancia|tomograf|ecograf|audiometr|impedanci|timpanometr|polisomno|poligraf|hemograma|examen|orina completa|^orina$|cultivo|\bpsa\b|antigeno|uroflujo|cistoscop|espermiogram|\w+tac\b|creatinina|urodinam|residuo|uretrocist|cistografia|densitometr|cintigra|biopsia|endoscop|fibroscop|electro|\binr\b|glicemia|prick|\btest\b|perfil|nistagmo|\bvhit\b|potencial/

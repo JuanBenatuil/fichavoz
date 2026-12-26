@@ -7,6 +7,7 @@
  */
 import { FIELDS } from '../fields.js'
 import { EXAMS } from './vocabulary.js'
+import { repairTalk } from './repair.js'
 import { isMixed, isPrescription } from './rescue.js'
 import {
   NEGATIVE,
@@ -14,7 +15,6 @@ import {
   contentOf,
   drugsIn,
   fixHearing,
-  fixTalk,
   fold,
   guessDrug,
   isNegative,
@@ -66,6 +66,7 @@ const RISKY = new Set(['alergias', 'tratamiento', 'medicamentos'])
 const SAID_BY_DOCTOR = new Set(['hipotesis', 'examenes', 'tratamiento', 'indicaciones'])
 
 const REASONS = {
+  inverted: 'Se dijo al revés',
   invented: 'No encontré esto en la conversación',
   negation: 'Nadie lo negó así en la conversación',
   denied: 'En la conversación la respuesta fue “no”',
@@ -133,10 +134,11 @@ function withoutWrongLabel(text, talk) {
 
 /** Conversación indexada para buscar rápido dónde se dijo cada cosa. */
 function readTalk(rawLines) {
-  const lines = fixTalk(rawLines)
+  const { lines, heard } = repairTalk(rawLines)
   const spoken = lines.map(words)
   return {
     lines,
+    heard,
     find: (word) =>
       spoken.flatMap((said, index) => (said.some((other) => sameWord(word, other)) ? [index] : [])),
     /** Se dijo en una frase negativa, en una pregunta que se contestó "no", o como algo que ya dejó. */
@@ -189,6 +191,7 @@ function isInvented(id, text, talk, isFinding = false) {
 }
 
 const heardAs = (drug, talk) => {
+  if (talk.heard.has(drug)) return talk.heard.get(drug)
   for (const line of talk.lines) {
     const guess = drugsIn(line).length ? null : guessDrug(line)
     if (guess && fold(guess.drug) === drug) return guess.heard
@@ -221,6 +224,21 @@ function drugDoubt(text, talk) {
     text: withCondition(guess ? text.replace(heard, drug) : text, talk),
     reason: `Se oyó “${heard}”. Confirma el remedio`,
   }
+}
+
+/** Pares que cambian el sentido: "menos líquido" no puede quedar como "más líquido". */
+const OPPOSITES = [
+  [/\b(mas|aument\w+|hart[oa]s?|mucho|bastante)\b/, /\b(menos|poc[oa]|disminu\w+|reduc\w+)\b/],
+  [/\bderech[oa]s?\b/, /\bizquierd[oa]s?\b/],
+  [/\bsub(ir|a|io|ido)\b/, /\bbaj(ar|e|o|ado)\b/],
+]
+const isInverted = (text, talk, sources) => {
+  const plain = (line) => fold(line).replace(/\bmas o menos\b|\bno mas\b/g, '')
+  const said = sources.map((index) => plain(talk.lines[index])).join(' ')
+  return OPPOSITES.flatMap(([a, b]) => [
+    [a, b],
+    [b, a],
+  ]).some(([own, opposite]) => own.test(plain(text)) && !own.test(said) && opposite.test(said))
 }
 
 function negationProblem(text, talk) {
@@ -265,7 +283,9 @@ function problemOf(id, text, talk, sources, isFinding) {
   )
     return 'drug'
   // La IA reconoció un remedio que la voz oyó a medias.
-  if (drugsIn(text).some((drug) => !talk.find(drug).length && heardAs(drug, talk))) return 'drug'
+  if (drugsIn(text).some((drug) => talk.heard.has(drug) || (!talk.find(drug).length && heardAs(drug, talk))))
+    return 'drug'
+  if (isInverted(text, talk, sources)) return 'inverted'
   if (isNegative(text)) return negationProblem(text, talk)
   if (isInvented(id, text, talk, isFinding)) return 'invented'
   const topics = contentOf(text).filter((word) => !isNumber(word))
@@ -352,20 +372,23 @@ export function checkAnswers(answers, lines) {
             : asked
       const field = (fields[id] ??= { text: '', sources: [], doubts: [] })
       const written =
-        id === 'familiares'
-          ? withCancer(tidy.familiares(statement), lines)
-          : id === 'hipotesis'
-            ? statement
-                .replace(/^\p{L}+: +/u, '')
-                .replace(/^sinónimo de /i, '')
-                .replace(/,? (?:y |pero )?no (?:es|son|parece) .*$/i, '')
-            : /^examen/i.test(prefix)
-              ? withoutWrongLabel(statement, talk)
-              : id === 'indicaciones'
-                ? statement.replace(/^l[ao] ve[ro] en (.+?)(?: si .*)?$/i, 'Control en $1')
-                : id === 'enfermedades'
-                  ? tidy.enfermedades(statement)
-                  : statement
+        // Un resultado que trajo el paciente no es parte del examen que se pide.
+        id === 'examenes'
+          ? statement.replace(/\s*\((?:[^)]*\d[^)]*|por [^)]*)\)/g, '')
+          : id === 'familiares'
+            ? withCancer(tidy.familiares(statement), lines)
+            : id === 'hipotesis'
+              ? statement
+                  .replace(/^\p{L}+: +/u, '')
+                  .replace(/^sinónimo de /i, '')
+                  .replace(/,? (?:y |pero )?no (?:es|son|parece) .*$/i, '')
+              : /^examen/i.test(prefix)
+                ? withoutWrongLabel(statement, talk)
+                : id === 'indicaciones'
+                  ? statement.replace(/^l[ao] ve[ro] en (.+?)(?: si .*)?$/i, 'Control en $1')
+                  : id === 'enfermedades'
+                    ? tidy.enfermedades(statement)
+                    : statement
       if (!written) continue
       const text = written[0].toUpperCase() + written.slice(1)
       if (/^examen/i.test(prefix) && !hasFinding(text)) continue
@@ -410,14 +433,14 @@ export function checkAnswers(answers, lines) {
       seen.set(key, [...others, id])
       field.sources = merge(field.sources, sources)
       // "No tiene alergias" no es un ítem de la lista de alergias: se cuenta en la anamnesis.
-      const denied = LISTS.has(id) && isNegative(text)
+      const denied = LISTS.has(id) && /^(no|niega|sin|nunca|ningun[oa]?|nada)\b/.test(fold(text))
       if (denied) field.denied = true
       if (denied && NONE_KNOWN.test(fold(text))) {
         if (id === 'alergias') accepted.push({ id: 'anamnesis', prefix, text: 'No refiere alergias' })
       } else
         accepted.push({
           id: denied ? 'anamnesis' : id,
-          prefix,
+          prefix: denied ? '' : prefix,
           text: id === 'tratamiento' ? withCondition(text, talk) : text,
         })
     }

@@ -6,7 +6,8 @@
 import { FIELDS } from '../fields.js'
 import { checkAnswers } from './check.js'
 import { rescue } from './rescue.js'
-import { contentOf, fixTalk, fold } from './words.js'
+import { repairTalk } from './repair.js'
+import { contentOf, fold } from './words.js'
 
 const LANGUAGE = [{ type: 'text', languages: ['es'] }]
 const MODEL = { expectedInputs: LANGUAGE, expectedOutputs: LANGUAGE }
@@ -15,7 +16,7 @@ const QUESTION_TIMEOUT = 60_000
 const MAX_BLOCK_WORDS = 1200
 
 const RULES = `Ayudas a un médico, urólogo u otorrino, a llenar la ficha. Te doy la transcripción automática de una consulta, frase por frase, y respondes preguntas cortas.
-Usa las mismas palabras que se dijeron. No agregues, supongas ni expliques nada. Escribe un dato por línea. Si no se dijo, responde solo: nada.
+Usa las mismas palabras que se dijeron. Si alguien se corrige al hablar, vale solo lo último. Lo que es de otra persona no es del paciente. No agregues, supongas ni expliques nada. Escribe un dato por línea. Si no se dijo, responde solo: nada.
 La transcripción no dice quién habla y a veces pega la pregunta con la respuesta. El médico pregunta, examina e indica; el paciente cuenta y responde.
 Ignora la conversación que no es de salud.`
 
@@ -77,7 +78,7 @@ const readLeftovers = (answer) =>
 export function finish(answers, spoken) {
   const { fields } = checkAnswers(answers, spoken)
   const texts = Object.fromEntries(Object.entries(fields).map(([id, { text }]) => [id, text]))
-  const missed = rescue(texts, fixTalk(spoken)).map((item) => ({ ...item, extra: true }))
+  const missed = rescue(texts, repairTalk(spoken).lines).map((item) => ({ ...item, extra: true }))
   const result = checkAnswers([...answers, ...missed], spoken)
   addPlan(result.fields)
   return result
@@ -162,7 +163,7 @@ async function answerTo(session, ask) {
  * @returns {Promise<ReturnType<typeof checkAnswers>>}
  */
 export async function organize(spoken, onProgress = () => {}) {
-  const blocks = splitBlocks(fixTalk(spoken))
+  const blocks = splitBlocks(repairTalk(spoken).lines.filter(Boolean))
   const total = blocks.length * (questions.length + 1)
   const answers = []
   const extras = []

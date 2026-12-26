@@ -82,29 +82,71 @@ export function guessDrug(text) {
 /** Corrige lo que el reconocimiento de voz suele oír mal: términos médicos "la veo" en una palabra, y lo que se corrigió al hablar. */
 export function fixHearing(line) {
   const meant = MISHEARD.reduce((text, [pattern, word]) => text.replace(pattern, word), line)
-  return CORRECTIONS.reduce((text, pattern) => text.replace(pattern, ''), meant)
-    .replace(/ {2,}/g, ' ')
-    .trim()
-    .replace(/(\p{L}{3,}) (\p{L}{5,})/gu, (pair, a, b) => {
-      const joined = fold(a + b)
-      if (FOLDED_TERMS.has(joined)) return FOLDED_TERMS.get(joined)
-      return joined.length >= 12 && !FOLDED_TERMS.has(fold(b)) ? (termFor(a + b) ?? pair) : pair
-    })
-    .replace(/\p{L}{7,}/gu, (word) => termFor(word) ?? word)
+  return (
+    CORRECTIONS.reduce((text, pattern) => text.replace(pattern, ''), meant)
+      // "Cero coma 4" es una dosis.
+      .replace(/(?<!\p{L})(cero|uno?|\d+) (?:coma|punto) (\d+|\p{L}+)(?!\p{L})/giu, (all, whole, part) => {
+        const [a, b] = [whole, part].map((word) => numberOf.get(fold(word)) ?? word)
+        return /^\d+$/.test(a + b) ? `${a},${b}` : all
+      })
+      .replace(/ {2,}/g, ' ')
+      .trim()
+      .replace(/(\p{L}{3,}) (\p{L}{5,})/gu, (pair, a, b) => {
+        const joined = fold(a + b)
+        if (FOLDED_TERMS.has(joined)) return FOLDED_TERMS.get(joined)
+        return joined.length >= 12 && !FOLDED_TERMS.has(fold(b)) ? (termFor(a + b) ?? pair) : pair
+      })
+      .replace(/\p{L}{7,}/gu, (word) => termFor(word) ?? word)
+  )
 }
 
-const AMOUNT =
-  /(?:\d+|una?|dos|tres|cuatro|cinco|seis|siete|ocho|diez) (?=(d[ií]as?|semanas?|mes(?:es)?|años?)(?!\p{L}))/iu
+/** Como suena: la voz parte y confunde letras parecidas ("tan solo osina" es "tamsulosina"). */
+const soundOf = (text) =>
+  fold(text)
+    .replace(/\s+/g, '')
+    .replace(/h/g, '')
+    .replace(/m(?=[bcdfgklnpqrstvz])/g, 'n')
+    .replace(/v/g, 'b')
+    .replace(/z|c(?=[ei])/g, 's')
+    .replace(/qu|k/g, 'c')
+    .replace(/y|ll/g, 'i')
+    .replace(/u/g, 'o')
+    .replace(/(.)\1+/g, '$1')
+const DRUG_SOUNDS = DRUGS.filter((drug) => drug.length > 7).map((drug) => [drug, soundOf(drug)])
 
-/** Corrige toda la conversación. "Hace dos semanas" "no miento, tres semanas": vale lo último. */
-export function fixTalk(lines) {
-  const fixed = lines.map(fixHearing)
-  fixed.forEach((line, index) => {
-    const [amount, unit] = (/^no (?:miento|perdón)/i.test(line) && line.match(AMOUNT)) || []
-    if (amount && index && fixed[index - 1].match(AMOUNT)?.[1] === unit)
-      fixed[index - 1] = fixed[index - 1].replace(AMOUNT, amount)
-  })
-  return fixed
+/**
+ * Junta los remedios que la voz partió en varias palabras. Los que quedan lejos se anotan en `heard`:
+ * sirven para entender la frase, pero los confirma el médico.
+ */
+export function repairDrugs(line, heard) {
+  const parts = line.split(' ')
+  let best = null
+  for (let start = 0; start < parts.length; start++)
+    for (let end = start + 1; end <= Math.min(parts.length, start + 4); end++) {
+      const said = parts.slice(start, end).join(' ')
+      const sound = soundOf(said)
+      if (sound.length < 7 || drugsIn(said).length || (end === start + 1 && FOLDED_TERMS.has(fold(said))))
+        continue
+      for (const [drug, target] of DRUG_SOUNDS) {
+        const allowed =
+          end - start > 1
+            ? target.length >= 12
+              ? 3
+              : target.length >= 9
+                ? 1
+                : 0
+            : target.length >= 9
+              ? 1
+              : 0
+        if (Math.abs(sound.length - target.length) > allowed || sound.slice(-4) !== target.slice(-4)) continue
+        const away = distance(sound, target)
+        if (away <= allowed && away < (best?.away ?? 9)) best = { start, end, said, drug, away }
+      }
+    }
+  if (!best) return line
+  if (best.away > 1) heard.set(fold(best.drug), best.said)
+  const fixed = [...parts.slice(0, best.start), best.drug, ...parts.slice(best.end)].join(' ')
+  return repairDrugs(fixed, heard)
 }
 
 /** Palabras que dicen lo mismo en la ficha y al conversar. */
@@ -164,7 +206,7 @@ const NUMBERS =
   'cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve veinte'.split(
     ' ',
   )
-const numberOf = new Map([
+export const numberOf = new Map([
   ...NUMBERS.map((word, value) => [word, String(value)]),
   ...[['treinta', '30'], ['cuarenta', '40'], ['cincuenta', '50'], ['media', '5'], ['medio', '5']], // prettier-ignore
 ])
