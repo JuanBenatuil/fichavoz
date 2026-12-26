@@ -34,8 +34,16 @@ const RELATIVES =
 /** Revisar al paciente no es tratarlo. */
 const EXPLORED =
   /\babdomen\b|globo vesical|nodulos?\b|\bnormal(es)?$|percusion|\btacto\b|palpaci|auscult|otoscop|rinoscop/
-const SYMPTOM = /^(fiebre|dolor|sangre|nauseas?|vomitos?|mareos?|ardor|tos|acidez|reflujo)$/
+const SYMPTOM =
+  /^(fiebre|dolor|duele\w*|sangre|sangra\w*|nauseas?|vomit\w+|mareos?|mareado|mareada|ardor|arde\w*|tos|acidez|reflujo)$/
+/** Decir que va a examinar no es un tratamiento. */
+const LOOKED = /^(lo |la |le )?(examin|mir|revis|palp|control)\w*( al? paciente)?$/
+const BY_PATIENT = /\b(bote|tuve|tengo|vi|vomite|me|mi|quedo|siento|salio|era|ando|orino)\b/
 const ORDERS = /\b(pedir|pido|pidamos|hagase|hacerse|tomese|solicito|solicitar|orden|examen)\b/
+
+/** Contesta que sí, o contesta contando. */
+const AFFIRMED =
+  /^(ya )?(si|claro|bastante|harto|un poco|mucho|poco|a veces|siempre|cuando|solo|desde|hace|como|tengo|tuve|soy|me|a la|al|a los|de|del|mi)\b/
 
 /** Lo cuenta el paciente: no es una pregunta, aunque lo siguiente empiece con "no". */
 const TOLD = /\b(yo soy|soy|tengo|tuve|me (brot|hinch|sali|sale|dio|da|duele|arde|cuesta)\w*)\b/
@@ -166,7 +174,9 @@ function withoutWrongLabel(text, talk) {
 
 /** Conversación indexada para buscar rápido dónde se dijo cada cosa. */
 function readTalk(rawLines) {
-  const { lines, heard } = repairTalk(rawLines)
+  const { plain: lines, asked, heard } = repairTalk(rawLines)
+  /** La voz puso signos de pregunta: entonces lo que no los lleva no es una pregunta. */
+  const marksQuestions = asked.filter(Boolean).length > 2
   const spoken = lines.map(words)
   return {
     lines,
@@ -177,7 +187,11 @@ function readTalk(rawLines) {
     isDenied: (index) =>
       isNegative(lines[index]) || answersNo(lines[index + 1]) || STOPPED.test(fold(lines[index])),
     isOnlyAsked: (index) =>
-      !isNegative(lines[index]) && !TOLD.test(fold(lines[index])) && answersNo(lines[index + 1]),
+      (asked[index] && !AFFIRMED.test(fold(lines[index + 1] ?? '')) && !answersNo(lines[index + 1])) ||
+      ((asked[index] || !marksQuestions || lines[index].split(' ').length < 5) &&
+        !isNegative(lines[index]) &&
+        !TOLD.test(fold(lines[index])) &&
+        answersNo(lines[index + 1])),
     /** La palabra viene justo después de "no" o "evite". */
     isAvoided: (index, word) => {
       const at = spoken[index].findIndex((other) => sameWord(word, other))
@@ -208,13 +222,13 @@ function isInvented(id, text, talk, isFinding = false) {
   const content = contentOf(text).filter((word) => id !== 'enfermedades' || word !== 'operacion')
   const missing = content.filter((word) => !talk.find(word).length)
   // Un número vale si se dijo cerca del resto: "3 puff" no se respalda con "grado 3" de otra frase.
-  const near = new Set(
-    content
-      .filter((word) => !isNumber(word))
-      .flatMap((word) => talk.find(word).flatMap((at) => [at - 1, at, at + 1])),
-  )
-  if (near.size && content.some((word) => isNumber(word) && !talk.find(word).some((at) => near.has(at))))
-    return true
+  // Un año no se confunde con otra cosa y suele venir después de una pausa.
+  const places = content.filter((word) => !isNumber(word)).flatMap((word) => talk.find(word))
+  const isNear = (word) => {
+    const reach = /^(19|20)\d\d$/.test(word) ? 2 : 1
+    return talk.find(word).some((at) => places.some((place) => Math.abs(place - at) <= reach))
+  }
+  if (places.length && content.some((word) => isNumber(word) && !isNear(word))) return true
   // "Cuatro meses" cuando nadie habló de meses.
   if (words(text).some((word) => /^(dias?|semanas?|mes(es)?|anos?)$/.test(word) && !talk.find(word).length))
     return true
@@ -331,6 +345,19 @@ function negationProblem(id, text, talk) {
   return said.length && said.every((word) => talk.find(word).some(talk.isDenied)) ? null : 'negation'
 }
 
+/** "Tomo amlodipino, y la aspirina la dejé": solo dejó el que va junto a "dejé". */
+function isStopped(text, talk, sources) {
+  const [drug] = drugsIn(text)
+  return sources.some((index) => {
+    const line = fold(talk.lines[index])
+    if (!STOPPED.test(line)) return false
+    if (!drug || drugsIn(line).length < 2) return true
+    const parts = line.split(/ (?:y|pero|ahora) (?=(?:\w+ ){0,3}\w+)/)
+    const own = parts.filter((part) => drugsIn(part).includes(drug))
+    return !own.length || own.some((part) => STOPPED.test(part))
+  })
+}
+
 function problemOf(id, text, talk, sources, isFinding) {
   const folded = fold(text)
   if (id === 'tratamiento' && EXAMS.test(folded)) return 'exam'
@@ -351,7 +378,8 @@ function problemOf(id, text, talk, sources, isFinding) {
     )
   )
     return 'relative'
-  if (id === 'enfermedades' && /alergi/.test(folded)) return 'allergy'
+  if (id === 'enfermedades' && /^(es )?alergi/.test(folded)) return 'allergy'
+  if (id === 'medicamentos' && EXAMS.test(folded) && !drugsIn(text).length) return 'exam'
   if (
     id === 'medicamentos' &&
     drugsIn(text).some((drug) => {
@@ -360,8 +388,7 @@ function problemOf(id, text, talk, sources, isFinding) {
     })
   )
     return 'denied'
-  if (id === 'medicamentos' && sources.some((index) => STOPPED.test(fold(talk.lines[index]))))
-    return 'stopped'
+  if (id === 'medicamentos' && isStopped(text, talk, sources)) return 'stopped'
   if (
     (['tratamiento', 'medicamentos'].includes(id) && isUnknownDrug(text)) ||
     (id === 'indicaciones' && isUnknownDrug(text) && guessDrug(text))
@@ -398,9 +425,9 @@ function problemOf(id, text, talk, sources, isFinding) {
       isDenied(index) ||
       // "Al ibuprofeno sí, a la penicilina no".
       ((id === 'alergias' || SYMPTOM.test(word)) &&
-        new RegExp(`\\b${word === 'ardor' ? 'ard\\w+' : word} no\\b(?! (mucho|tanto|se|mas))`).test(
-          fold(talk.lines[index]),
-        )) ||
+        new RegExp(
+          `\\b${word.startsWith('ard') ? 'ard\\w+' : word} (no|nada)\\b(?! (mucho|tanto|se|mas))`,
+        ).test(fold(talk.lines[index]))) ||
       (SYMPTOM.test(word) &&
         new RegExp(`\\b(no|sin|ni) (\\w+ ){0,2}${word}\\b`).test(fold(talk.lines[index])))
     const isDeniedWord = (word) => placesOf(word).every(isDeniedAt(word))
@@ -520,12 +547,14 @@ export function checkAnswers(answers, lines) {
       const told =
         id === 'examenes' ? asOrdered(written, talk) : id === 'motivo' ? asTold(written, talk) : written
       const text = told[0].toUpperCase() + told.slice(1)
+      if (/^examen/i.test(prefix) && !hasFinding(text)) continue
       if (
-        /^examen/i.test(prefix) &&
-        (!hasFinding(text) || /\bcalculos?\b|\bchorro\b|\bflujo\b/.test(fold(text)))
+        id === 'tratamiento' &&
+        (EXPLORED.test(fold(text)) || SYMPTOM.test(words(text)[0]) || LOOKED.test(fold(text)))
       )
         continue
-      if (id === 'tratamiento' && (EXPLORED.test(fold(text)) || SYMPTOM.test(words(text)[0]))) continue
+      // Un hallazgo del examen no es un diagnóstico.
+      if (id === 'hipotesis' && EXPLORED.test(fold(text))) continue
       const key = contentOf(text).join(' ') || fold(text)
       const others = seen.get(key) ?? []
       // Repetido en el mismo campo, o un remedio que además aparece como indicación.
@@ -560,6 +589,12 @@ export function checkAnswers(answers, lines) {
         if (!extra) field.doubts.push({ text, reason: REASONS[problem], sources })
         continue
       }
+      // La IA puso como hallazgo del médico algo que contó el paciente.
+      const isTold =
+        /^examen/i.test(prefix) &&
+        sources.length > 0 &&
+        sources.every((index) => BY_PATIENT.test(fold(talk.lines[index])))
+      if (isTold && isKnown(id, text)) continue
       if (unsure) {
         field.doubts.push({ text, reason: REASONS.unsure, sources })
         continue
@@ -581,7 +616,7 @@ export function checkAnswers(answers, lines) {
       } else
         accepted.push({
           id: denied ? 'anamnesis' : id,
-          prefix: denied ? '' : prefix,
+          prefix: denied || isTold ? '' : prefix,
           text:
             id === 'tratamiento'
               ? withCondition(withMoment(text, talk), talk)

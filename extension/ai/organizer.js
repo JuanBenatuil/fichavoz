@@ -78,7 +78,8 @@ const readLeftovers = (answer) =>
 export function finish(answers, spoken) {
   const { fields } = checkAnswers(answers, spoken)
   const texts = Object.fromEntries(Object.entries(fields).map(([id, { text }]) => [id, text]))
-  const missed = rescue(texts, repairTalk(spoken).lines).map((item) => ({ ...item, extra: true }))
+  const { plain, asked } = repairTalk(spoken)
+  const missed = rescue(texts, plain, asked).map((item) => ({ ...item, extra: true }))
   const result = checkAnswers([...answers, ...missed], spoken)
   addPlan(result.fields)
   return result

@@ -13,6 +13,11 @@
   "action": { "default_title": "Abrir FichaVoz" },
   "background": { "service_worker": "background.js" },
   "side_panel": { "default_path": "panel/panel.html" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "cross_origin_embedder_policy": { "value": "require-corp" },
+  "cross_origin_opener_policy": { "value": "same-origin" },
   "permissions": ["sidePanel", "scripting", "storage"],
   "host_permissions": ["https://*.philaxmed.cl/*"]
 }

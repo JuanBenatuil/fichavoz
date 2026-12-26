@@ -23,7 +23,7 @@ test('escribe lo que se dijo, con puntos, y guarda de qué frase salió', () => 
     'nariz tapada hace dos semanas\n- fiebre un día, 38 y medio',
     talk('sinusitis'),
   )
-  assert.equal(field.text, 'Nariz tapada hace dos semanas. Fiebre un día, 38 y medio.')
+  assert.equal(field.text, 'Nariz tapada hace dos semanas. Fiebre un día, 38,5.')
   assert.deepEqual(field.sources, [1, 2, 3])
   assert.deepEqual(field.doubts, [])
 })
@@ -162,7 +162,7 @@ test('no pone como propio lo de un familiar, una alergia o un remedio que dejó'
 })
 
 test('si el médico se corrige al hablar, vale lo último', () => {
-  assert.equal(fixHearing('una al día por siete no por diez días'), 'una al día por diez días')
+  assert.equal(fixHearing('una al día por siete no por diez días'), 'una al día por 10 días')
   assert.equal(fixHearing('3 gotas no perdón 4 gotas'), '4 gotas')
   assert.equal(fixHearing('tuve 38 no dos días'), 'tuve 38 no dos días')
 })
@@ -175,7 +175,7 @@ test('rescata remedios, operaciones, tabaco, familiares y el control que la IA s
   const long = texts('larga')
   assert.equal(long.medicamentos, 'Losartán de 50 en la mañana\nAtorvastatina de 20 en la noche')
   assert.equal(long.familiares, 'Mamá: asmática\nHermano: pólipos en la nariz')
-  assert.match(long.tratamiento, /Levofloxacino de 500 una al día por diez días\./)
+  assert.match(long.tratamiento, /Levofloxacino de 500 una al día por 10 días\./)
   assert.match(long.indicaciones, /^Si le da fiebre alta .* urgencia\. Control en tres semanas\.$/)
   assert.equal(long.alergias, 'Amoxicilina')
   const heard = texts('ronquera-oida')

@@ -183,7 +183,9 @@ const COMPLAINTS = [
   {
     known: /cuesta empezar|esper|salga/,
     find: ({ said }) =>
-      /\b(quedo|esper\w+)\b.*\b(que )?(salga|empiece)\b/.test(said) ? 'Le cuesta empezar a orinar' : null,
+      /\b(quedo|esper(o|ar|ando)|demora|cuesta)\b.*\b(salga|salir|empiece|empezar)\b/.test(said)
+        ? 'Le cuesta empezar a orinar'
+        : null,
   },
   {
     known: /vaci/,
@@ -207,7 +209,7 @@ const COMPLAINTS = [
   },
 ]
 
-export function rescue(texts, lines) {
+export function rescue(texts, lines, questions = []) {
   const topics = topicsOf(lines)
   const found = []
   /** Lo que ya está en la anamnesis, contando lo que se acaba de rescatar. */
@@ -336,7 +338,7 @@ export function rescue(texts, lines) {
     if (/\bno fumo\b/.test(said) && !has('anamnesis', 'fuma'))
       found.push({ id: 'anamnesis', answer: 'No fuma' })
 
-    for (const { known, find } of COMPLAINTS) {
+    for (const { known, find } of questions[index] ? [] : COMPLAINTS) {
       const earlier = fold(lines[index - 2] ?? '')
       const next = lines.slice(index + 1, index + 3).map(fold)
       const complaint = known.test(noted()) ? null : find({ line, said, before, earlier, next })
@@ -344,7 +346,7 @@ export function rescue(texts, lines) {
     }
 
     // Lo que el paciente contó con sus palabras y no quedó: va citado.
-    if (FIRST_PERSON.test(said) && !FAMILY_FIRST.test(said) && !SURGERY.test(said)) {
+    if (!questions[index] && FIRST_PERSON.test(said) && !FAMILY_FIRST.test(said) && !SURGERY.test(said)) {
       const clauses = line.split(/ (?:pero|y (?=me |tengo |ando )|porque) ?/i)
       for (const clause of clauses) {
         const symptom = SYMPTOMS.find(([pattern]) => pattern.test(fold(clause)))
@@ -482,6 +484,7 @@ export function rescue(texts, lines) {
     const side = said.match(SIDE)?.[0]
     if (
       side &&
+      !questions[index] &&
       topics[index] !== 'other' &&
       ![...Object.values(texts), noted()].some((text) => fold(text).includes(side.split(' ')[1].slice(0, -1)))
     )

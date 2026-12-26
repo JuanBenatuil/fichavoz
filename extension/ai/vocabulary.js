@@ -23,6 +23,18 @@ export const DRUGS =
   tolterodina darifenacina mirabegrón trospio sildenafil sildenafilo tadalafil tadalafilo vardenafilo avanafilo
   nitrofurantoína fosfomicina norfloxacino cefixima fenazopiridina desmopresina bicalutamida enzalutamida
   apalutamida abiraterona leuprolida goserelina degarelix testosterona clomifeno pargeverina escopolamina
+  metotrexato hidroxicloroquina leflunomida azatioprina ciclosporina tacrolimus micofenolato sulfasalazina adalimumab
+  fólico cianocobalamina ferroso colecalciferol calcitriol alendronato glimepirida gliclazida linagliptina vildagliptina
+  pioglitazona liraglutida tirzepatida irbesartán olmesartán lisinopril ramipril nebivolol metoprolol lercanidipino
+  verapamilo amiodarona digoxina ivabradina sacubitrilo simvastatina pravastatina fenofibrato gemfibrozilo prasugrel
+  ticagrelor edoxabán enoxaparina cilostazol pentoxifilina isosorbida nitroglicerina levodopa pramipexol donepecilo
+  memantina lamotrigina valproico fenitoína oxcarbazepina lacosamida litio olanzapina risperidona aripiprazol
+  haloperidol mirtazapina trazodona desvenlafaxina vortioxetina imipramina metilfenidato atomoxetina eszopiclona
+  clotiazepam bromazepam ciclobenzaprina tizanidina baclofeno piroxicam etodolaco nimesulida clonixinato mefenámico oxicodona morfina metadona buprenorfina fentanilo sumatriptán ergotamina ranitidina sucralfato
+  mesalazina loperamida lactulosa bisacodilo simeticona trimebutina rifaximina vancomicina linezolid moxifloxacino
+  sulfametoxazol trimetoprima ampicilina cloxacilina flucloxacilina cefazolina eritromicina ivermectina albendazol
+  terbinafina ketoconazol itraconazol salmeterol umeclidinio teofilina beclometasona estradiol progesterona
+  drospirenona levonorgestrel metimazol propiltiouracilo vibegrón fesoterodina bumetanida torasemida
   viadil pyridium macrodantina cialis viagra duodart omnic secotex vesicare betmiga nasonex avamys rinocort flixonase`.split(
     /\s+/,
   )
@@ -39,10 +51,20 @@ export const OTHER_TERMS =
   `próstata prostático vejiga uréter uretra testículo testículos testicular epidídimo escroto glande prepucio
   urocultivo uroflujometría cistoscopía espermiograma urodinamia creatinina antígeno ureteroscopía litotricia
   nefrolitotomía nefrectomía prostatectomía vasectomía circuncisión orquidopexia cistectomía postmiccional
-  polaquiuria nicturia disuria tenesmo multiparamétrica gleason foley nasofibroscopía fibroscopía videonistagmografía audiometría impedanciometría timpanometría
+  inguinal umbilical polaquiuria nicturia disuria tenesmo multiparamétrica gleason foley nasofibroscopía fibroscopía videonistagmografía audiometría impedanciometría timpanometría
   polisomnografía radiografía tomografía ecografía hemograma septoplastía turbinoplastía amigdalectomía
   adenoidectomía timpanoplastía nistagmo epley fonoaudiólogo fonoaudióloga kinesiólogo audífonos tímpano tímpanos amígdalas
   adenoides cornetes tabique mucosa conducto laringe faringe`.split(/\s+/)
+
+/** Palabras de cualquier consulta que, sueltas o al empezar, se confunden con otras. */
+export const COMMON =
+  `alérgico alérgica alergias hipertenso hipertensa diabético diabética prediabético asmático asmática prostática
+  vesicoprostática hipertrofia renal lumbar fuma fumo fumaba fumé fiebre orinar orina orino ronca ronco ronquera mareo
+  mareada mareado náuseas vómitos vomité zumbido zumban secreción purulenta congestiva remedio remedios comprimido
+  comprimidos miligramos gotas puffs espray cada horas urgencia control operado operada operaron vesícula apéndice
+  cesárea hernia erección erecciones eyaculación testicular rectal nódulo nódulos cálculo cálculos piedra riñón
+  colesterol tiroides migraña artrosis artritis marcapasos fibrilación psiquiatra cardiólogo papá mamá hermano
+  hermana abuelo abuela`.split(/\s+/)
 
 /** Pistas para el reconocimiento de voz: nombres que no son de todos los días y frases que suele confundir. */
 export const HINTS = [
@@ -87,7 +109,7 @@ export const MISHEARD = [
   [/pre diab[eé]tica/, 'prediabética'],
   [/tarde(?= ha visto sangre)/, 'le arde'],
   [/ardernos/, 'arder no'],
-  [/uroco ?cultivo/, 'urocultivo'],
+  [/uroco ?cultivo|(?:con )?p?uro cultivo/, 'urocultivo'],
   [/(?:de )?(?:psico|besico|visico|f[ií]sico|vesico) ?prost[aá]tica/, 'vesicoprostática'],
   [/arderno/, 'arder no'],
   [/sangr[ei] ?v[iy]/, 'sangre vi'],
@@ -107,7 +129,7 @@ export const MISHEARD = [
   [/los h[uú]me(?:l|d)os o[ií]dos/, 'le zumban los oídos'],
   [/(?:por ah[ií] )?qui?ero medios(?= (?:toma|usa))/, 'qué remedios'],
   [/(?:me|mi) ni+e+re?|m[ei]n[ií]er[ae]?s?|mi?eniere/, 'Ménière'],
-  [/(?<=maniobra (?:de )?)(?:e+p+l[ae]y|epilepsi?[ay]|e play|epli)/, 'Epley'],
+  [/(?<=maniobra (?:de )?)(?:e*p+l[ae]y|epilepsi?[ay]|e play|epli)/, 'Epley'],
   [/pe ese a|p s a|pesea|pe esea/, 'PSA'],
   [/uro ?tac/, 'uroTAC'],
   [/pielo ?tac/, 'pieloTAC'],
