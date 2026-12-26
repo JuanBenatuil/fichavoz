@@ -140,8 +140,9 @@ const FIELD_STATES = {
   copied: ['Copiado', 'is-ok', true],
   occupied: ['La ficha ya tiene texto', 'is-warn', true],
   locked: ['Bloqueado en la ficha', 'is-warn', true],
-  // Philaxmed solo recibe exámenes como órdenes: por eso también van en el plan.
-  inPlan: ['Philaxmed no deja escribir aquí. Está en Anamnesis', 'is-warn', true],
+  ordered: ['En la orden, sin imprimir', 'is-ok'],
+  partial: ['Falta pedir a mano lo que no está en la orden', 'is-warn', true],
+  byHand: ['Haz tú la orden. Está en Anamnesis', 'is-warn', true],
   manual: ['Anótalo a mano', 'is-warn', true],
   missing: ['No está en la ficha', 'is-warn', true],
   changed: ['No quedó igual, revísalo', 'is-warn', true],
@@ -486,9 +487,9 @@ function buildFields() {
 function fieldState(id) {
   if (!draft.texts[id]?.trim()) return []
   if (draft.results[id] === 'filled' && isList(id)) return FIELD_STATES.added
+  if (draft.results[id] === 'filled' && fieldOf(id).orders) return FIELD_STATES.ordered
   const state = draft.results[id] || (page?.view === 'new' && page.fields[id])
-  const isInPlan = id !== 'anamnesis' && draft.texts.anamnesis?.includes(draft.texts[id].trim())
-  return FIELD_STATES[state === 'locked' && isInPlan ? 'inPlan' : state] || []
+  return FIELD_STATES[state] || []
 }
 
 const MIC_NEEDED = {
@@ -694,7 +695,7 @@ async function fill() {
         draft.results[id] = result
     }
     for (const [id, result] of Object.entries(answer.results)) {
-      if (!['filled', 'changed', 'stale'].includes(result)) continue
+      if (!['filled', 'changed', 'stale', 'partial'].includes(result)) continue
       if (texts[id] || result !== 'filled') draft.written[id] = texts[id]
       else delete draft.written[id]
     }

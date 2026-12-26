@@ -1,7 +1,8 @@
 /**
  * Se inyecta en la pestaña de Philaxmed. Lee la estructura de la ficha y escribe en ella.
  * Solo aprieta, con `press`, los botones que abren y guardan Hipótesis, Indicaciones y las listas
- * permanentes, y el de borrar un dato de una lista si lo agregó la extensión en esta misma consulta. Nunca los de recetas ni órdenes, y terminar la consulta es siempre del médico.
+ * permanentes, y el de borrar un dato de una lista si lo agregó la extensión en esta misma consulta. También los que abren y guardan las órdenes
+ * de examen, sin imprimirlas. Nunca los de recetas, y terminar la consulta es siempre del médico.
  * Ojo: Philaxmed guarda por su cuenta lo que se escribe, y cada ítem de una lista apenas se agrega.
  *
  * Los campos de Philaxmed no tienen `id` ni `name`, así que se ubican por su rótulo visible.
@@ -20,7 +21,8 @@
   /** Rótulos que no dicen qué campo es: se sigue buscando más arriba. */
   const GENERIC_TITLES = new Set(['', 'texto', 'detalle', 'descripcion', 'comentario'])
   const MAX_CLIMB = 10
-  const { codesFor, searchFor, sameDiagnosis, withDetail, phraseFor, boxFor } = globalThis.fichaVozCatalog
+  const { examsIn, codesFor, searchFor, sameDiagnosis, withDetail, phraseFor, boxFor } =
+    globalThis.fichaVozCatalog
 
   /** Listas permanentes: la ventana que abre su "+", dónde se escribe y, si tiene, el botón que guarda. */
   const LISTS = {
@@ -198,6 +200,7 @@
       ? Object.fromEntries([
           ...[...findBoxes(root, withBox(fields), written)].map(([id, f]) => [id, f.state]),
           ...fields.filter((f) => f.list).map((f) => [f.id, addButton(f.list) ? 'list' : 'missing']),
+          ...fields.filter((f) => f.orders).map((f) => [f.id, ordersState(root, written[f.id])]),
           ...fields.filter((f) => f.window).map((f) => [f.id, windowState(f.window, root, written[f.id])]),
         ])
       : {}
@@ -404,6 +407,140 @@
       .split(/\n+|(?<=\p{L}{2}|\d)\.(?:\s+|$)/u)
       .map(clean)
       .filter(Boolean)
+
+  // ---------- Órdenes de examen ----------
+
+  /** Los códigos de laboratorio empiezan con 03 y los de imágenes con 04. */
+  const ORDERS = [
+    { prefix: '03', button: '.newConsultation-labExamsButton button', popup: '.labRequestView', row: 'lab' },
+    {
+      prefix: '04',
+      button: '.newConsultation-imagingExamsButton button',
+      popup: '.imagingRequestView',
+      row: 'imaging',
+    },
+  ]
+  const orderButton = ({ button }, root) => visible(button, root)[0]
+  const orderedCodes = (root) =>
+    [...(visible('.newConsultation-examsInput', root)[0]?.innerText ?? '').matchAll(/\((\d{7})\)/g)].map(
+      ([, code]) => code,
+    )
+
+  function ordersState(root, ourText) {
+    if (!ORDERS.every((order) => orderButton(order, root))) return 'missing'
+    const ordered = orderedCodes(root)
+    const ours = ourText ? examsIn(ourText).flatMap(({ codes }) => codes) : []
+    return ours.some((code) => ordered.includes(code)) ? 'ours' : 'empty'
+  }
+
+  /**
+   * Deja en las órdenes los exámenes de `text` que tienen código. Volver las guarda; imprimirlas es del médico.
+   * @param {string[]} added los códigos que agregó la extensión, y "03:…" o "04:…" con lo que puso en Observaciones
+   * @returns {Promise<{ result: string, added: string[] }>}
+   */
+  async function syncOrders(text, added = [], root, expectedPatient) {
+    const exams = examsIn(text)
+    let mine = added.filter((item) => item.includes(':') || orderedCodes(root).includes(item))
+    const problems = []
+    for (const order of ORDERS) {
+      const isKind = (code) => code.startsWith(order.prefix)
+      const wanted = [...new Set(exams.flatMap(({ codes }) => codes).filter(isKind))]
+      const note = exams
+        .filter(({ codes, isNote }) => isNote && codes.some(isKind))
+        .map((exam) => exam.text)
+        .join('. ')
+      const noteTag = `${order.prefix}:`
+      const oldNote = mine.find((item) => item.startsWith(noteTag))?.slice(noteTag.length) ?? ''
+      const ordered = orderedCodes(root).filter(isKind)
+      const missing = wanted.filter((code) => !ordered.includes(code))
+      const gone = ordered.filter((code) => mine.includes(code) && !wanted.includes(code))
+      const isForeign = ordered.some((code) => !mine.includes(code))
+      // Lo que ya pidió el médico se deja como está.
+      if (!missing.length && !gone.length && (note === oldNote || isForeign)) continue
+      if (isForeign && missing.length) {
+        problems.push('occupied')
+        continue
+      }
+      if (patientName() !== expectedPatient || !root.isConnected) {
+        problems.push('changed')
+        break
+      }
+      const result = await writeOrder(order, { missing, gone, note, oldNote, mine }, root)
+      if (result !== 'filled') problems.push(result)
+      const now = orderedCodes(root)
+      mine = [...mine, ...missing].filter((item) => (isKind(item) ? now.includes(item) : true))
+      if (result === 'filled')
+        mine = [...mine.filter((item) => !item.startsWith(noteTag)), ...(note ? [noteTag + note] : [])]
+    }
+    const withCode = exams.filter(({ codes }) => codes.length).length
+    const covered = withCode === exams.length ? 'filled' : withCode ? 'partial' : 'byHand'
+    return { result: problems[0] ?? covered, added: mine }
+  }
+
+  async function writeOrder(order, { missing, gone, note, oldNote, mine }, root) {
+    const button = orderButton(order, root)
+    if (!button) return 'missing'
+    if (visible(GLASS).length || visible('.popupView').length) return 'busy'
+    await saved()
+    if (visible(GLASS).length || visible('.popupView').length) return 'busy'
+    pressWithMouse(button)
+    const popup = await waitFor(() => visible(order.popup)[0])
+    if (!popup) return 'changed'
+
+    const rows = () => visible(`.${order.row}EntryWidget`, popup)
+    const boxOf = (row, name) => row.querySelector(`input.${order.row}EntryWidget-${name}Input`)
+    const codeOf = (row) => boxOf(row, 'code').value.trim()
+    const isFree = (row) => !codeOf(row) && !boxOf(row, 'name').value.trim()
+    const notes = () => visible('.examsRequestGadget-observationsTextArea', popup)[0]
+    await waitFor(() => rows().length && notes())
+    // Un examen sin código, o una nota del médico, no se ve desde afuera.
+    const isOurs = rows().every((row) => isFree(row) || mine.includes(codeOf(row)))
+    const isNoteOurs = ['', oldNote].includes(notes()?.value.trim())
+    let result = isOurs && isNoteOurs ? 'filled' : 'occupied'
+    if (result === 'filled') {
+      for (const code of gone) {
+        const row = rows().find((item) => codeOf(item) === code)
+        const remove = row?.querySelector(`.${order.row}EntryWidget-deleteButton button`)
+        if (remove) pressWithMouse(remove)
+        await waitFor(() => !rows().some((item) => codeOf(item) === code))
+      }
+      for (const code of missing) {
+        const row = await waitFor(() => rows().find(isFree))
+        if (!row || !(await pickExam(boxOf(row, 'code'), boxOf(row, 'name'), popup, code))) result = 'changed'
+      }
+      if (note !== oldNote) write(notes(), note)
+      await wait(500)
+    }
+    const back = visible('button.popupView-minimizeButton', popup)[0]
+    if (back) pressWithMouse(back)
+    await waitFor(() => !visible(order.popup).length)
+    lastSave = performance.now()
+    if (result !== 'filled') return result
+    const isSaved = () => {
+      const now = orderedCodes(root)
+      return missing.every((code) => now.includes(code)) && !gone.some((code) => now.includes(code))
+    }
+    return (await waitFor(isSaved)) ? 'filled' : 'changed'
+  }
+
+  /** Busca el código en la lista de Philaxmed y elige esa fila. Si no está, deja el cuadro vacío. */
+  async function pickExam(codeInput, nameInput, popup, code) {
+    codeInput.focus()
+    codeInput.dispatchEvent(new FocusEvent('focus'))
+    type(codeInput, code)
+    const grid = '[class*="ExamsGrid"]:not([class*="favorites"]) .objectGrid-rows .simpleRowWidget'
+    const cells = await waitFor(() =>
+      visible(grid, popup)
+        .map((line) => [...line.querySelectorAll('.cellWidget')])
+        .find(([id]) => id && clean(id.textContent) === code),
+    )
+    if (cells) {
+      pressWithMouse(cells.at(-1))
+      if (await waitFor(() => codeInput.value.trim() === code && nameInput.value.trim())) return true
+    }
+    type(codeInput, '')
+    return false
+  }
 
   function closePopup(popup, save) {
     const button =
@@ -615,11 +752,15 @@
     }
     // Lo que abre ventanas va al final, de a una. Si el médico cambia de paciente, no se sigue.
     for (const [id, text] of Object.entries(texts)) {
-      const { list, window: name } = fieldOf[id]
-      if (!list && !name) continue
+      const { list, orders, window: name } = fieldOf[id]
+      if (!list && !name && !orders) continue
       if (patientName() !== expectedPatient || !root.isConnected) results[id] = 'changed'
       else if (list) {
         const { result, added: now } = await syncList(list, text, written[id], added[id], expectedPatient)
+        results[id] = result
+        mine[id] = now
+      } else if (orders) {
+        const { result, added: now } = await syncOrders(text, added[id], root, expectedPatient)
         results[id] = result
         mine[id] = now
       } else results[id] = await fillWindow(name, text, root, written[id])

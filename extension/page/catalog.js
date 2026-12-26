@@ -222,8 +222,9 @@
     if (number >= 1 && number <= 3)
       return `Control en ${number} ${number === 1 ? unit : unit === 'mes' ? 'meses' : 'semanas'}`
     if (/^control con (los )?examenes$/.test(said)) return 'Control con exámenes'
-    if (/^(tomar |beber )?(abundantes?|muchos?|hartos?) liquidos?$/.test(said)) return 'Con abundante líquido'
-    if (/^(tomar |beber )(abundante|mucha|harta) agua$/.test(said)) return 'Con abundante líquido'
+    if (/^(tom(a|e|ar) |beber )?(abundantes?|muchos?|hartos?) liquidos?$/.test(said))
+      return 'Con abundante líquido'
+    if (/^(tom(a|e|ar) |beber )(abundante|mucha|harta) agua$/.test(said)) return 'Con abundante líquido'
     const [, cold] =
       said.match(/^(?:aplicar |poner(?:se)? |usar )?(hielo|calor)(?: local| en la zona)?$/) ?? []
     if (cold) return `${cold[0].toUpperCase()}${cold.slice(1)} local`
@@ -245,5 +246,152 @@
     return 0
   }
 
-  globalThis.fichaVozCatalog = { codesFor, searchFor, sameDiagnosis, withDetail, phraseFor, boxFor }
+  // ---------- Exámenes ----------
+
+  /** Condicional, ya hecho o para más adelante: la orden la decide el médico. */
+  const NOT_ORDERED =
+    /\b(si|no|sin(?! contraste)|traer|traiga|traigame|trajo|resultados?|previ[oa]s?|anterior(es)?|pendientes?|repetir|despues|luego|considerar|evaluar|en \w+ (dias?|semanas?|mes(es)?|anos?))\b/
+  /** Con esto el examen es otro, con otro código. */
+  const OTHER_SAMPLE = /\b(24|clearance|depuracion|semen|exudado|liquido|curva|tolerancia|post\w*|rapido)\b/
+  const OTHER_IMAGE =
+    /\b(angio\w*|transrectal|transvaginal|endo\w*|biopsia|guiad\w+|puncion|elastografia|obstetrica|fetal)\b/
+  const ECHO = '\\b(eco|ecografia|ecotomografia|ultrasonido)\\b.*'
+  const SCAN = '\\b(tac|tc|tomografia|scanner|escaner)\\b.*'
+  const MRI = '\\b(rm|rnm|resonancia)\\b.*'
+  const XRAY = '\\b(rx|radiografia)\\b.*'
+  const image = (kind, organ) => new RegExp(`${kind}\\b(${organ})`)
+
+  /** Como en los diagnósticos: un grupo por examen, y lo que tiene más de un código posible no está. */
+  const LAB = [
+    [[/\burocultivo/, '0306011']],
+    [[/\borina completa|\bexamen(es)? de orina|^orina$/, '0309022']],
+    [
+      [/(\bpsa\b|antigeno (prostatico|de prostata)).*\blibre/, '0305104'],
+      [/\bpsa\b|\bantigeno (prostatico|de (la )?prostata)/, '0305070'],
+    ],
+    [[/\bhemograma/, '0301045']],
+    [[/\bcreatinina(?!.*\borina)/, '0302023']],
+    [[/\bperfil bioquimico/, '0302075']],
+    [[/\bperfil lipidico/, '0302034']],
+    [[/\bperfil hepatico|\bpruebas hepaticas/, '0302076']],
+    [[/\bglicemia|\bglucosa(?!.*\borina)/, '0302047']],
+    [[/\belectrolitos(?!.*\borina)/, '0302032']],
+    [
+      [/\btestosterona.*\blibre/, '0303023'],
+      [/\btestosterona/, '0303022'],
+    ],
+    [[/\bhemoglobina (glicosilada|glicada)/, '0301041']],
+    [[/\bprotrombina|\binr\b/, '0301059']],
+    [[/\bttpa\b|\bttpk\b|\btromboplastina/, '0301085']],
+    [[/\btsh\b/, '0303024']],
+    [[/\bt4 libre|\btiroxina libre/, '0303026']],
+    [[/\bespermiograma/, '0308029']],
+    [[/\bacido urico(?!.*\borina)/, '0302005']],
+    [[/\bnitrogeno ureico(?!.*\borina)|\buremia|\bbun\b/, '0302057']],
+    [[/\bvhs\b|\beritrosedimentacion/, '0301086']],
+    [[/\bvitamina d\b/, '0302078']],
+    [[/\bvitamina b ?12\b/, '0302077']],
+    [[/\blh\b|\bluteinizante/, '0303016']],
+    [[/\bfsh\b|\bfoliculo ?estimulante/, '0303015']],
+    [[/\bprolactina/, '0303020']],
+    [[/\bpth\b|\bparat(h|iroidea|ohormona|hormona)/, '0303018']],
+    [[/\bvdrl\b/, '0306042']],
+    [[/\bvih\b|\bhiv\b/, '0306112']],
+    [[/\balfa ?feto ?proteina/, '0305003']],
+    [[/\bldh\b|\bdeshidrogenasa lactica/, '0302030']],
+    [[/\bige total/, '0305028']],
+    [[/\bpanel (de )?ets\b/, '0306134']],
+  ]
+  const IMAGES = [
+    [[image(ECHO, 'testic|escrot'), '0404014']],
+    // La vejiga sola no: el código de vejiga y próstata es solo para hombres.
+    [[image(ECHO, 'renal|rinon'), '0404010']],
+    [[image(ECHO, 'prostat|vesicoprostat|pelvica masculina'), '0404009']],
+    [[image(ECHO, 'abdom'), '0404003']],
+    [[image(ECHO, 'tiroid'), '0404015']],
+    [
+      [/\bpielo ?(tac|tc|scan)/, '0403021'],
+      [/\buro ?(tac|tc)\b(?!.*\bsin contraste)/, '0403022'],
+      [new RegExp(`${SCAN}\\babdom\\w+ y (de )?(la )?pelvis`), '0403020'],
+      [image(SCAN, 'abdom'), '0403014'],
+      [image(SCAN, 'pelvi'), '0403016'],
+      [image(SCAN, 'torax'), '0403013'],
+      [image(SCAN, 'oido|temporal'), '0403006'],
+      [image(SCAN, 'cuello'), '0403012'],
+    ],
+    [
+      [new RegExp(`${MRI}\\babdom\\w+ y (de )?(la )?pelvis`), '0405012'],
+      [image(MRI, 'prostat|pelvi'), '0405011'],
+      [image(MRI, 'cuello'), '0405042'],
+      [image(MRI, 'oido|cerebr|encef'), '0405001'],
+    ],
+    [
+      [/\b(rx|radiografia) de torax.*\by lateral/, '0401070'],
+      [image(XRAY, 'renal'), '0401028'],
+      [/\b(rx|radiografia)( de)? abdomen simple/, '0401013'],
+    ],
+  ]
+  /** Con qué puede empezar otro examen después de "y" o "con". */
+  const EXAM_START = new RegExp(
+    `^((un|una|el|la|los|las|de|otro|otra|perfil|examen|examenes) )*(eco|ecografia|ecotomografia|tac|tc|tomografia|scanner|escaner|uro ?tac|pielo ?tac|rm|resonancia|rx|radiografia|orina|cultivo|audiometria|impedanciometria|\\w+scopia|biopsia|pcr|proteina|bioquimico|lipidico|hepatico|t4)\\b`,
+  )
+  const startsExam = (text) => {
+    const said = fold(text)
+    return EXAM_START.test(said) || LAB.flat().some(([pattern]) => said.search(pattern) === 0)
+  }
+
+  function splitExams(text) {
+    const parts = []
+    for (const chunk of text.split(/[,;]+/)) {
+      const [first, ...rest] = chunk.split(/(\s+(?:y|e|con|más)\s+)/i)
+      parts.push(first)
+      for (let at = 0; at < rest.length; at += 2)
+        if (startsExam(rest[at + 1])) parts.push(rest[at + 1])
+        else parts[parts.length - 1] += rest[at] + rest[at + 1]
+    }
+    return parts.map((part) => part.trim()).filter(Boolean)
+  }
+
+  function codesOfExam(text) {
+    const said = fold(text)
+    if (OTHER_SAMPLE.test(said)) return []
+    const pick = (groups) =>
+      groups.map((group) => group.find(([pattern]) => pattern.test(said))?.[1]).filter(Boolean)
+    const images = OTHER_IMAGE.test(said) ? [] : pick(IMAGES)
+    // "Ecografía renal y vesical" son dos zonas: con una sola, la orden quedaría a medias.
+    const isPartial =
+      images.length > 0 && /\b(vejiga|vesical)/.test(said) && !images.some((code) => code === '0404009')
+    return isPartial ? [] : [...pick(LAB), ...images]
+  }
+
+  /** Lo que el nombre de Philaxmed no dice y quien hace el examen tiene que saber. */
+  const FOR_NOTES =
+    /\b(derech\w+|izquierd\w+|contraste|multiparametric\w+|urgente|doppler|ayunas?)\b|\b(rm|rnm|resonancia)\b.*\bprostat/
+
+  /**
+   * Cada examen dicho, con sus códigos (ninguno si no está claro cuál es) y si va en Observaciones.
+   * @returns {{ text: string, codes: string[], isNote: boolean }[]}
+   */
+  function examsIn(text) {
+    return text
+      .split(/\n+|\.(?:\s+|$)/)
+      .filter((sentence) => fold(sentence))
+      .flatMap((sentence) => {
+        const isOrdered = !NOT_ORDERED.test(fold(sentence))
+        return (isOrdered ? splitExams(sentence) : [sentence.trim()]).map((exam) => {
+          const codes = isOrdered ? codesOfExam(exam) : []
+          return { text: exam, codes, isNote: codes.length > 0 && FOR_NOTES.test(fold(exam)) }
+        })
+      })
+  }
+
+  globalThis.fichaVozCatalog = {
+    examsIn,
+    codesFor,
+    searchFor,
+    sameDiagnosis,
+    withDetail,
+    phraseFor,
+    boxFor,
+  }
 })()

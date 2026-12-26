@@ -1,4 +1,4 @@
-/** El plan cierra la anamnesis, como lo escribe un médico. Además, Philaxmed no deja anotar exámenes en su campo. */
+/** El plan cierra la anamnesis, como lo escribe un médico. Los exámenes van también aquí, porque no todos tienen orden en Philaxmed. */
 
 /** @param {Record<string, string>} texts lo escrito por campo */
 export function planOf(texts) {

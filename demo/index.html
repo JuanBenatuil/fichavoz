@@ -112,12 +112,19 @@
           <button class="newConsultation-focusButton" data-window="diagnosis">+</button>
           <div class="expandableTextArea-textArea" data-test="hipotesis"></div>
         </div>
-        <div class="objectDivWidget">
+        <div class="objectDivWidget newConsultation-examsInput">
           <div class="objectDivWidget-title">Exámenes</div>
           <div><input class="inputWidget-input" /></div>
           <div>
-            <textarea class="editableTextArea" readonly data-test="examenes"></textarea>
+            <textarea class="editableTextArea" readonly></textarea>
+            <div data-test="examenes"></div>
           </div>
+          <span class="newConsultation-imagingExamsButton">
+            <button data-order="imaging">Orden de Imagenología</button>
+          </span>
+          <span class="newConsultation-labExamsButton">
+            <button data-order="lab">Orden de Laboratorio</button>
+          </span>
         </div>
         <div class="objectDivWidget">
           <div class="objectDivWidget-title">Tratamiento (Procedimientos y Fármacos)</div>
@@ -340,6 +347,76 @@
           document.body.append(popup)
         })
 
+      // Las órdenes de examen: una fila libre al final, y elegir de la lista la llena. "Volver" guarda.
+      const EXAMS = [
+        ['0306011', 'MICROBIOLOGICOS', 'UROCULTIVO, RECUENTO DE COLONIAS Y ANTIBIOGRAMA'],
+        ['0309022', 'ORINA', 'ORINA COMPLETA'],
+        ['0302023', 'BIOQUIMICOS', 'CREATININA EN SANGRE'],
+        ['0404014', 'ULTRASONOGRAFIA', 'ECOGRAFIA TESTICULAR'],
+      ]
+      const orders = { lab: { exams: [], notes: '' }, imaging: { exams: [], notes: '' } }
+      window.orders = orders
+      const drawOrders = () =>
+        (box('examenes').textContent = [...orders.imaging.exams, ...orders.lab.exams]
+          .map(([code, , name]) => `• ${name} (${code}) `)
+          .join(''))
+      function openOrder(kind) {
+        const popup = make('div', `popup popupView ${kind}RequestView`)
+        const rows = make('div', '')
+        const grid = make('div', `${kind}RequestView-${kind}ExamsGrid`)
+        const lines = make('div', 'objectGrid-rows')
+        const notes = make('textarea', 'examsRequestGadget-observationsTextArea')
+        notes.value = orders[kind].notes
+        let active
+        const addRow = (values = ['', '', '']) => {
+          const row = make('div', `${kind}EntryWidget`)
+          const inputs = ['code', 'area', 'name'].map((name, index) =>
+            Object.assign(make('input', `${kind}EntryWidget-${name}Input`), { value: values[index] }),
+          )
+          const remove = make('span', `${kind}EntryWidget-deleteButton`)
+          remove.append(Object.assign(make('button', '', 'x'), { title: 'Eliminar examen' }))
+          remove.addEventListener('mouseup', () => row.remove())
+          row.append(...inputs, remove)
+          row.values = () => inputs.map(({ value }) => value)
+          row.set = (exam) => exam.forEach((value, index) => (inputs[index].value = value))
+          row.addEventListener('focus', () => (active = row), true)
+          inputs[0].addEventListener('keyup', () => {
+            const found = EXAMS.filter(([code]) => inputs[0].value && code.startsWith(inputs[0].value))
+            setTimeout(() => {
+              lines.replaceChildren(
+                ...found.map((exam) => {
+                  const line = make('div', 'simpleRowWidget')
+                  line.append(...exam.map((text) => make('div', 'cellWidget', text)))
+                  line.addEventListener('mouseup', () => {
+                    active.set(exam)
+                    addRow()
+                  })
+                  return line
+                }),
+              )
+            }, 100)
+          })
+          rows.append(row)
+        }
+        for (const exam of orders[kind].exams) addRow(exam)
+        addRow()
+        grid.append(lines)
+        const print = Object.assign(make('button', '', 'Imprimir'), { title: 'Imprimir órdenes' })
+        const back = Object.assign(make('button', 'popupView-minimizeButton'), { title: 'Volver' })
+        back.addEventListener('mouseup', () => {
+          orders[kind] = {
+            exams: [...rows.children].map((row) => row.values()).filter(([, , name]) => name),
+            notes: notes.value,
+          }
+          drawOrders()
+          popup.remove()
+        })
+        popup.append(rows, notes, grid, print, back)
+        document.body.append(popup)
+      }
+      for (const button of document.querySelectorAll('[data-order]'))
+        button.addEventListener('mouseup', () => openOrder(button.dataset.order))
+
       window.clicks = []
       document.addEventListener('click', ({ target }) => {
         const { action } = target.dataset
@@ -359,6 +436,8 @@
         }
         if (action === 'other-patient' || action === 'finish') {
           for (const name of ['hipotesis', 'indicaciones']) box(name).textContent = ''
+          for (const kind of Object.keys(orders)) orders[kind] = { exams: [], notes: '' }
+          drawOrders()
           for (const box of document.querySelectorAll('.newConsultation textarea')) box.value = ''
         }
       })
