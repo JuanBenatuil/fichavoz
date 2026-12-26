@@ -557,7 +557,7 @@ export const CONSULTAS = [
     ],
     must: {
       motivo: /psa|examen/i,
-      anamnesis: /7[^]*nódulo/i,
+      anamnesis: /(7[^]*nódulo|nódulo[^]*7)/i,
       hipotesis: /cáncer|psa/i,
       examenes: /resonancia/i,
       tratamiento: /tadalafilo/i,

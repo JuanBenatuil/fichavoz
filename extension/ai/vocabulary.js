@@ -99,6 +99,6 @@ export const MISHEARD = [
   [/gl[ei]+[sz]+[oa]n/, 'Gleason'],
   [/movit[eé]/, 'vomité'],
   [/se(?= vomita (?:mucho|mas|más))/, 'si'],
-  [/mecho (?=me hinch)/, ''],
+  [/mecho/, ''],
   [/like(?= )/, ''],
 ].map(([pattern, meant]) => [new RegExp(`(?<!\\p{L})(?:${pattern.source})(?!\\p{L})`, 'giu'), meant])

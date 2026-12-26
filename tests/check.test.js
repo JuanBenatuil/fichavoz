@@ -81,7 +81,7 @@ test('lo que el paciente niega va en la anamnesis y no en la lista', () => {
   )
   assert.equal(
     fields.anamnesis.text,
-    'Resfriado hace cinco días. No tiene alergias.\nExamen físico: Tímpano izquierdo rojo.',
+    'Resfriado hace cinco días. No tiene alergias.\n\nExamen físico: Tímpano izquierdo rojo.',
   )
   assert.equal(fields.alergias.text, '')
   assert.deepEqual(fields.alergias.doubts, [])
@@ -140,7 +140,7 @@ test('marca las frases que no se usaron, y no muestra las dudas de la segunda vu
   )
   assert.equal(
     fields.anamnesis.text,
-    'Hace un año. Fumó hasta el 2010.\nExamen físico: Amígdalas grandes grado 3.',
+    'Hace un año. Fumó hasta el 2010.\n\nExamen físico: Amígdalas grandes grado 3.',
   )
   assert.deepEqual(fields.enfermedades.doubts, [])
   assert.ok(unused.includes(9) && !unused.includes(16))
@@ -172,7 +172,7 @@ test('rescata remedios, operaciones, tabaco, familiares y el control que la IA s
   assert.match(long.indicaciones, /^Si le da fiebre alta .* urgencia\. Control en tres semanas\.$/)
   assert.equal(long.alergias, undefined)
   const heard = texts('ronquera-oida')
-  assert.equal(heard.anamnesis, 'Dejó de fumar hace cinco años.')
+  assert.equal(heard.anamnesis, 'Dejó de fumar hace cinco años.\n\nPlan: Control en dos semanas.')
   assert.equal(texts('disfonia').enfermedades, 'Dos cesáreas')
   // Lo que la IA ya puso no se repite.
   const known = [{ id: 'medicamentos', answer: 'Losartán de 50\nAtorvastatina de 20' }]
@@ -237,7 +237,7 @@ test('la conversación real del guion largo queda casi completa incluso sin la I
   const { anamnesis, enfermedades, familiares, tratamiento, indicaciones } = fields
   for (const part of [/vuelta a la cama/, /vomité/, /segundos/, /pitido/, /Niega caídas/, /No fuma/])
     assert.match(anamnesis.text, part)
-  assert.match(enfermedades.text, /vesícula del 2019/)
+  assert.match(enfermedades.text, /Vesícula del 2019/)
   assert.equal(familiares.text, 'Hermana: Ménière')
   assert.equal(tratamiento.text, 'Maniobra de Epley.')
   assert.deepEqual(doubts(tratamiento), [
@@ -246,7 +246,22 @@ test('la conversación real del guion largo queda casi completa incluso sin la I
   assert.match(indicaciones.text, /urgencia\. Control en dos semanas/)
 })
 
+test('ordena lo que la IA contesta desprolijo', () => {
+  assert.equal(check('motivo', '', ['hola']).text, '')
+  const heard = talk('mareo-oido')
+  const texts = (id, answer, lines, prefix) => check(id, answer, lines, prefix).text
+  assert.equal(texts('enfermedades', 'Tiroides\nHipotiroidismo\nMénière', heard), 'Hipotiroidismo')
+  assert.equal(texts('familiares', 'Familiar: Ménière (hermana)', heard), 'Hermana: Ménière')
+  assert.equal(texts('indicaciones', 'Si vomita mucho, tomar hidrihenato de 50', heard), '')
+  assert.equal(texts('anamnesis', 'Toma alcohol', talk('prostata')), '')
+  assert.match(finish([], heard).fields.anamnesis?.text ?? '', /vomité/)
+})
+
 test('entiende consultas de urología', () => {
+  const psa = finish([{ id: 'anamnesis', answer: 'Молести\nAspirina: no' }], talk('psa-elevado')).fields
+  assert.equal(psa.hipotesis.text, 'Descartar cáncer de próstata.')
+  assert.match(psa.anamnesis.text, /Erecciones: “.+cuesta”[^]*Plan: Tadalafilo[^]*Control en tres semanas\.$/)
+  assert.deepEqual(doubts(check('anamnesis', 'Fiebre', talk('colico-renal'))), ['Fiebre'])
   const texts = (id) =>
     Object.fromEntries(Object.entries(finish([], talk(id)).fields).map(([key, field]) => [key, field.text]))
   const prostate = texts('prostata')

@@ -396,7 +396,10 @@ async function organizeTalk() {
   if (session) {
     answers = await organize(draft.lines, (done, total, name) =>
       showLive(`Ordenando la conversación, ${done + 1} de ${total}: ${name}`),
-    ).catch(() => null)
+    ).catch((error) => {
+      console.error('No se pudo ordenar', error)
+      return null
+    })
     session.destroy()
   }
   ai = null

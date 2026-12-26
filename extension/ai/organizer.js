@@ -6,7 +6,7 @@
 import { FIELDS } from '../fields.js'
 import { checkAnswers } from './check.js'
 import { rescue } from './rescue.js'
-import { contentOf, fixHearing, fold } from './words.js'
+import { contentOf, fixTalk, fold } from './words.js'
 
 const LANGUAGE = [{ type: 'text', languages: ['es'] }]
 const MODEL = { expectedInputs: LANGUAGE, expectedOutputs: LANGUAGE }
@@ -77,8 +77,21 @@ const readLeftovers = (answer) =>
 export function finish(answers, spoken) {
   const { fields } = checkAnswers(answers, spoken)
   const texts = Object.fromEntries(Object.entries(fields).map(([id, { text }]) => [id, text]))
-  const missed = rescue(texts, spoken.map(fixHearing)).map((item) => ({ ...item, extra: true }))
-  return checkAnswers([...answers, ...missed], spoken)
+  const missed = rescue(texts, fixTalk(spoken)).map((item) => ({ ...item, extra: true }))
+  const result = checkAnswers([...answers, ...missed], spoken)
+  addPlan(result.fields)
+  return result
+}
+
+/** El plan cierra la anamnesis, como lo escribe un médico. Además, Philaxmed no deja anotar exámenes en su campo. */
+function addPlan(fields) {
+  const control = fields.indicaciones?.text.split('. ').find((text) => /^control/i.test(text))
+  const plan = [fields.examenes?.text, fields.tratamiento?.text, control?.replace(/\.?$/, '.')].filter(
+    Boolean,
+  )
+  if (!plan.length) return
+  const anamnesis = (fields.anamnesis ??= { text: '', sources: [], doubts: [] })
+  anamnesis.text = [anamnesis.text, `Plan: ${plan.join(' ')}`].filter(Boolean).join('\n\n')
 }
 
 /** 'available' | 'downloadable' | 'downloading' | 'unavailable' */
@@ -147,7 +160,7 @@ async function answerTo(session, ask) {
  * @returns {Promise<ReturnType<typeof checkAnswers>>}
  */
 export async function organize(spoken, onProgress = () => {}) {
-  const blocks = splitBlocks(spoken.map(fixHearing))
+  const blocks = splitBlocks(fixTalk(spoken))
   const total = blocks.length * (questions.length + 1)
   const answers = []
   const extras = []

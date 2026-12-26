@@ -1,6 +1,6 @@
 # FichaVoz
 
-Extensión de Chrome para llenar la ficha clínica de Philaxmed conversando. Escucha la consulta, reparte lo que se
+Extensión de Chrome para llenar la ficha clínica de Philaxmed conversando, pensada para consultas de urología y otorrino. Escucha la consulta, reparte lo que se
 dijo en los campos con una IA que corre en el mismo computador y lo pasa a la ficha para que el médico lo revise.
 
 ![Panel de FichaVoz junto a una ficha de ejemplo](docs/fichavoz.png)
@@ -14,7 +14,8 @@ conviene usarla con pacientes reales.
 
 - **Entiende una conversación.** Nadie nombra los campos: la IA de Chrome (Gemini Nano) responde una pregunta corta por dato, como “¿qué remedios recetó hoy el médico?”.
 - **Desconfía de la IA.** Cada dato se compara con lo que se dijo. Las negaciones, remedios, dosis, alergias o diagnósticos que nadie dijo no se escriben: quedan como duda, y el médico los agrega con un botón si son correctos.
-- **Corrige lo mal oído.** “Nasofiroscopia” pasa a ser nasofibroscopía, y de “por siete no, por diez días” queda lo último.
+- **Corrige lo mal oído.** “Nasofiroscopia” pasa a ser nasofibroscopía, y de “por siete no, por diez días” queda lo último. Un remedio que no reconoce no se escribe: propone el más parecido y pide confirmarlo.
+- **Conoce el vocabulario.** La voz recibe una lista de remedios, diagnósticos y exámenes de urología y otorrino, y usa el mejor nivel de reconocimiento que ofrezca el computador.
 - **Llena también las listas.** Alergias, enfermedades, antecedentes familiares y medicamentos se agregan sin repetir lo que ya estaba.
 - **Muestra de dónde salió.** Bajo cada campo está la frase original, y en la conversación se destaca lo que no quedó en ningún campo.
 - **Transcribe en el equipo.** Usa el reconocimiento de voz local de Chrome. Si el computador no puede, lo dice y no escucha: nunca recurre a la nube.
@@ -44,7 +45,7 @@ cuadros empatan, no escribe. Los rótulos están en [`extension/fields.js`](exte
 2. Abre `chrome://extensions` y activa **Modo de desarrollador**, arriba a la derecha.
 3. Aprieta **Cargar descomprimida** y elige la carpeta `FichaVoz` (la que contiene `manifest.json`).
 
-Para actualizar, reemplaza el contenido de esa carpeta y aprieta ↻ en `chrome://extensions`. Necesita Chrome 150 o posterior.
+Para actualizar, reemplaza el contenido de esa carpeta y aprieta **Recargar la extensión** en el panel, dentro de “Comprobar que todo funciona”. Necesita Chrome 150 o posterior.
 
 ## Desarrollo
 

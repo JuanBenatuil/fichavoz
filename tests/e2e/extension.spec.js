@@ -165,7 +165,7 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
 
   await expect(box(chart, 'motivo')).toHaveValue('Nariz tapada.')
   await expect(box(chart, 'anamnesis')).toHaveValue(
-    'Hace dos semanas.\nExamen físico: Tabique desviado a la derecha.',
+    'Hace dos semanas.\n\nExamen físico: Tabique desviado a la derecha.\n\nPlan: Lavados nasales. Control en 10 días.',
   )
   await expect(box(chart, 'tratamiento')).toHaveValue('Lavados nasales.')
   await expect(box(chart, 'hipotesis')).toHaveText('• Sinusitis')

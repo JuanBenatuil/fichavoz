@@ -14,14 +14,14 @@ La usan médicos en consulta. Es una herramienta aparte de [SisMed](https://gith
 
 ## Estructura
 
-| Carpeta               | Qué hay                                                                                                                                                                         |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `extension/fields.js` | Campos: rótulo en la página y pregunta para la IA. Si Philaxmed cambia un rótulo, se corrige aquí                                                                               |
-| `extension/page/`     | Lo que se inyecta en la ficha: la reconoce, escribe y relee                                                                                                                     |
-| `extension/ai/`       | `organizer.js` le pregunta a la IA; `check.js` descarta lo que no calza con lo que se dijo; `rescue.js` suma lo que se saltó; `words.js` compara palabras y corrige lo mal oído |
-| `extension/voice/`    | Reconocimiento de voz y permiso del micrófono                                                                                                                                   |
-| `extension/panel/`    | El panel lateral                                                                                                                                                                |
-| `demo/`, `tests/`     | Ficha de ejemplo y pruebas                                                                                                                                                      |
+| Carpeta               | Qué hay                                                                                                                                                                                                                                                                                             |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `extension/fields.js` | Campos: rótulo en la página y pregunta para la IA. Si Philaxmed cambia un rótulo, se corrige aquí                                                                                                                                                                                                   |
+| `extension/page/`     | Lo que se inyecta en la ficha: la reconoce, escribe y relee                                                                                                                                                                                                                                         |
+| `extension/ai/`       | `organizer.js` le pregunta a la IA; `check.js` descarta lo que no calza con lo que se dijo; `rescue.js` suma lo que se saltó; `words.js` compara palabras y corrige lo mal oído; `vocabulary.js` tiene los remedios, diagnósticos y palabras de urología y otorrino, que también se le dan a la voz |
+| `extension/voice/`    | Reconocimiento de voz y permiso del micrófono                                                                                                                                                                                                                                                       |
+| `extension/panel/`    | El panel lateral                                                                                                                                                                                                                                                                                    |
+| `demo/`, `tests/`     | Ficha de ejemplo y pruebas                                                                                                                                                                                                                                                                          |
 
 La extensión es JavaScript sin compilar: la carpeta `extension/` se carga tal cual en Chrome.
 Los colores y la letra son los de la guía de diseño de SisMed.

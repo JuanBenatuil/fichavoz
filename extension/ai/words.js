@@ -71,7 +71,7 @@ export function guessDrug(text) {
   for (const heard of text.match(/\p{L}{8,}/gu) ?? []) {
     const word = fold(heard)
     for (const drug of DRUGS)
-      for (const extra of [-1, 0, 1]) {
+      for (const extra of [-2, -1, 0, 1]) {
         const away = distance(word, fold(drug).slice(-(word.length + extra)))
         if (away <= 2 && away < (best?.away ?? 3)) best = { heard, drug, away }
       }
@@ -91,6 +91,20 @@ export function fixHearing(line) {
       return joined.length >= 12 && !FOLDED_TERMS.has(fold(b)) ? (termFor(a + b) ?? pair) : pair
     })
     .replace(/\p{L}{7,}/gu, (word) => termFor(word) ?? word)
+}
+
+const AMOUNT =
+  /(?:\d+|una?|dos|tres|cuatro|cinco|seis|siete|ocho|diez) (?=(d[ií]as?|semanas?|mes(?:es)?|años?)(?!\p{L}))/iu
+
+/** Corrige toda la conversación. "Hace dos semanas" "no miento, tres semanas": vale lo último. */
+export function fixTalk(lines) {
+  const fixed = lines.map(fixHearing)
+  fixed.forEach((line, index) => {
+    const [amount, unit] = (/^no (?:miento|perdón)/i.test(line) && line.match(AMOUNT)) || []
+    if (amount && index && fixed[index - 1].match(AMOUNT)?.[1] === unit)
+      fixed[index - 1] = fixed[index - 1].replace(AMOUNT, amount)
+  })
+  return fixed
 }
 
 /** Palabras que dicen lo mismo en la ficha y al conversar. */

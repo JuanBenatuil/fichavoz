@@ -40,14 +40,6 @@ export const FIELDS = [
         example: 'Conducto derecho rojo e hinchado',
         prefix: 'Examen físico: ',
       },
-      {
-        ask: '¿Cuánto le dura cada vez la molestia, y con qué empieza o empeora?',
-        example: 'Le dura todo el día\nEmpeora al masticar',
-      },
-      {
-        ask: '¿Qué síntomas preguntó el médico y el paciente dijo que no tiene?',
-        example: 'No tiene fiebre',
-      },
     ],
   },
   {
@@ -90,10 +82,6 @@ export const FIELDS = [
       {
         ask: '¿Qué cuidados aconsejó el médico, qué hay que evitar y cuándo debe volver? No repitas remedios ni exámenes.',
         example: 'No mojarse el oído\nControl en una semana',
-      },
-      {
-        ask: '¿En qué caso debe ir a urgencia?',
-        example: 'Si le da fiebre alta, ir a urgencia',
       },
     ],
   },

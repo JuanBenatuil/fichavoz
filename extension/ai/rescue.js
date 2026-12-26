@@ -2,6 +2,7 @@
  * Red de seguridad: datos que un modelo chico se salta y que se reconocen por cómo se dicen, como los
  * remedios, las operaciones, el tabaco y el próximo control. Solo copia trozos de lo que se dijo.
  */
+import { CONDITIONS } from './vocabulary.js'
 import { answersNo, contentOf, drugsIn, fold, guessDrug, isUnknownDrug, sameWord, words } from './words.js'
 
 /** Una frase hablada sigue con otra cosa después de esto. */
@@ -65,6 +66,7 @@ const DENIABLE = [
   [/bajado de peso/, 'baja de peso'],
   [/reflujo|acidez/, 'reflujo'],
 ]
+const CONDITION = new RegExp(`\\b(${CONDITIONS.map(fold).join('|')})\\b`)
 const DURATION = /\bdura(n)?\b/
 const LASTS =
   /(?:unos |como |medio |media |un |una |\d+ |dos |tres |cinco |diez )?(?:segundos?|minutos?|horas?|d[ií]as?)(?: (?:o )?(?:medio|media|un|una|dos|tres|\d+) (?:segundos?|minutos?|horas?))?/i
@@ -159,10 +161,33 @@ export function rescue(texts, lines) {
       for (const clause of clauses) {
         const symptom = SYMPTOMS.find(([pattern]) => pattern.test(fold(clause)))
         if (!symptom || symptom[0].test(fold(texts.anamnesis ?? ''))) continue
-        const told = clause.trim().replace(/^(?:(?:ya|sí|mire|es que|doctora?|eh|uf|no) )+/i, '')
+        const told = clause.trim().replace(/^(?:(?:ya|sí|mire|es que|doctora?|eh|uf) )+/i, '')
         found.push({ id: 'anamnesis', answer: `Refiere: “${told}”`, quote: true })
       }
     }
+
+    // "¿Cómo andan las erecciones?" "Hace un año que me cuesta": el tema quedó en la pregunta.
+    const topic = before.match(/\b(erecciones|chorro)\b/)?.[1]
+    if (topic && !has('anamnesis', topic) && !answersNo(line) && !/^bien\b/.test(said))
+      found.push({
+        id: 'anamnesis',
+        answer: `${topic[0].toUpperCase()}${topic.slice(1)}: “${line}”`,
+        quote: true,
+      })
+
+    const suspected = line.match(/descartar (?:un |una |el |la )?(.+)/i)?.[1]
+    if (suspected && !texts.hipotesis)
+      found.push({ id: 'hipotesis', answer: `Descartar ${until(suspected)}` })
+    // Un diagnóstico que la IA no vio se ofrece, pero lo confirma el médico.
+    const diagnosis = line.match(/(?:parece|puede ser|debe ser|tiene|es) (?:un |una )(.+)/i)?.[1]
+    if (
+      diagnosis &&
+      !texts.hipotesis &&
+      !FIRST_PERSON.test(said) &&
+      !/\bmi \w+/.test(said) &&
+      CONDITION.test(fold(until(diagnosis)))
+    )
+      found.push({ id: 'hipotesis', answer: until(diagnosis), unsure: true })
 
     // "¿Se ha caído, ha perdido el conocimiento?" "No, nada de eso."
     if (!FIRST_PERSON.test(said) && answersNo(lines[index + 1]) && !isMixed(after.slice(0, 40))) {
@@ -194,7 +219,8 @@ export function rescue(texts, lines) {
     const at = visit ? said.indexOf(visit[2], visit.index) : 0
     if (
       visit &&
-      !/\b(control\w*|visita|volver|vuelve|semanas?|mes(es)?)\b/.test(fold(texts.indicaciones ?? ''))
+      !/\b(control\w*|visita|volver|vuelv\w+|regres\w+)\b/.test(fold(texts.indicaciones ?? '')) &&
+      !fold(texts.indicaciones ?? '').includes(visit[2])
     )
       found.push({ id: 'indicaciones', answer: `Control en ${spoken.slice(at, at + visit[2].length)}` })
   })
