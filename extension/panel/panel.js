@@ -1,4 +1,4 @@
-import { findAI, organize, prepareAI } from '../ai/organizer.js'
+import { createOrganizer, findAI, prepareAI } from '../ai/organizer.js'
 import { repairTalk } from '../ai/repair.js'
 import { FIELDS } from '../fields.js'
 import { toRecord } from '../history/record.js'
@@ -67,8 +67,8 @@ let usePrecise = true
 let downloading = false
 /** Si la voz aceptó el vocabulario médico la última vez que se grabó. */
 let voiceHints = null
-/** La IA cargándose desde que se aprieta Grabar, para que esté lista al terminar. */
-let ai = null
+/** La IA, que se carga al apretar Grabar y va ordenando mientras se conversa. Promesa, o null si no se ha pedido. */
+let organizer = null
 let organizing = false
 let filling = false
 /** Ya se revisó qué puede hacer este computador. */
@@ -79,6 +79,12 @@ let reviewing = false
 let autoFill = true
 /** Se dejó de ver la consulta nueva: la próxima puede ser otra del mismo paciente. */
 let leftConsultation = true
+
+/**
+ * GB para tener la voz precisa y la IA cargadas a la vez, y así ordenar mientras se graba. Medido con 8: Chrome
+ * se queda sin memoria y cierra pestañas, y una puede ser la ficha. Ahí la IA se carga al terminar.
+ */
+const MEMORY_FOR_BOTH = 16
 
 const isPrecise = () => precise === 'available' && usePrecise
 
@@ -201,6 +207,7 @@ function addLine(spoken) {
   draft.date ??= new Date().toISOString()
   draft.lines.push(line)
   draft.organized = false
+  organizer?.then((ready) => ready?.hear(draft.lines))
   save()
   renderTalk()
   render()
@@ -220,6 +227,7 @@ function applyAnswers({ fields, unused }) {
 }
 
 function clearDraft() {
+  unloadAI()
   draft = emptyDraft()
   reviewing = false
   save()
@@ -525,12 +533,39 @@ function summarize(byField) {
 
 // ---------- Ordenar la conversación ----------
 
-/** Se llama al apretar Grabar: Chrome solo deja descargar la IA después de un clic. */
+/** Se llama al apretar Grabar: así se va ordenando mientras se conversa, y Chrome solo deja descargar la IA tras un clic. */
 function loadAI() {
-  ai ??= prepareAI((loaded) => {
+  organizer ??= prepareAI((loaded) => {
     if (organizing) showLive(`Descargando la IA, una sola vez: ${Math.round(loaded * 100)} %`)
-  }).catch(() => null)
-  return ai
+  })
+    .then((session) => createOrganizer(session, () => (recorder?.pending() ?? 0) > 1))
+    .catch((error) => {
+      console.warn('No se pudo cargar la IA', error)
+      return null
+    })
+  return organizer
+}
+
+/** Suelta la IA y devuelve su memoria. */
+async function unloadAI() {
+  const loaded = organizer
+  organizer = null
+  ;(await loaded)?.close()
+}
+
+/** Las respuestas para la ficha, o null si la IA no pudo. */
+async function askAI() {
+  const ready = await loadAI()
+  try {
+    return await ready?.finish(draft.lines, (done, total, name) => {
+      Object.assign($('progress'), { hidden: false, max: total, value: done })
+      showLive(`Ordenando la conversación, ${done + 1} de ${total}: ${name}`)
+    })
+  } catch (error) {
+    console.error('No se pudo ordenar', error)
+  } finally {
+    await unloadAI()
+  }
 }
 
 async function organizeTalk() {
@@ -539,19 +574,10 @@ async function organizeTalk() {
   showLive('Preparando la IA…')
   render()
   const startedAt = Date.now()
-  const session = await loadAI()
-  let answers = null
-  if (session) {
-    answers = await organize(draft.lines, (done, total, name) => {
-      Object.assign($('progress'), { hidden: false, max: total, value: done })
-      showLive(`Ordenando la conversación, ${done + 1} de ${total}: ${name}`)
-    }).catch((error) => {
-      console.error('No se pudo ordenar', error)
-      return null
-    })
-    session.destroy()
-  }
-  ai = null
+  const wasLoaded = Boolean(organizer)
+  let answers = await askAI()
+  // La que venía de la grabación pudo fallar por falta de memoria: con la voz ya cerrada, se intenta de nuevo.
+  if (!answers && wasLoaded) answers = await askAI()
   $('progress').hidden = true
   organizing = false
   await checkAI()
@@ -585,8 +611,7 @@ async function toggleRecording() {
 }
 
 async function prepareRecording() {
-  // Las dos juntas piden mucha memoria: con la voz precisa, la IA se carga al terminar.
-  if (!isPrecise() || aiStatus !== 'available') loadAI()
+  if (!isPrecise() || navigator.deviceMemory >= MEMORY_FOR_BOTH || aiStatus !== 'available') loadAI()
   await refresh() // La conversación queda atado al paciente que está en pantalla ahora.
 
   if ((await micPermission()).state !== 'granted') {

@@ -54,9 +54,11 @@ function fakeVoice() {
   globalThis.aiAnswers = {}
   const session = {
     clone: async () => session,
+    append: async () => {},
     destroy() {},
     async prompt(ask) {
       if (globalThis.aiFails) throw new Error('kErrorUnknown')
+      globalThis.asked = [...(globalThis.asked ?? []), ask]
       await globalThis.aiPause
       return globalThis.aiAnswers[ask] ?? 'Nada'
     },
@@ -189,6 +191,7 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
     'new',
     'objectDivWidget-addButton',
     'newConsultation-focusButton',
+    'Todos', // la lista donde se busca el código del diagnóstico
     'indications',
   ])
 
@@ -256,6 +259,24 @@ test('al seguir grabando ordena todo de nuevo sin tocar lo corregido a mano', as
   await record(panel, 'las gotas son por 7 días')
   await expect(box(chart, 'tratamiento')).toHaveValue('Gotas por 7 días.')
   await expect(box(chart, 'motivo')).toHaveValue('Otalgia derecha')
+})
+
+test('va ordenando mientras se graba, y al terminar vale lo último que se dijo', async ({ panel }) => {
+  await answer(panel, { alergias: 'Penicilina, ronchas' })
+  await startRecording(panel)
+  await say(
+    panel,
+    'hola cómo está me duele la espalda desde el lunes sobre todo cuando me agacho en el trabajo',
+  )
+  await say(panel, 'es alérgico a algo')
+  await say(panel, 'soy alérgico a la penicilina me salen ronchas en todo el cuerpo cada vez que la tomo')
+  await say(panel, 'ya y vive solo o con alguien más en la casa cuénteme un poco')
+  await expect.poll(() => panel.evaluate(() => globalThis.asked?.length ?? 0)).toBeGreaterThan(10)
+  await expect(field(panel, 'Alergias')).toHaveValue('')
+  await answer(panel, { alergias: 'Mariscos' })
+  await say(panel, 'ahora que me acuerdo no era a la penicilina era a los mariscos')
+  await panel.getByRole('button', { name: 'Detener' }).click()
+  await expect(field(panel, 'Alergias')).toHaveValue('Mariscos')
 })
 
 test('si la IA falla, la conversación queda y se puede ordenar de nuevo', async ({ chart, panel }) => {
@@ -671,4 +692,22 @@ test('las dudas se responden arriba: elegir, corregir, descartar y deshacer', as
   await expect(box(chart, 'tratamiento')).toHaveValue('Amoxicilina de 500', SLOW)
   await expect(items(chart, 'allergies')).toHaveText(['• Látex, ronchas'], SLOW)
   await expect(panel.locator('#doubts')).toBeHidden()
+})
+
+test('la hipótesis usa el código de Philaxmed y las indicaciones sus frases', async ({ chart, panel }) => {
+  await reviewFirst(panel)
+  const fill = panel.getByRole('button', { name: 'Rellenar la ficha' })
+  await field(panel, 'Hipótesis diagnóstica').fill(
+    'Hiperplasia prostática benigna\nCálculo ureteral derecho\nOtorrea\nSinusitis\nDescartar cáncer de próstata',
+  )
+  await field(panel, 'Indicaciones').fill('Control en una semana\nTomar mucha agua\nNo mojarse el oído')
+  await fill.click()
+  await expect(box(chart, 'indicaciones')).toHaveAttribute(
+    'title',
+    'No mojarse el oído | Con abundante líquido | Control en 1 semana',
+    SLOW,
+  )
+  await expect(box(chart, 'hipotesis')).toHaveText(
+    '• N40 - HIPERPLASIA DE LA PROSTATA • N201 - CALCULO DEL URETER: Cálculo ureteral derecho • H921 - OTORREA • Sinusitis • Descartar cáncer de próstata',
+  )
 })

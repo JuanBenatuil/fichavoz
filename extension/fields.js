@@ -8,6 +8,7 @@
  *   es el nombre con que Philaxmed la distingue. Va un dato por línea y cada uno se guarda al instante.
  * - `questions`: lo que se le pregunta a la IA sobre la conversación. `example` es la respuesta para
  *   la consulta de ejemplo de `ai/organizer.js`; `prefix` se antepone a lo que se escribe.
+ *   `topic`: es algo de antes, que solo cambia si se vuelve a hablar de eso (ver `ai/changes.js`).
  */
 export const FIELDS = [
   {
@@ -16,6 +17,7 @@ export const FIELDS = [
     labels: ['motivo de la consulta', 'motivo de consulta', 'motivo consulta'],
     questions: [
       {
+        topic: 'motivo',
         ask: '¿Por qué molestia viene hoy el paciente? Una sola línea corta, con el tiempo si lo dijo. No pongas el diagnóstico.',
         example: 'Dolor de oído derecho hace tres días',
       },
@@ -32,6 +34,7 @@ export const FIELDS = [
           'Hace tres días\nEmpezó después de ir a la piscina\nSe despierta en la noche por el dolor\nSin fiebre',
       },
       {
+        topic: 'habitos',
         ask: '¿En qué trabaja el paciente, y fuma, fumaba o toma alcohol?',
         example: 'Trabaja en una construcción\nDejó de fumar hace dos años',
       },
@@ -91,6 +94,7 @@ export const FIELDS = [
     list: 'allergies',
     questions: [
       {
+        topic: 'alergias',
         ask: '¿A qué es alérgico el paciente y qué le pasa? Si dijo que no tiene alergias, escríbelo.',
         example: 'Dipirona, se hincha',
       },
@@ -102,10 +106,12 @@ export const FIELDS = [
     list: 'seriousDiseases',
     questions: [
       {
+        topic: 'enfermedades',
         ask: '¿Qué enfermedades tiene el paciente desde antes? No pongas lo de hoy ni lo de sus familiares.',
         example: 'Asma',
       },
       {
+        topic: 'operaciones',
         ask: '¿De qué han operado al paciente y cuándo?',
         example: 'Apendicitis en 2012',
         prefix: 'Operación: ',
@@ -118,6 +124,7 @@ export const FIELDS = [
     list: 'familiarDiseases',
     questions: [
       {
+        topic: 'familiares',
         ask: '¿Qué enfermedades tienen o tuvieron sus familiares? Escribe familiar: enfermedad. La enfermedad puede estar en la pregunta del médico.',
         example: 'Papá: sordera',
       },
@@ -129,6 +136,7 @@ export const FIELDS = [
     list: 'medicineConsumption',
     questions: [
       {
+        topic: 'medicamentos',
         ask: '¿Qué remedios toma o usa el paciente en su casa? Con la dosis. No pongas los que receta hoy el médico.',
         example: 'Salbutamol\nEnalapril de 10',
       },
