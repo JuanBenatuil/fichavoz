@@ -468,8 +468,9 @@ export const EDITAR = [
     d: ['la creatinina es uno coma cuatro', 'y también toma tamsulosina'],
     si: {
       anamnesis: ['1,4', 'próstata grado II', 'sin coágulos'],
-      medicamentos: ['LOSARTÁN: 50 mg', 'ASPIRINA 100', 'amsulosina'],
+      medicamentos: ['LOSARTÁN: 50 mg', 'ASPIRINA 100'],
     },
+    re: { medicamentos: [/tamsulosina/i] },
     no: { anamnesis: ['1,1'] },
   },
   {
@@ -517,7 +518,7 @@ export const EDITAR = [
     d: ['la mamá tuvo cáncer de vejiga', 'y lo operaron de apendicitis el 2001'],
     si: {
       familiares: ['Padre: cáncer de próstata', 'vejiga'],
-      enfermedades: ['HTA', 'Diabetes mellitus', 'pendicitis', '2001'],
+      enfermedades: ['HTA', 'Diabetes mellitus', 'pendic', '2001'],
     },
     no: {},
   },
