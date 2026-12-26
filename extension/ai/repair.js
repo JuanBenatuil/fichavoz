@@ -265,7 +265,10 @@ const NOT_MINE = [
     `(?<!\\p{L})(?:y )?mi ${OTHERS} (?:también )?(?:toma|usa|tiene|tuvo|tomaba|se oper[oó]|la operaron|lo operaron)(?!\\p{L})${UNTIL_ME}`,
     'giu',
   ),
-  new RegExp(`(?<!\\p{L})(?:y )?mi ${FAMILY} (?:también )?(?:toma|usa|tomaba)(?!\\p{L})${UNTIL_ME}`, 'giu'),
+  new RegExp(
+    `(?<!\\p{L})(?:(?:y )?(?:mi|su|el|la)|y) ${FAMILY},? (?:también,? |sí,? |igual )?(?:toma|usa|tomaba)(?!\\p{L})${UNTIL_ME}`,
+    'giu',
+  ),
 ]
 /** "De la vesícula. Ay, no, esa fue mi señora": lo anterior era de otra persona. */
 const WAS_OTHERS =
@@ -285,9 +288,19 @@ const NEAR_OTHERS = new RegExp(
 const dropNearOthers = (line) =>
   line.replace(NEAR_OTHERS, (said) => (OPERATED.test(fold(said)) || drugsIn(said).length ? '' : said))
 
+/** "Mi papá toma warfarina por una arritmia": el remedio no es del paciente, pero la enfermedad es un antecedente. */
+const onlyDisease = (told) => {
+  const relative = told.match(new RegExp(FAMILY, 'iu'))?.[0]
+  const disease = told.match(/ (?:por|para) ((?:una? |el |la |su )\p{L}{4,}.*)$/iu)?.[1]
+  return relative && disease ? `mi ${relative} tiene ${disease}` : ''
+}
+
 function dropOthers(lines) {
   return lines.map((line, index) => {
-    let own = NOT_MINE.reduce((text, pattern) => text.replace(pattern, ''), line).replace(IS_OTHERS, '')
+    let own = NOT_MINE.reduce((text, pattern) => text.replace(pattern, onlyDisease), line).replace(
+      IS_OTHERS,
+      '',
+    )
     own = dropNearOthers(own)
     const [whole, before] = own.match(WAS_OTHERS) ?? []
     if (whole) {
@@ -357,6 +370,30 @@ function lastDurationWins(lines) {
   })
 }
 
+/** "Si se le duerme la cara o no puede hablar." "Vaya a urgencia.": la condición y qué hacer van juntas. */
+function joinAdvice(lines) {
+  lines.forEach((line, index) => {
+    const before = lines[index - 1] ?? ''
+    if (
+      !/^(y |pero )?si (se|le|no|tiene|hay|sigue|aparece|siente|sangra|vuelve|sube|empeora)\b/.test(
+        fold(before),
+      )
+    )
+      return
+    if (
+      isQuestion(before) ||
+      ADVISED.test(fold(before)) ||
+      !new RegExp(`^${ADVISED.source}`).test(fold(line))
+    )
+      return
+    lines[index] = `${before.replace(/[.,…]+$/, ',')} ${line[0].toLowerCase()}${line.slice(1)}`
+    lines[index - 1] = ''
+  })
+  return lines
+}
+const ADVISED =
+  /(?:se )?(?:va|vaya|venga|vuelva|parta|llame|llameme|consulte|acuda|avise|aviseme|tome|suspenda|me (?:lo|la) trae|a urgencia|directo|de inmediato)\b/
+
 /** "Una hernia inguinal." "2016": la voz cortó el año. */
 const joinYears = (lines) => {
   lines.forEach((line, index) => {
@@ -422,6 +459,7 @@ export function repairTalk(spoken) {
     resolveCorrections,
     dropOthers,
     dropCancelled,
+    joinAdvice,
     lastDurationWins,
   ]
   const lines = steps.reduce((said, step) => step([...said]), known).map(clean)

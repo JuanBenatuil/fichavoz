@@ -359,6 +359,14 @@ export function rescue(texts, lines, questions = []) {
       for (const clause of clauses) {
         const symptom = SYMPTOMS.find(([pattern]) => pattern.test(fold(clause)))
         if (!symptom || symptom[0].test(noted())) continue
+        // "No me arde": lo negó, no lo cuenta.
+        const denied =
+          /^no (me|tengo|he|siento)\b/.test(fold(clause).trim()) &&
+          DENIABLE.find(([pattern]) => pattern.test(fold(clause)))
+        if (denied) {
+          found.push({ id: 'anamnesis', answer: `Niega ${denied[1]}` })
+          continue
+        }
         const told = clause
           .trim()
           .replace(/^\p{L}+ (?:no|nada)(?: tuve)? (?=el |la |pero |dolor |sangre |fiebre )/iu, '')

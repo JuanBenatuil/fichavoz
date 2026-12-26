@@ -65,13 +65,13 @@ function writeLine(line) {
   const isClosed = (index) => /[.,;:?!]$/.test(tokens[index])
   const out = []
   for (let at = 0; at < tokens.length;) {
-    const spoken = readNumber(bare, at)
+    // "De quinientos, uno al día" son dos números: no se juntan a través de una coma escrita.
+    const closing = tokens.findIndex((_, index) => index >= at && isClosed(index))
+    const spoken = readNumber(closing < 0 ? bare : bare.slice(0, closing + 1), at)
     const whole = spoken ?? (/^\d+$/.test(bare[at]) ? { value: bare[at], end: at + 1 } : null)
     const zero = bare[at] === 'cero' ? { value: 0, end: at + 1 } : null
     const number = whole ?? zero
-    // "Cinco, seis" son dos números: no se juntan a través de una coma escrita.
-    const broken = number && tokens.slice(at, number.end - 1).some((_, i) => isClosed(at + i))
-    if (!number || broken) {
+    if (!number) {
       out.push(tokens[at++])
       continue
     }
