@@ -21,9 +21,22 @@ const button = (text, onClick, className = 'button') => {
   return node
 }
 
+/** Lo que cambia entre las dos lecturas: “amoxicilina”, y no la frase con su dosis. */
+const onlyIn = (text, other) => {
+  const theirs = other.split(' ')
+  return text
+    .split(' ')
+    .filter((word) => !theirs.includes(word))
+    .join(' ')
+    .toLowerCase()
+}
+
 function questionOf({ id, doubt, name }) {
   if (!doubt.text) return OPEN[id]?.ask ?? `¿Falta algo en ${name}?`
-  if (doubt.other) return `¿Dijiste “${doubt.text}” o “${doubt.other}”?`
+  if (doubt.other) {
+    const [ours, heard] = [onlyIn(doubt.text, doubt.other), onlyIn(doubt.other, doubt.text)]
+    return `¿Dijiste “${ours}” o “${heard}”?`
+  }
   return `¿Agrego “${doubt.text}” a ${name}?`
 }
 
@@ -83,7 +96,10 @@ function card(item, actions) {
       element('p', { className: 'doubt__ask', textContent: question }),
       element('p', {
         className: 'doubt__why',
-        textContent: [`${doubt.reason}.`, quotes].filter(Boolean).join(' '),
+        textContent:
+          doubt.other && quotes
+            ? `Se oyó: ${quotes}`
+            : [`${doubt.reason}.`, quotes].filter(Boolean).join(' '),
       }),
     ]
     if (!doubt.text) {

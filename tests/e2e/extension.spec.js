@@ -657,7 +657,7 @@ test('las dudas se responden arriba: elegir, corregir, descartar y deshacer', as
   await record(panel, 'me duele el oído', 'tome amoxisilna de 500', 'es alérgico a algo')
   await expect(panel.locator('#doubts-title')).toContainText('2 cosas', SLOW)
   const [allergy, drug] = [panel.getByRole('listitem').nth(0), panel.getByRole('listitem').nth(1)]
-  await expect(drug).toContainText('¿Dijiste “Amoxicilina de 500” o “Amoxisilna de 500”?')
+  await expect(drug).toContainText('¿Dijiste “amoxicilina” o “amoxisilna”?')
   await panel.screenshot({ path: 'test-results/dudas.png' })
 
   await allergy.getByRole('button', { name: 'No', exact: true }).click()

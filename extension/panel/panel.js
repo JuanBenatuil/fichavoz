@@ -346,7 +346,7 @@ function render() {
     read.textContent = text
     // Mientras se escribe no cambia de forma.
     if (document.activeElement !== input) root.classList.toggle('is-empty', !text)
-    root.classList.toggle('is-blank', !text && !draft.notes[id]?.doubts.length)
+    root.classList.toggle('is-blank', !text)
     const [label = '', tone = '', canCopy = false] = fieldState(id)
     state.textContent = label
     state.className = `field__state ${tone}`

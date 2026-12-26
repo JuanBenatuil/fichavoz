@@ -390,7 +390,8 @@ body {
   display: flex;
   gap: 8px;
 }
-.dock .button--primary {
+.dock .button--primary,
+#reviewed {
   flex: 1;
 }
 .dock__mic {
