@@ -91,6 +91,7 @@ export const MISHEARD = [
   [/(?:puro|uro|euro) flujo ?metr[ií]a|puro ?flujometr[ií]a/, 'uroflujometría'],
   [/pos ?mi[cs]+ional/, 'postmiccional'],
   [/cito ?scop[ií]a/, 'cistoscopía'],
+  [/urina/, 'orina'],
   [
     /(?:el|la|lo) (?:avi[oó]n|lavi[oó]n)(?: en)?(?= (?:un|una|dos|tres|cuatro|seis|\d+) (?:d[ií]as?|semanas?|mes(?:es)?))/,
     'la veo en',
