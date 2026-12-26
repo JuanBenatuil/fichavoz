@@ -598,6 +598,8 @@ async function start() {
     chrome.storage.local.set({ autoFill })
     render()
   })
+  // Antes de esto, desmarcarlo se perdería.
+  $('auto').disabled = false
   $('record').addEventListener('click', toggleRecording)
   $('reload').addEventListener('click', () => chrome.runtime.reload())
   $('report-image').addEventListener('click', () =>
