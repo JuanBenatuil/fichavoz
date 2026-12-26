@@ -61,7 +61,7 @@ const AI_FAILED = {
 }
 const FIELD_STATES = {
   filled: ['En la ficha', 'is-ok'],
-  added: ['Agregado a la lista', 'is-ok'],
+  added: ['En la lista de la ficha', 'is-ok'],
   stale: ['Agregado. Borra en Philaxmed lo que cambiaste', 'is-warn'],
   busy: ['Cierra la ventana abierta en Philaxmed', 'is-warn', true],
   copied: ['Copiado', 'is-ok', true],
@@ -311,7 +311,7 @@ async function fill() {
   const texts = textsToFill()
   const patient = page.patient
   filling = true
-  showLive('Escribiendo en la ficha. No la toques un momento…')
+  showLive('Escribiendo en la ficha. Toma unos segundos, no la toques…')
   render()
   const answer = await fillPage(texts, draft.written, patient)
   filling = false

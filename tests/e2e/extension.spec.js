@@ -128,6 +128,9 @@ const record = async (panel, ...phrases) => {
   await panel.getByRole('button', { name: 'Detener' }).click()
 }
 
+/** Philaxmed necesita una pausa entre una ventana y otra, así que escribir las listas toma segundos. */
+const SLOW = { timeout: 25_000 }
+
 test('reparte una conversación libre, la escribe en la ficha y pide revisar', async ({ chart, panel }) => {
   await expect(panel.getByRole('heading', { level: 1 })).toHaveText('Paciente Ficticia Uno')
   await answer(panel, {
@@ -152,7 +155,7 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
   await panel.getByRole('button', { name: 'Detener' }).click()
 
   const review = panel.getByRole('alert')
-  await expect(review).toContainText('Revisa todos los campos antes de terminar la consulta.')
+  await expect(review).toContainText('Revisa todos los campos antes de terminar la consulta.', SLOW)
   await expect(review).toContainText('Lo que se escribió ya está en Philaxmed.')
   await expect(review).toContainText('Hay dudas marcadas abajo.')
   await panel.screenshot({ path: 'test-results/revision.png', fullPage: true })
@@ -191,26 +194,25 @@ test('agrega a las listas sin repetir, y lo dudoso entra solo con "Agregar"', as
   await answer(panel, {
     enfermedades: ['Hipertensión\nAsma', 'Vesícula'],
     familiares: 'Mamá: diabetes',
-    medicamentos: 'Losartán de 50',
+    medicamentos: 'Losartán de 50\nAspirina',
   })
   await record(
     panel,
-    'soy hipertensa tomo losartán de 50 y me operaron de la vesícula',
+    'soy hipertensa tomo losartán de 50 aspirina y me operaron de la vesícula',
     'mi mamá tiene diabetes',
   )
-  await expect(panel.getByRole('alert')).toContainText('se borra ahí mismo')
+  await expect(panel.getByRole('alert')).toContainText('se borra ahí mismo', SLOW)
   await expect(items(chart, 'seriousDiseases')).toHaveText(['• Hipertensión', '• Operación: Vesícula'])
   await expect(items(chart, 'familiarDiseases')).toHaveText(['• Madre: Diabetes'])
-  await expect(items(chart, 'medicineConsumption')).toHaveText(['• Losartán de 50'])
-  await expect(panel.getByText('Agregado a la lista')).toHaveCount(3)
+  await expect(items(chart, 'medicineConsumption')).toHaveText(['• Losartán de 50', '• Aspirina'])
+  await expect(panel.getByText('En la lista de la ficha')).toHaveCount(3)
 
   await panel.getByRole('button', { name: 'Agregar “Asma” a Enfermedades y cirugías' }).click()
-  await expect(items(chart, 'seriousDiseases')).toHaveText([
-    '• Hipertensión',
-    '• Operación: Vesícula',
-    '• Asma',
-  ])
-  await expect(items(chart, 'medicineConsumption')).toHaveCount(1)
+  await expect(items(chart, 'seriousDiseases')).toHaveText(
+    ['• Hipertensión', '• Operación: Vesícula', '• Asma'],
+    SLOW,
+  )
+  await expect(items(chart, 'medicineConsumption')).toHaveCount(2)
   await expect(panel.getByText('No escribí “Asma”.')).toBeHidden()
 })
 

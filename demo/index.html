@@ -158,7 +158,11 @@
         allergies: { title: 'Alergias', popup: 'allergiesPopup', input: 'allergyInput-nameInput' },
         seriousDiseases: { title: 'Antecedentes Mórbidos', popup: 'seriousDiseasesView', save: true },
         familiarDiseases: { title: 'Antecedentes Familiares', popup: 'familyDiseasesPopup', boxes: 2 },
-        medicineConsumption: { title: 'Consumo de medicamentos', popup: 'medicinesConsumptionPopup' },
+        medicineConsumption: {
+          title: 'Consumo de medicamentos',
+          popup: 'medicinesConsumptionPopup',
+          dose: true,
+        },
       }
       const make = (tag, className, text = '') =>
         Object.assign(document.createElement(tag), { className, textContent: text })
@@ -175,16 +179,31 @@
           .replaceChildren(...items)
       }
 
+      // Como Philaxmed: si se abre otra ventana mientras guarda la anterior, lo nuevo se pierde.
+      let savedAt = -Infinity
       function openList(key) {
-        const { popup: name, input = '', save, boxes = 1 } = lists[key]
+        const isSaving = performance.now() - savedAt < 2000
+        const { popup: name, input = '', save, boxes = 1, dose } = lists[key]
         const glass = make('div', 'gwt-PopupPanelGlass-transparent')
         const popup = make('div', `popup popupView ${name}`)
         const rows = [...saved[key], ''].map((item) => {
           const values = boxes === 2 ? [item.split(': ')[0], item.split(': ')[1] ?? ''] : [item]
-          return values.map((value) => Object.assign(make('input', `gwt-TextBox ${input}`), { value }))
+          return values.map((value) =>
+            Object.assign(make('input', `gwt-TextBox ${input}`), {
+              value,
+              placeholder: dose ? 'Medicamento' : '',
+            }),
+          )
         })
-        popup.append(...rows.flat())
+        // El cuadro de dosis queda vacío al lado de cada remedio.
+        const withDose = (row) => [
+          ...row,
+          Object.assign(make('input', 'gwt-TextBox'), { placeholder: 'Dosis' }),
+        ]
+        popup.append(...rows.flatMap((row) => (dose ? withDose(row) : row)))
         const close = () => {
+          if (isSaving) rows.pop()
+          savedAt = performance.now()
           saved[key] = rows
             .map((row) =>
               row

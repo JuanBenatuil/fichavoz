@@ -1,13 +1,15 @@
 /**
  * Se inyecta en la pestaña de Philaxmed. Lee la estructura de la ficha y escribe en ella.
  * Solo aprieta, con `press`, los botones que abren y guardan Hipótesis, Indicaciones y las listas
- * permanentes. Nunca los de recetas ni órdenes, y terminar la consulta es siempre del médico. Ojo: Philaxmed guarda por su cuenta lo que se escribe en la ficha, y
- * cada ítem de una lista apenas se agrega.
+ * permanentes. Nunca los de recetas ni órdenes, y terminar la consulta es siempre del médico.
+ * Ojo: Philaxmed guarda por su cuenta lo que se escribe, y cada ítem de una lista apenas se agrega.
  *
  * Los campos de Philaxmed no tienen `id` ni `name`, así que se ubican por su rótulo visible.
  */
 ;(() => {
-  if (globalThis.fichaVoz) return
+  // Tras actualizar la extensión, una ficha que seguía abierta conserva el código de la versión anterior.
+  const version = globalThis.chrome?.runtime?.getManifest?.().version
+  if (globalThis.fichaVoz && globalThis.fichaVoz.version === version) return
 
   const NEW_CONSULTATION = '.newConsultation'
   const PAST_CONSULTATION = '.lastConsultation'
@@ -23,7 +25,13 @@
   const LISTS = {
     allergies: { popup: '.allergiesPopup', input: 'input.allergyInput-nameInput' },
     familiarDiseases: { popup: '.familyDiseasesPopup', input: 'input.gwt-TextBox', withRelative: true },
-    medicineConsumption: { popup: '.medicinesConsumptionPopup', input: 'input.gwt-TextBox' },
+    // Al lado de cada remedio hay un cuadro de dosis, que puede estar vacío: no es una fila libre.
+    medicineConsumption: {
+      popup: '.medicinesConsumptionPopup',
+      input: 'input[placeholder="Medicamento"]',
+      /** Philaxmed lo muestra como "LOSARTÁN: 50 mg". */
+      nameOf: (item) => item.split(':')[0].trim(),
+    },
     seriousDiseases: {
       popup: '.seriousDiseasesView',
       input: 'input.gwt-TextBox',
@@ -224,6 +232,11 @@
     press(button)
   }
 
+  /** Philaxmed sigue guardando un rato: si se abre otra ventana antes, lo nuevo se pierde o se duplica. */
+  const SAVING = 2500
+  let lastSave = -SAVING
+  const saved = () => wait(Math.max(0, lastSave + SAVING - performance.now()))
+
   const windowButton = (name, root) => visible(WINDOWS[name].button, root)[0]
   const hasDocument = (pattern, root) =>
     [...root.querySelectorAll('*')].some((el) => pattern.test(ownText(el)) && isVisible(el))
@@ -248,6 +261,7 @@
     if (!pattern && !missing().length) return 'filled'
     if (visible(GLASS).length || visible('.popupView').length) return 'busy'
 
+    await saved()
     pressWithMouse(windowButton(name, root))
     const popup = await waitFor(() => visible(selector)[0])
     if (!popup) return 'changed'
@@ -264,6 +278,7 @@
     const back = visible('button').find((button) => fold(button.textContent || button.title) === BACK)
     if (back) pressWithMouse(back)
     await waitFor(() => !visible(selector).length)
+    lastSave = performance.now()
     const isSaved = () => (pattern ? hasDocument(pattern, root) : !missing().length)
     return boxes && (await waitFor(isSaved)) ? 'filled' : 'changed'
   }
@@ -306,19 +321,43 @@
   }
 
   /** Agrega un ítem a una lista permanente y confirma que apareció. */
+
+  /** Si la ventana no se cerró, Philaxmed rechazó la fila con un aviso: se acepta y se descarta. */
+  async function discard(selector) {
+    const button = (name, scope) =>
+      visible('button', scope).find((el) => fold(el.textContent || el.title).startsWith(name))
+    for (const [name, scope] of [
+      ['aceptar', '.philaxmedDialog'],
+      ['descartar', selector],
+      ['aceptar', '.philaxmedDialog'],
+    ]) {
+      const root = visible(scope)[0]
+      const target = root && button(name, root)
+      if (target) press(target)
+      await wait(300)
+    }
+  }
+
   async function addItem(list, text) {
-    const { popup: selector, input, save, withRelative } = LISTS[list]
+    const { popup: selector, input, save, withRelative, nameOf } = LISTS[list]
     const values = withRelative ? splitRelative(text) : [clean(text)]
     if (!values) return 'manual'
     const wanted = fold(values.join(': '))
     // "Penicilina, ronchas" ya está si la lista dice "Penicilina", y "Hipertensión" si dice "Hipertensión arterial".
     const isThere = () =>
-      listItems(list).some((item) => item.includes(wanted) || item === wanted.split(/[,(]/)[0].trim())
+      listItems(list).some(
+        (item) =>
+          item.includes(wanted) ||
+          item === wanted.split(/[,(]/)[0].trim() ||
+          (nameOf && `${wanted} `.startsWith(`${nameOf(item)} `)),
+      )
     if (isThere()) return 'filled'
     const button = addButton(list)
     if (!button) return 'missing'
     if (visible(GLASS).length) return 'busy' // Hay otra ventana abierta: puede ser del médico.
 
+    await saved()
+    if (visible(GLASS).length) return 'busy'
     press(button)
     const popup = await waitFor(() => visible(selector)[0])
     if (!popup) return 'changed'
@@ -334,8 +373,10 @@
       await wait(1000) // Philaxmed procesa lo escrito con retraso.
     }
     closePopup(popup, save)
-    await waitFor(() => !visible(selector).length)
-    return (await waitFor(isThere)) ? 'filled' : 'changed'
+    if (!(await waitFor(() => !visible(selector).length))) await discard(selector)
+    const added = await waitFor(isThere)
+    lastSave = performance.now()
+    return added ? 'filled' : 'changed'
   }
 
   async function addItems(list, text, expectedPatient) {
@@ -417,5 +458,5 @@
     }
   }
 
-  globalThis.fichaVoz = { read, fill, diagnose }
+  globalThis.fichaVoz = { version, read, fill, diagnose }
 })()
