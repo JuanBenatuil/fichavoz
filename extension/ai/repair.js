@@ -472,6 +472,33 @@ const plain = (line) =>
     .replace(/ {2,}/g, ' ')
     .trim()
 
+const TO = '(?:(?:a|al|por|del?|con|la|el|los|las) )*'
+const TOOK_BACK = new RegExp(
+  `(?<!\\p{L})no (era|eran|es|son|fue|fueron) ${TO}(\\p{L}{4,}),? (?:sino|(?:era|eran|es|son|fue|fueron)) ${TO}(\\p{L}{4,})`,
+  'iu',
+)
+const REGRETS = /\b(perdon|mentira|equivo\w+|confund\w+|acuerdo|acorde|corrij\w+|en realidad|en verdad)\b/
+/**
+ * "No era a la penicilina, era a los mariscos", dicho mucho después: cambia lo que se dijo antes. Solo remedios y
+ * alergias: "no es cáncer, es un pólipo" es el médico descartando, no alguien que se corrige.
+ */
+function applyRetractions(lines) {
+  lines.forEach((line, index) => {
+    const [whole, verb, wrong, right] = line.match(TOOK_BACK) ?? []
+    if (!whole || (/^(es|son)$/i.test(verb) && !REGRETS.test(fold(line)))) return
+    const mention = new RegExp(`(?<!\\p{L})${wrong}(?!\\p{L})`, 'iu')
+    const place = lines.slice(0, index).findLastIndex((other) => mention.test(other))
+    if (place < 0) return
+    const isAllergy = lines
+      .slice(Math.max(0, place - 1), place + 1)
+      .some((other) => /alergi/.test(fold(other)))
+    if (!isAllergy && !drugsIn(wrong).length) return
+    lines[place] = lines[place].replace(mention, right)
+    lines[index] = line.replace(whole, `${verb} ${right}`)
+  })
+  return lines
+}
+
 /**
  * @param {string[]} spoken
  * @returns {{ lines: string[], plain: string[], asked: boolean[], heard: Map<string, string> }}
@@ -481,6 +508,7 @@ export function repairTalk(spoken) {
   const heard = new Map()
   const known = joinYears(spoken.map((line) => repairDrugs(repairTerms(fixHearing(line)), heard)))
   const steps = [
+    applyRetractions,
     joinCorrections,
     dropCancelled,
     resolveCorrections,

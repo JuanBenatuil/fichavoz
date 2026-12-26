@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { canChange } from '../extension/ai/changes.js'
 import { createOrganizer } from '../extension/ai/organizer.js'
+import { repairTalk } from '../extension/ai/repair.js'
 import { FIELDS } from '../extension/fields.js'
 
 const asks = FIELDS.flatMap(({ questions }) => questions.map(({ ask }) => ask))
@@ -133,4 +134,17 @@ test('si la voz va atrasada no se adelanta, y si la IA falla se pregunta al term
   await settle()
   fails = false
   assert.match((await organizer.finish(START)).fields.alergias.text, /Penicilina/)
+})
+
+test('una alergia o un remedio que se corrige mucho después no queda junto al nuevo', async () => {
+  const late = ['¿Algo más?', 'Ahora que me acuerdo, no era a la penicilina, era a los mariscos.']
+  const { fields } = await compare(START, late, {
+    [ALLERGY]: (talk) => (talk.includes('mariscos') ? 'Mariscos' : 'Penicilina'),
+  })
+  assert.equal(fields.alergias.text, 'Mariscos')
+
+  const drug = repairTalk(['Tomo losartán de 50.', 'Ya.', 'Perdón, no es losartán, es valsartán.']).lines
+  assert.equal(drug[0], 'Tomo valsartán de 50.')
+  const ruledOut = ['Mi papá tuvo cáncer.', 'Esto no es cáncer, es una hiperplasia.']
+  assert.deepEqual(repairTalk(ruledOut).lines, ruledOut)
 })
