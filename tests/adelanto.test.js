@@ -107,6 +107,13 @@ test('la despedida no obliga a preguntar de nuevo, el próximo control sí', () 
   assert.ok(later('No, doctor.'))
 })
 
+test('si todavía no se sabía el motivo, se pregunta de nuevo', () => {
+  const lines = ['Hola, siéntese.', 'Le traigo los exámenes.']
+  const later = [...lines, 'Me duele la cadera.']
+  assert.ok(canChange({ topic: 'motivo' }, { answer: 'Nada', lines }, later))
+  assert.ok(!canChange({ topic: 'motivo' }, { answer: 'Control de próstata', lines }, later))
+})
+
 test('lo adelantado de una consulta no pasa a otra', async () => {
   const { lesson } = fakeLesson({ [ALLERGY]: has('penicilina', 'Penicilina, ronchas') })
   const organizer = createOrganizer(lesson)

@@ -73,6 +73,9 @@ export function canChange({ topic }, before, lines) {
   // Lo que ya no está también cuenta: la respuesta pudo salir de ahí.
   const news = changed.flatMap((index) => [lines[index], before.lines[index]]).filter(Boolean)
   if (!news.some((line) => saysSomething(line))) return false
+  // El motivo puede aparecer con cualquier molestia que se cuente más tarde.
+  if (topic === 'motivo' && !contentOf(before.answer.replace(/^\W*(nada|ningun[oa]?)\b/i, '')).length)
+    return true
   if (!TOPICS[topic] || news.some((line) => CORRECTS.test(fold(line)))) return true
 
   const around = changed.flatMap((index) => contextOf(lines, index))
