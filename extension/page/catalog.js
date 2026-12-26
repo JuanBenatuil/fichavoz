@@ -234,7 +234,9 @@
   /** Cuadro de Indicaciones: 0 Generales, 1 Reposo, 2 Ejercicios, 3 Régimen, 4 Próximo Control. */
   function boxFor(text) {
     const said = fold(text)
-    if (/\b(control|volver|vuelv\w+|proxim\w+)\b/.test(said)) return 4
+    // "Suspender la aspirina hasta el control" no dice cuándo es el control.
+    const when = said.replace(/\bhasta (el |la )?(proxim[oa] )?(control|consulta)\b/, '')
+    if (/\b(control|volver|vuelv\w+|proxim\w+)\b|^(te|l[oa]|nos) ve(o|mos) (en|dentro)\b/.test(when)) return 4
     if (/\breposo\b|^(hielo|calor) local$/.test(said)) return 1
     if (/\b(regimen|dieta|liquidos?)\b|\btomar \w+ agua\b|\b(sin|en|menos) (sal|azucar|grasas?)\b/.test(said))
       return 3

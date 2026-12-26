@@ -76,3 +76,10 @@ test('usa la frase y el cuadro de Philaxmed solo si dicen lo mismo', () => {
     assert.equal(boxFor(phraseFor(said)), at, said)
   }
 })
+
+test('el próximo control va en su cuadro, y lo que dura hasta el control no', () => {
+  const { boxFor } = globalThis.fichaVozCatalog
+  assert.equal(boxFor('Te veo en dos semanas'), 4)
+  assert.equal(boxFor('Volver en un mes'), 4)
+  assert.equal(boxFor('Suspender aspirina hasta el control'), 0)
+})
