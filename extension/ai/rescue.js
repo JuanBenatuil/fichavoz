@@ -263,7 +263,7 @@ export function rescue(texts, lines) {
     // "¿Cómo andan las erecciones?" "Hace un año que me cuesta": el tema quedó en la pregunta.
     const topic = before.match(/\b(erecciones|ereccion|chorro)\b/)?.[1]
     // "Más o menos." "Me cuesta mantenerla."
-    const reply = [line, words(line).length < 5 && after.startsWith('me ') && lines[index + 1]]
+    const reply = [line, line.split(' ').length < 6 && after.startsWith('me ') && lines[index + 1]]
       .filter(Boolean)
       .join(', ')
     if (topic && !has('anamnesis', topic) && !answersNo(line) && !/^bien\b/.test(said))
@@ -281,7 +281,7 @@ export function rescue(texts, lines) {
       (ordering ? line.replace(/^(?:pero s[ií] |y (?:por .*? )?(?=una? ))/i, '') : null)
     for (const exam of ordered
       ?.replace(NEXT_EXAM, ', ')
-      .split(/,? (?:y )?(?=una? )| y (?!(?:\p{L}+(?:ica|al|ar)|libre)(?: |$))|, /iu) ?? []) {
+      .split(/,? (?:y )?(?=una? )| y (?!(?:\p{L}+(?:ica|al|ar)|libre)(?:[ ,]|$))|, /iu) ?? []) {
       const pair = exam.match(
         /^(?:una? )?(.+ y (?:\p{L}+(?:ica|al|ar)|libre)(?: con \p{L}+(?: \p{L}+(?:al|ico|ario))?)?)(?= |$)/iu,
       )?.[1]

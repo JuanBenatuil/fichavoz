@@ -171,7 +171,7 @@ test('rescata remedios, operaciones, tabaco, familiares y el control que la IA s
   assert.equal(long.familiares, 'Mamá: asmática\nHermano: pólipos en la nariz')
   assert.match(long.tratamiento, /Levofloxacino de 500 una al día por diez días\./)
   assert.match(long.indicaciones, /^Si le da fiebre alta .* urgencia\. Control en tres semanas\.$/)
-  assert.equal(long.alergias, undefined)
+  assert.equal(long.alergias, 'Amoxicilina')
   const heard = texts('ronquera-oida')
   assert.equal(
     heard.anamnesis,
