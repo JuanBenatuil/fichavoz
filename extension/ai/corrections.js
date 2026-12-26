@@ -285,8 +285,10 @@ function leftovers(said, used) {
       .flatMap((sentence) => {
         const content = contentOf(sentence).filter((word) => !COMMANDS.has(word))
         const lost = content.filter((word) => !has(used, word))
-        // Un examen, un remedio o una cifra que se pierde importa aunque sea una sola palabra.
-        const isKey = lost.some((word) => isTerm(word) || isSerious(word) || isNumber(word))
+        // Un examen, un remedio, un hábito o una cifra que se pierde importa aunque sea una sola palabra.
+        const isKey = lost.some(
+          (word) => isTerm(word) || isSerious(word) || isNumber(word) || HABIT.test(word),
+        )
         return isKey ||
           (lost.length >= 2 && lost.length > content.length / 2) ||
           (sentence.startsWith('y ') && lost.length === content.length && lost.length > 0)
@@ -321,7 +323,7 @@ function withoutRelative(text, spoken) {
 
 /** "Es alérgico al látex": una alergia que quede en otra parte no la ve nadie. */
 function isAllergyTo(text, said) {
-  const [first] = contentOf(text).filter((word) => !/^alergi/.test(word))
+  const [first] = contentOf(text).filter((word) => !/^(alergi|sensib|reaccion)/.test(word))
   return (
     Boolean(first) &&
     !isNegative(text) &&
@@ -617,8 +619,12 @@ export async function understand(lesson, texts, lines) {
   const result = { ...first, texts: applyChanges(texts, first.changes) }
   if (!first.ignored.length) return result
   const second = await ask(result.texts, first.ignored)
-  // Lo que ya se cambió no se vuelve a tocar: si algo se cambió, la segunda vuelta solo suma o borra lo que se nombró.
-  const isOpen = ({ kind }) => kind !== 'replace' || !first.changes.length
+  // Lo que ya se cambió no se vuelve a tocar: la segunda vuelta solo cambia un dato que lo saltado nombra.
+  const skipped = first.ignored.flatMap(contentOf).filter((word) => !isNumber(word))
+  const isOpen = ({ kind, from }) =>
+    kind !== 'replace' ||
+    !first.changes.length ||
+    (!first.changes.some(({ to }) => to === from) && contentOf(from).some((word) => skipped.includes(word)))
   const more = second.changes.filter(isOpen)
   const all = [...first.changes, ...more]
   const isNew = (ask) =>

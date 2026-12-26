@@ -168,6 +168,16 @@ test('una alergia va a la lista de alergias aunque la IA la ponga en otra parte'
   const { texts } = correct('te faltó poner que es alérgico al látex', 'agregar | Anamnesis | Látex')
   assert.equal(texts.alergias, 'Penicilina, ronchas\nLátex')
   assert.equal(texts.anamnesis, FICHA.anamnesis)
+  const reworded = correct('es alérgico al látex', 'agregar | Anamnesis | Sensibilidad al látex')
+  assert.equal(reworded.texts.alergias, 'Penicilina, ronchas\nSensibilidad al látex')
+})
+
+test('un hábito que la IA se salta se avisa, aunque sea una sola palabra', () => {
+  const { ignored } = correct(
+    'es deportista y el control es en un mes',
+    'cambiar | Indicaciones | Control en 2 semanas | Control en un mes',
+  )
+  assert.equal(ignored.length, 1)
 })
 
 test('lo que la IA se saltó se le pregunta de nuevo', async () => {
@@ -183,4 +193,19 @@ test('lo que la IA se saltó se le pregunta de nuevo', async () => {
   assert.equal(texts.enfermedades, 'Hipertensión\nOperación: Hernia en 2016')
   assert.equal(texts.indicaciones, 'Tomar agua. Control en un mes.')
   assert.deepEqual(ignored, [])
+})
+
+test('al preguntar de nuevo cambia solo el dato que lo saltado nombra', async () => {
+  const retry = async (second) => {
+    const answers = ['cambiar | Indicaciones | Control en 2 semanas | Control en un mes', second]
+    const lesson = { clone: async () => ({ prompt: async () => answers.shift(), destroy() {} }) }
+    return understand(lesson, { ...FICHA, anamnesis: 'Fuma 5 cigarros al día.' }, [
+      'el control es en un mes',
+      'fuma 10 cigarros no cinco',
+    ])
+  }
+  const right = await retry('cambiar | Anamnesis | Fuma 5 cigarros al día | Fuma 10 cigarros al día')
+  assert.equal(right.texts.anamnesis, 'Fuma 10 cigarros al día.')
+  const wrong = await retry('cambiar | Indicaciones | Tomar agua | Fuma 10 cigarros')
+  assert.equal(wrong.texts.indicaciones, 'Tomar agua. Control en un mes.')
 })
