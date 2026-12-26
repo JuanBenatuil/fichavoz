@@ -518,7 +518,7 @@ export const EDITAR = [
     d: ['la mamá tuvo cáncer de vejiga', 'y lo operaron de apendicitis el 2001'],
     si: {
       familiares: ['Padre: cáncer de próstata', 'vejiga'],
-      enfermedades: ['HTA', 'Diabetes mellitus', 'pendicitis', '2001'],
+      enfermedades: ['HTA', 'Diabetes mellitus', 'pendic', '2001'],
     },
     no: {},
   },

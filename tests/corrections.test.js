@@ -249,3 +249,22 @@ test('de una línea con varios datos cambia o borra solo el que se nombra', () =
   assert.equal(kept.indicaciones, texts.indicaciones)
   assert.equal(kept.medicamentos, '')
 })
+
+test('lo que ya no toma, o "sácala", se borra entero aunque la IA solo le quite la dosis', () => {
+  const texts = { medicamentos: 'LOSARTÁN: 50 mg\nASPIRINA 100' }
+  for (const said of ['ya no toma aspirina', 'la aspirina sácala', 'ya no toma aspirina sácala'])
+    for (const answer of [
+      'cambiar | Medicamentos que toma | ASPIRINA 100 | ASPIRINA',
+      'cambiar | Medicamentos que toma | ASPIRINA 100 | Aspirina 100 suspendida',
+      'nada',
+    ]) {
+      const { changes } = checkChanges(answer, texts, readDictation([said]))
+      assert.equal(applyChanges(texts, changes).medicamentos, 'LOSARTÁN: 50 mg')
+    }
+  const dose = checkChanges(
+    'cambiar | Medicamentos que toma | ASPIRINA 100 | Aspirina 200',
+    texts,
+    readDictation(['ya no toma aspirina de 100 toma de 200']),
+  )
+  assert.match(applyChanges(texts, dose.changes).medicamentos, /Aspirina 200/)
+})

@@ -289,14 +289,24 @@ const COMMANDS = new Set(
 /** "Saca el antígeno": se entiende sin la IA, que a veces hace lo contrario. */
 const TAKE_OUT =
   /\b(?:saca|sacale|sacar|saque|borra|borrar|borre|quita|quitar|quite|elimina|eliminar)\b (?:el |la |los |las |lo de(?:l| la)? )?([a-zñ]+)(?: y (?:el|la|los|las) ([a-zñ]+))?/g
+/** "La aspirina sácala" y "ya no toma aspirina". */
+const TAKE_IT_OUT = /\b([a-zñ]+),? (?:saca|borra|quita|elimina)l[ao]s?\b/g
+const STOPPED = /\bya no (?:toma|usa|esta tomando|esta usando) (?:el |la |los |las )?([a-zñ]+)/g
 function takenOut(said, items) {
   return said.flatMap((line) =>
-    [...fold(line).matchAll(TAKE_OUT)].flatMap(([, ...names]) =>
-      names.flatMap((name = '') => {
-        const found = name.length > 4 ? items.filter(({ text }) => words(text)[0] === name) : []
-        return found.length === 1 ? found : []
-      }),
-    ),
+    [TAKE_OUT, TAKE_IT_OUT, STOPPED]
+      .flatMap((pattern) => [...fold(line).matchAll(pattern)].map((match) => ({ match, pattern })))
+      .flatMap(({ match: [, ...names], pattern }) =>
+        names.flatMap((name = '') => {
+          const found =
+            name.length > 4
+              ? items.filter(
+                  ({ id, text }) => words(text)[0] === name && (pattern !== STOPPED || id === 'medicamentos'),
+                )
+              : []
+          return found.length === 1 ? found : []
+        }),
+      ),
   )
 }
 
@@ -411,7 +421,7 @@ export function checkChanges(answer, texts, { said, heard }) {
       )
       .join(', ')
   const isKeyText = (text) => contentOf(text).some(isSerious)
-  const out = takenOut(said, items)
+  const out = [...new Set(takenOut(said, items))]
   const asked = parseChanges(answer).filter(
     ({ kind, from, to }) =>
       kind !== 'add' || !out.some(({ text }) => [from, to].some((said) => words(said)[0] === words(text)[0])),
@@ -451,7 +461,10 @@ export function checkChanges(answer, texts, { said, heard }) {
       kind = 'remove'
     let text = kind === 'add' ? onlySaid(to) : kind === 'remove' ? '' : to
     let reason = null
-    const partial = item && !retold && replacePart(item.text, from, text)
+    // "Metformina de 850" → "Metformina suspendida", y pidió sacarla. "De 100" en vez de "de 50" sí es un cambio.
+    const isNews = (word) => (isNumber(word) || isSerious(word)) && !words(item.text).includes(word)
+    if (kind === 'replace' && out.includes(item) && !words(text).some(isNews)) [kind, text] = ['remove', '']
+    const partial = item && !retold && !out.includes(item) && replacePart(item.text, from, text)
     if (partial) {
       kind = 'replace'
       text = partial
@@ -462,7 +475,9 @@ export function checkChanges(answer, texts, { said, heard }) {
     if (item && kind === 'replace') {
       const piece = !partial && insertPiece(item.text, text)
       if (piece) text = piece
-      if (fold(text) === fold(item.text)) continue
+      // Solo le puso o le quitó "mg": eso no lo pidió nadie.
+      const bare = (value) => fold(value).replace(/\s*mg\b/g, '')
+      if (bare(text) === bare(item.text)) continue
       const kept = words(text)
       const isDose = id === 'tratamiento' || id === 'medicamentos'
       const lost = contentOf(item.text).filter(
