@@ -94,5 +94,5 @@ export function startLocalRecorder({ stream, onInterim, onFinal, onFinishing, on
     finish('No se pudo escuchar el micrófono. Intenta de nuevo.')
   })
 
-  return { usesHints: () => false, stop }
+  return { usesHints: () => false, pending: () => sent - received, stop }
 }

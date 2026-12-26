@@ -54,9 +54,11 @@ function fakeVoice() {
   globalThis.aiAnswers = {}
   const session = {
     clone: async () => session,
+    append: async () => {},
     destroy() {},
     async prompt(ask) {
       if (globalThis.aiFails) throw new Error('kErrorUnknown')
+      globalThis.asked = [...(globalThis.asked ?? []), ask]
       await globalThis.aiPause
       return globalThis.aiAnswers[ask] ?? 'Nada'
     },
@@ -257,6 +259,24 @@ test('al seguir grabando ordena todo de nuevo sin tocar lo corregido a mano', as
   await record(panel, 'las gotas son por 7 días')
   await expect(box(chart, 'tratamiento')).toHaveValue('Gotas por 7 días.')
   await expect(box(chart, 'motivo')).toHaveValue('Otalgia derecha')
+})
+
+test('va ordenando mientras se graba, y al terminar vale lo último que se dijo', async ({ panel }) => {
+  await answer(panel, { alergias: 'Penicilina, ronchas' })
+  await startRecording(panel)
+  await say(
+    panel,
+    'hola cómo está me duele la espalda desde el lunes sobre todo cuando me agacho en el trabajo',
+  )
+  await say(panel, 'es alérgico a algo')
+  await say(panel, 'soy alérgico a la penicilina me salen ronchas en todo el cuerpo cada vez que la tomo')
+  await say(panel, 'ya y vive solo o con alguien más en la casa cuénteme un poco')
+  await expect.poll(() => panel.evaluate(() => globalThis.asked?.length ?? 0)).toBeGreaterThan(10)
+  await expect(field(panel, 'Alergias')).toHaveValue('')
+  await answer(panel, { alergias: 'Mariscos' })
+  await say(panel, 'ahora que me acuerdo no era a la penicilina era a los mariscos')
+  await panel.getByRole('button', { name: 'Detener' }).click()
+  await expect(field(panel, 'Alergias')).toHaveValue('Mariscos')
 })
 
 test('si la IA falla, la conversación queda y se puede ordenar de nuevo', async ({ chart, panel }) => {
