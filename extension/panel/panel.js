@@ -42,6 +42,7 @@ function setText(id, text) {
   if (!hasText()) draft.patient = page?.view === 'new' ? page.patient : null
   draft.texts[id] = text
   delete results[id]
+  $('outcome').textContent = ''
   save()
 }
 
@@ -122,6 +123,7 @@ function render() {
   }
 
   $('fill').disabled = !ready || other || !hasText() || filling || Boolean(recorder)
+  $('hint').hidden = $('fill').disabled || $('outcome').textContent !== ''
   $('clear').disabled = !hasText()
   document.body.classList.toggle('is-recording', Boolean(recorder))
   $('record-label').textContent = recorder ? 'Detener' : 'Grabar'

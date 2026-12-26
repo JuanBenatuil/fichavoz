@@ -101,6 +101,8 @@ test('dicta por campos y rellena la ficha sin tocar ningún botón', async ({ ch
   await panel.screenshot({ path: 'test-results/grabando.png' })
   await panel.getByRole('button', { name: 'Detener' }).click()
 
+  expect(await box(chart, 'motivo').inputValue()).toBe('') // Nada pasa a la ficha hasta apretar Rellenar.
+  await expect(panel.getByText('Philaxmed guarda automáticamente lo que pasa a la ficha')).toBeVisible()
   const clicksBefore = await chart.evaluate(() => window.clicks.length)
   await panel.getByRole('button', { name: 'Rellenar la ficha' }).click()
   await expect(panel.getByRole('status')).toHaveText(

@@ -23,7 +23,8 @@ Escribir en la ficha equivocada es peor que no escribir. Por eso FichaVoz:
 - ata el borrador al paciente que estaba en pantalla y se detiene si cambia;
 - llena solo campos vacíos, y relee cada uno para confirmar que quedó;
 - ofrece copiar el texto cuando un campo está bloqueado o no aparece;
-- nunca hace clic en la página: guardar es decisión del médico.
+- deja todo en el panel hasta que el médico aprieta “Rellenar la ficha”, porque Philaxmed guarda por su cuenta lo que se escribe en ella;
+- nunca hace clic en la página: terminar la consulta es del médico.
 
 ## Cómo encuentra los campos
 

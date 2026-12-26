@@ -1,6 +1,7 @@
 /**
  * Se inyecta en la pestaña de Philaxmed. Lee la estructura de la ficha y escribe en ella.
- * Nunca hace clic en nada: guardar o terminar la consulta es siempre del médico.
+ * Nunca hace clic en nada: terminar la consulta es siempre del médico. Ojo: Philaxmed guarda por su
+ * cuenta lo que se escribe en la ficha, así que `fill` solo corre cuando el médico lo pide.
  *
  * Los campos de Philaxmed no tienen `id` ni `name`, así que se ubican por su rótulo visible.
  */
