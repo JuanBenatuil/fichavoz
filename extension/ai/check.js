@@ -79,7 +79,7 @@ const REASONS = {
 }
 
 const NOTHING =
-  /^(nada|ningun[oa]?|no|none|no se (dijo|menciona|indica|encontr).*|no hay .*|no aplica|nada (especificado|mencionado|indicado))$/
+  /^(nada|ningun[oa]?( conocid[oa]s?)?|no|none|no se (dijo|menciona|indica|encontr).*|no hay .*|no aplica|nada (especificado|mencionado|indicado))$/
 /** La IA hablando de la transcripción en vez de responder. */
 const ABOUT_TALK = /\b(transcripcion|informacion|importante notar|la consulta no)\b/
 const statementsOf = (answer) =>
@@ -369,7 +369,7 @@ export function checkAnswers(answers, lines) {
       // Repetido en el mismo campo, o un remedio que además aparece como indicación.
       if (others.includes(id) || (id === 'indicaciones' && others.includes('tratamiento'))) continue
       // Lo de la segunda vuelta que ya está dicho con otras palabras no se repite.
-      if (extra && !isNegative(text) && isKnown(id, text)) continue
+      if (extra && id !== 'familiares' && !isNegative(text) && isKnown(id, text)) continue
       if (id === 'indicaciones' && !isNegative(text) && !/^evit/i.test(text) && isPrescribed(text)) continue
       const sources = sourcesOf(text, talk)
       const problem = problemOf(id, text, talk, sources, /^examen/i.test(prefix))

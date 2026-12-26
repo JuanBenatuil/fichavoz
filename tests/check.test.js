@@ -266,7 +266,10 @@ test('entiende consultas de urología', () => {
   const psa = finish([{ id: 'anamnesis', answer: 'Молести\nAspirina: no' }], talk('psa-elevado')).fields
   assert.equal(psa.hipotesis.text, 'Descartar cáncer de próstata.')
   assert.deepEqual(doubts(check('anamnesis', 'Ardor al orinar', talk('prostata'))), ['Ardor al orinar'])
-  assert.match(psa.anamnesis.text, /Erecciones: “.+cuesta”[^]*Plan: Tadalafilo[^]*Control en tres semanas\.$/)
+  assert.match(
+    psa.anamnesis.text,
+    /Erecciones: “.+cuesta”[^]*Plan: Resonancia multiparamétrica\. Tadalafilo[^]*Control en tres semanas\.$/,
+  )
   assert.deepEqual(doubts(check('anamnesis', 'Fiebre', talk('colico-renal'))), ['Fiebre'])
   const texts = (id) =>
     Object.fromEntries(Object.entries(finish([], talk(id)).fields).map(([key, field]) => [key, field.text]))
@@ -276,6 +279,8 @@ test('entiende consultas de urología', () => {
   assert.match(prostate.anamnesis, /Niega sangre en la orina y ardor al orinar/)
   assert.match(prostate.familiares, /^Papá: cáncer de próstata/)
   const colic = texts('colico-renal')
+  assert.equal(colic.familiares, 'Hermano: piedras')
+  assert.match(colic.anamnesis, /desde anoche/i)
   assert.match(colic.tratamiento, /Ketorolaco[^]*Tamsulosina/)
   assert.equal(colic.enfermedades, 'Litotricia')
   assert.equal(fixHearing('un pielo tac y el pe ese a'), 'un pieloTAC y el PSA')

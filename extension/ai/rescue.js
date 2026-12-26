@@ -68,7 +68,7 @@ const DENIABLE = [
 ]
 const CONDITION = new RegExp(`\\b(${CONDITIONS.map(fold).join('|')})\\b`)
 const SINCE =
-  /(?:hace|desde hace) (?:como |unos |unas )?(?:\d+|una?|dos|tres|cuatro|cinco|seis|siete|ocho|diez) (?:d[ií]as?|semanas?|mes(?:es)?|años?)(?!\p{L})/iu
+  /desde (?:ayer|anoche)|(?:hace|desde hace) (?:como |unos |unas )?(?:\d+|una?|dos|tres|cuatro|cinco|seis|siete|ocho|diez) (?:d[ií]as?|semanas?|mes(?:es)?|años?)(?!\p{L})/iu
 const TIME = /\b(dias?|semanas?|mes(es)?|anos?|ayer|anoche)\b/
 const DURATION = /\bdura(n)?\b/
 const LASTS =
@@ -134,7 +134,10 @@ export function rescue(texts, lines) {
 
     for (const [, relative, rest] of line.matchAll(FAMILY)) {
       const disease = until(rest)
-      if (contentOf(disease).length && !contentOf(disease).some((word) => has('familiares', word)))
+      if (
+        contentOf(disease).length &&
+        !(has('familiares', fold(relative)) && contentOf(disease).some((word) => has('familiares', word)))
+      )
         found.push({ id: 'familiares', answer: `${relative}: ${disease}` })
     }
 
@@ -185,7 +188,12 @@ export function rescue(texts, lines) {
     for (const exam of ordered?.split(/,? (?:y )?(?=una? )| y |, /i) ?? []) {
       const name = until(exam.replace(/^una? /i, '')).replace(/ por .*/i, '')
       const topics = contentOf(name)
-      if (EXAMS.test(fold(name)) && topics.length < 6 && !topics.some((word) => has('examenes', word)))
+      if (
+        !/^según/i.test(name) &&
+        EXAMS.test(fold(name)) &&
+        topics.length < 6 &&
+        !topics.some((word) => has('examenes', word))
+      )
         found.push({ id: 'examenes', answer: name })
     }
 
