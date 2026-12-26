@@ -6,8 +6,10 @@ import { diagnosePage, fillPage, readPage } from './page.js'
 const $ = (id) => document.getElementById(id)
 const fieldOf = (id) => FIELDS.find((field) => field.id === id)
 const nameOf = (id) => fieldOf(id).name
-/** Alergias y antecedentes: Philaxmed los guarda en listas aparte, así que se anotan a mano. */
-const isManual = (id) => !fieldOf(id).labels.length
+/** Alergias y antecedentes: en Philaxmed son listas, un dato por línea. */
+const isList = (id) => Boolean(fieldOf(id).list)
+/** Un dato por renglón: en las listas y en Hipótesis lo escrito se suma, no se reemplaza. */
+const isAdded = (id) => isList(id) || fieldOf(id).window === 'diagnosis'
 
 /**
  * La consulta en curso, guardada en este equipo hasta que se borre: sirve aunque Philaxmed no cargue.
@@ -59,6 +61,9 @@ const AI_FAILED = {
 }
 const FIELD_STATES = {
   filled: ['En la ficha', 'is-ok'],
+  added: ['Agregado a la lista', 'is-ok'],
+  stale: ['Agregado. Borra en Philaxmed lo que cambiaste', 'is-warn'],
+  busy: ['Cierra la ventana abierta en Philaxmed', 'is-warn', true],
   copied: ['Copiado', 'is-ok', true],
   occupied: ['La ficha ya tiene texto', 'is-warn', true],
   locked: ['Bloqueado en la ficha', 'is-warn', true],
@@ -73,13 +78,11 @@ const FIELD_STATES = {
 const save = () => chrome.storage.local.set({ draft })
 const filledIds = () => Object.keys(draft.texts).filter((id) => draft.texts[id].trim())
 const hasContent = () => draft.lines.length > 0 || filledIds().length > 0
-const textsToFill = () =>
-  Object.fromEntries(
-    filledIds()
-      .filter((id) => !isManual(id))
-      .map((id) => [id, draft.texts[id]]),
-  )
-const pendingFields = () => filledIds().filter((id) => !['filled', 'copied'].includes(draft.results[id]))
+const textsToFill = () => Object.fromEntries(filledIds().map((id) => [id, draft.texts[id]]))
+const pendingFields = () =>
+  filledIds().filter((id) => !['filled', 'stale', 'copied'].includes(draft.results[id]))
+/** Lo escrito en la consulta misma; las listas son del paciente y siguen ahí en la próxima. */
+const writtenHere = () => Object.keys(draft.written).filter((id) => !isList(id))
 const doubtCount = () => Object.values(draft.notes).reduce((sum, note) => sum + note.doubts.length, 0)
 
 /** Por qué este borrador no debe entrar en la ficha abierta, o null. */
@@ -87,7 +90,7 @@ function conflict() {
   if (page?.view !== 'new' || !hasContent()) return null
   if (draft.patient && draft.patient !== page.patient)
     return `Este borrador es de ${draft.patient}, y la ficha abierta es de ${page.patient}.`
-  const written = Object.keys(draft.written)
+  const written = writtenHere()
   if (leftConsultation && written.length && written.every((id) => page.fields[id] === 'empty'))
     return `Este borrador ya se escribió en otra consulta de ${page.patient}.`
   return null
@@ -105,6 +108,21 @@ function editText(id, text) {
   delete draft.results[id]
   $('outcome').textContent = ''
   save()
+}
+
+/** El médico da por buena una duda: pasa al campo y, si la ficha ya está escrita, también a la ficha. */
+async function acceptDoubt(id, doubt) {
+  const text = draft.texts[id]?.trim() ?? ''
+  const separator = isList(id) ? '\n' : /[.!?]$/.test(text) ? ' ' : '. '
+  editText(id, text ? text + separator + doubt.text : doubt.text)
+  fieldView(id).text.value = draft.texts[id]
+  const note = draft.notes[id]
+  note.doubts = note.doubts.filter((other) => other !== doubt)
+  note.sources = [...new Set([...note.sources, ...doubt.sources])].sort((a, b) => a - b)
+  save()
+  renderNotes(id)
+  render()
+  if (reviewing && page?.view === 'new' && !conflict()) await fill()
 }
 
 function addLine(spoken) {
@@ -181,8 +199,8 @@ function buildFields() {
 
 function fieldState(id) {
   if (!draft.texts[id]?.trim()) return []
+  if (draft.results[id] === 'filled' && isList(id)) return FIELD_STATES.added
   if (draft.results[id]) return FIELD_STATES[draft.results[id]]
-  if (isManual(id)) return FIELD_STATES.manual
   return (page?.view === 'new' && FIELD_STATES[page.fields[id]]) || []
 }
 
@@ -198,6 +216,13 @@ function renderNotes(id) {
     const part = element('p', 'field__doubt', '')
     if (doubt.text) part.append(element('b', '', `No escribí “${doubt.text}”. `))
     part.append(`${doubt.reason}. `, element('span', 'field__source', doubt.sources.map(quote).join(' ')))
+    if (doubt.text) {
+      const add = element('button', 'button field__add', 'Agregar')
+      add.type = 'button'
+      add.setAttribute('aria-label', `Agregar “${doubt.text}” a ${nameOf(id)}`)
+      add.addEventListener('click', () => acceptDoubt(id, doubt))
+      part.append(add)
+    }
     parts.push(part)
   }
   fieldView(id).notes.replaceChildren(...parts)
@@ -233,6 +258,9 @@ function render() {
     pending.length
       ? `Falta pasar a mano: ${pending.map(nameOf).join(', ')}.`
       : 'Lo que se escribió ya está en Philaxmed.',
+    filledIds().some((id) => isList(id) && draft.results[id] === 'filled')
+      ? 'Lo agregado a las listas de la derecha se borra ahí mismo.'
+      : '',
     doubtCount() ? 'Hay dudas marcadas abajo.' : '',
   ].join(' ')
 
@@ -283,9 +311,11 @@ async function fill() {
   const texts = textsToFill()
   const patient = page.patient
   filling = true
+  showLive('Escribiendo en la ficha. No la toques un momento…')
   render()
   const answer = await fillPage(texts, draft.written, patient)
   filling = false
+  showLive(IDLE)
 
   if (!answer || answer.error) {
     $('outcome').textContent =
@@ -298,8 +328,12 @@ async function fill() {
       // Lo que ya se copió a mano sigue resuelto aunque la ficha no deje escribirlo.
       if (result === 'filled' || draft.results[id] !== 'copied') draft.results[id] = result
     }
-    for (const [id, result] of Object.entries(answer.results))
-      if (result === 'filled' || result === 'changed') draft.written[id] = texts[id]
+    for (const [id, result] of Object.entries(answer.results)) {
+      if (result !== 'filled' && result !== 'changed') continue
+      if (result === 'filled' && isAdded(id) && removedItems(draft.written[id], texts[id]).length)
+        draft.results[id] = 'stale'
+      draft.written[id] = texts[id]
+    }
     leftConsultation = false
     reviewing = autoFill
     save()
@@ -307,6 +341,16 @@ async function fill() {
     if (reviewing) scrollTo(0, 0)
   }
   await refresh()
+}
+
+/** Datos que se escribieron antes y ya no están en el texto. */
+function removedItems(before = '', now) {
+  const items = (text) =>
+    text
+      .split(/\n|\. /)
+      .map((item) => item.trim().replace(/\.$/, ''))
+      .filter(Boolean)
+  return items(before).filter((item) => !items(now).includes(item))
 }
 
 /** Al detener la grabación. Solo sigue si no hay duda de que la ficha abierta es la del borrador. */
@@ -456,7 +500,7 @@ async function refresh() {
       reviewing = false
       const done = draft.organized && Object.keys(draft.written).length && !pendingFields().length
       if (done && !recorder) clearDraft()
-    } else if (Object.keys(draft.written).some((id) => page.fields[id] !== 'empty')) leftConsultation = false
+    } else if (writtenHere().some((id) => page.fields[id] !== 'empty')) leftConsultation = false
   }
   render()
 }

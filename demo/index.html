@@ -49,6 +49,23 @@
       textarea[readonly] {
         background: #eee;
       }
+      .gwt-PopupPanelGlass-transparent {
+        position: fixed;
+        inset: 0;
+      }
+      .popup {
+        position: fixed;
+        top: 120px;
+        left: 50%;
+        width: 320px;
+        margin-left: -160px;
+        padding: 12px;
+        background: #fff;
+        border: 1px solid #888;
+      }
+      .popup input {
+        width: 45%;
+      }
       .is-hidden {
         display: none;
       }
@@ -122,6 +139,7 @@
       </div>
       <div class="side permanentInformationWidget">
         <div>Información de Carácter Permanente</div>
+        <div id="lists"></div>
         <textarea class="permanentInformationWidget-additionalInfoTextArea" data-test="permanente"></textarea>
       </div>
     </main>
@@ -132,14 +150,83 @@
         for (const [name, selector] of Object.entries(views))
           document.querySelector(selector).classList.toggle('is-hidden', name !== view)
       }
+      // Listas permanentes: el "+" abre una ventana con lo ya guardado y una fila vacía.
+      const lists = {
+        allergies: { title: 'Alergias', popup: 'allergiesPopup', input: 'allergyInput-nameInput' },
+        seriousDiseases: { title: 'Antecedentes Mórbidos', popup: 'seriousDiseasesView', save: true },
+        familiarDiseases: { title: 'Antecedentes Familiares', popup: 'familyDiseasesPopup', boxes: 2 },
+        medicineConsumption: { title: 'Consumo de medicamentos', popup: 'medicinesConsumptionPopup' },
+      }
+      const make = (tag, className, text = '') =>
+        Object.assign(document.createElement(tag), { className, textContent: text })
+      const saved = Object.fromEntries(Object.keys(lists).map((key) => [key, []]))
+
+      function drawList(key) {
+        const items = saved[key].map((item) => {
+          const row = make('div', 'objectDiv')
+          row.append(make('div', 'gwt-Label objectDiv-label', `• ${item}`))
+          return row
+        })
+        document
+          .querySelector(`.permanentInformationWidget-${key}Widget .objectDivWidget-divsContainer`)
+          .replaceChildren(...items)
+      }
+
+      function openList(key) {
+        const { popup: name, input = '', save, boxes = 1 } = lists[key]
+        const glass = make('div', 'gwt-PopupPanelGlass-transparent')
+        const popup = make('div', `popup popupView ${name}`)
+        const rows = [...saved[key], ''].map((item) => {
+          const values = boxes === 2 ? [item.split(': ')[0], item.split(': ')[1] ?? ''] : [item]
+          return values.map((value) => Object.assign(make('input', `gwt-TextBox ${input}`), { value }))
+        })
+        popup.append(...rows.flat())
+        const close = () => {
+          saved[key] = rows
+            .map((row) =>
+              row
+                .map(({ value }) => value)
+                .filter(Boolean)
+                .join(': '),
+            )
+            .filter(Boolean)
+          glass.remove()
+          popup.remove()
+          drawList(key)
+        }
+        if (save)
+          popup.append(
+            Object.assign(make('button', '', 'Guardar'), { title: 'Guardar y salir', onclick: close }),
+          )
+        else glass.addEventListener('mouseup', close)
+        document.body.append(glass, popup)
+      }
+
+      for (const [key, { title }] of Object.entries(lists)) {
+        const widget = make('div', `objectDivWidget permanentInformationWidget-${key}Widget`)
+        const add = make('button', 'objectDivWidget-addButton', '+')
+        add.addEventListener('click', () => openList(key))
+        widget.append(
+          make('span', 'objectDivWidget-title', title),
+          add,
+          make('div', 'objectDivWidget-divsContainer'),
+        )
+        document.querySelector('#lists').append(widget)
+      }
+
       window.clicks = []
       document.addEventListener('click', ({ target }) => {
         const { action } = target.dataset
-        window.clicks.push(action ?? target.tagName)
+        window.clicks.push((action ?? target.title) || target.className || target.tagName)
         if (action in views) show(action)
         if (action === 'finish') show('past')
-        if (action === 'other-patient')
+        if (action === 'other-patient') {
           document.querySelector('.patientTopBar-nameLabel').textContent = 'Paciente Ficticio Dos'
+          for (const key of Object.keys(lists)) {
+            saved[key] = []
+            drawList(key)
+          }
+        }
         if (action === 'other-patient' || action === 'finish')
           for (const box of document.querySelectorAll('.newConsultation textarea')) box.value = ''
       })

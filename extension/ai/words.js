@@ -59,9 +59,26 @@ function termFor(word) {
   return null
 }
 
-/** Corrige lo que el reconocimiento de voz suele oír mal: términos médicos y "la veo" en una palabra. */
+const NUMBER = '(?:\\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|quince|veinte|treinta)'
+const UNIT =
+  '(?:gotas?|puffs?|d[ií]as?|semanas?|mes(?:es)?|años?|horas?|veces|gramos|miligramos|comprimidos?|pastillas?)'
+const SORRY = '(?:perdón|perdone|miento|digo|mejor|mejor dicho|me equivoqué)'
+/** "Por siete no por diez días", "3 gotas no perdón 4 gotas": vale lo último. */
+const CORRECTIONS = [
+  new RegExp(
+    `(?<!\\p{L})${NUMBER}(?: ${UNIT})?,? no,?(?: ${SORRY})+,? (?=(?:como )?${NUMBER}(?!\\p{L}))`,
+    'giu',
+  ),
+  new RegExp(`(?<!\\p{L})por ${NUMBER}(?: ${UNIT})? no,? (?=por ${NUMBER}(?!\\p{L}))`, 'giu'),
+]
+
+const DRUG_NAMES = new Set(DRUGS.map(fold))
+/** Los remedios que se nombran en una frase. */
+export const drugsIn = (line) => words(line).filter((word) => DRUG_NAMES.has(word))
+
+/** Corrige lo que el reconocimiento de voz suele oír mal: términos médicos "la veo" en una palabra, y lo que se corrigió al hablar. */
 export function fixHearing(line) {
-  return line
+  return CORRECTIONS.reduce((text, pattern) => text.replace(pattern, ''), line)
     .replace(/(?<!\p{L})lav[eé]o(?!\p{L})/giu, 'la veo')
     .replace(/(\p{L}{3,}) (\p{L}{5,})/gu, (pair, a, b) => {
       const joined = fold(a + b)
@@ -128,7 +145,7 @@ const numberOf = new Map([
 const FILLER = new Set(
   `antecedente antecedentes aproximadamente cada como con consulta cuando desde despues dias durante ella ello
   entre episodio episodios esta estan este esto fisico examen hace hacia hasta indica leve lado mucho muy niega
-  ningun ninguna ninguno nunca paciente padece para pero por porque presenta previa previo que refiere realizar
+  ningun ninguna ninguno nunca paciente padece para pero por porque presenta previa previo posible probable que refiere realizar
   segun siente sobre sufre tambien tiene tuvo una unos unas usar usa uso veces los las del sus debe solo sin mas
   diario diaria diariamente actualmente evolucion lleva semana semanas meses anos horas`.split(/\s+/),
 )

@@ -3,6 +3,7 @@
  * o si la IA debe buscar otra cosa para un campo.
  *
  * - `labels`: cómo puede empezar el rótulo del campo en la página (sin tildes ni mayúsculas).
+ * - `window`: el campo no se escribe directo, sino en la ventana que abre su botón (ver `page/ficha.js`).
  * - `list`: en vez de un cuadro de texto, el campo es una lista de "Información de Carácter Permanente";
  *   es el nombre con que Philaxmed la distingue. Va un dato por línea y cada uno se guarda al instante.
  * - `questions`: lo que se le pregunta a la IA sobre la conversación. `example` es la respuesta para
@@ -44,7 +45,7 @@ export const FIELDS = [
   {
     id: 'hipotesis',
     name: 'Hipótesis diagnóstica',
-    labels: ['hipotesis diagnostica', 'hipotesis'],
+    window: 'diagnosis',
     questions: [{ ask: '¿Qué diagnóstico dijo el médico?', example: 'Otitis externa' }],
   },
   {
@@ -72,7 +73,7 @@ export const FIELDS = [
   {
     id: 'indicaciones',
     name: 'Indicaciones',
-    labels: ['indicaciones'],
+    window: 'indications',
     questions: [
       {
         ask: '¿Qué cuidados aconsejó el médico, qué hay que evitar y cuándo debe volver? No repitas remedios ni exámenes.',
@@ -97,8 +98,13 @@ export const FIELDS = [
     list: 'seriousDiseases',
     questions: [
       {
-        ask: '¿Qué enfermedades tiene el paciente desde antes y de qué lo han operado? No pongas lo de hoy ni lo de sus familiares.',
-        example: 'Asma\nOperación de apendicitis en 2012',
+        ask: '¿Qué enfermedades tiene el paciente desde antes? No pongas lo de hoy ni lo de sus familiares.',
+        example: 'Asma',
+      },
+      {
+        ask: '¿De qué han operado al paciente y cuándo?',
+        example: 'Apendicitis en 2012',
+        prefix: 'Operación: ',
       },
     ],
   },
@@ -119,7 +125,7 @@ export const FIELDS = [
     list: 'medicineConsumption',
     questions: [
       {
-        ask: '¿Qué remedios toma el paciente todos los días desde antes? Todos, con la dosis si la dijo. No pongas los que dejó ni los que receta hoy el médico.',
+        ask: '¿Qué remedios toma o usa el paciente en su casa? Con la dosis. No pongas los que receta hoy el médico.',
         example: 'Salbutamol\nEnalapril de 10',
       },
     ],

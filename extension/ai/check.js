@@ -6,13 +6,16 @@
  * No entiende medicina: compara palabras (`words.js`).
  */
 import { FIELDS } from '../fields.js'
-import { contentOf, fixHearing, fold, isNumber, isSerious, sameWord, words } from './words.js'
+import { contentOf, drugsIn, fixHearing, fold, isNumber, isSerious, sameWord, words } from './words.js'
 
 const NEGATIVE = /\b(no|sin|niega|niegan|ningun[oa]?|nunca|tampoco|nada|jamas)\b/
 /** "Un día no más" quiere decir "solo un día". */
 const withoutNoMas = (text) => fold(text).replace(/\bno mas\b/g, '')
 const isNegative = (text) => NEGATIVE.test(withoutNoMas(text))
+/** "No se preocupe" o "no veo pólipos" no contestan la pregunta anterior: lo dice el médico. */
+const DOCTOR_NO = /^\s*no (se preocupe|veo|se ve|hay|tiene|haga|tome|use|coma|deje|le)\b/
 const answersNo = (line = '') =>
+  !DOCTOR_NO.test(fold(line)) &&
   /^\s*(?:(?:doctora?|mm+|eh+|ah+|a|uy|pucha) )*(no|ningun[oa]?|nunca|tampoco|nada)\b/.test(
     withoutNoMas(line),
   )
@@ -39,6 +42,8 @@ const STRICT = new Set([
   'medicamentos',
 ])
 
+const SAID_BY_DOCTOR = new Set(['hipotesis', 'examenes', 'tratamiento', 'indicaciones'])
+
 const REASONS = {
   invented: 'No encontré esto en la conversación',
   negation: 'Nadie lo negó así en la conversación',
@@ -48,15 +53,20 @@ const REASONS = {
   'not-exam': 'No parece un examen',
   relative: 'Parece de un familiar',
   allergy: 'Las alergias van en su campo',
+  unsure: 'Se nombró y no quedó en ningún campo',
   stopped: 'Parece que ya no lo toma',
 }
 
-const NOTHING = /^(nada|ningun[oa]?|no|no se (dijo|menciona|indica).*|no hay .*|no aplica)$/
+const NOTHING =
+  /^(nada|ningun[oa]?|no|none|no se (dijo|menciona|indica|encontr).*|no hay .*|no aplica|nada (especificado|mencionado|indicado))$/
+/** La IA hablando de la transcripción en vez de responder. */
+const ABOUT_TALK = /\b(transcripcion|informacion|importante notar|la consulta no)\b/
 const statementsOf = (answer) =>
   answer
     .split(/\n+|(?<=[a-zñáéíóú)]{2})\.\s+/i)
     .map((text) => text.replace(/^[\s\-*•\d]*[.)\-*•]\s+|^[\s\-*•]+/, '').replace(/[\s.]+$/, ''))
-    .filter((text) => text && !NOTHING.test(fold(text).trim()))
+    .map((text) => text.replace(/^(enfermedad|diagnóstico|remedio|medicamento|examen|hábito):\s*/i, ''))
+    .filter((text) => text && !NOTHING.test(fold(text).trim()) && !ABOUT_TALK.test(fold(text)))
 
 /** Conversación indexada para buscar rápido dónde se dijo cada cosa. */
 function readTalk(rawLines) {
@@ -141,7 +151,11 @@ function problemOf(id, text, talk, sources) {
   if (isNegative(text)) return negationProblem(text, talk)
   if (isInvented(id, text, talk)) return 'invented'
   const topics = contentOf(text).filter((word) => !isNumber(word))
-  if (topics.length && topics.every((word) => talk.find(word).every(talk.isOnlyAsked))) return 'denied'
+  // Lo que receta o indica el médico no es una pregunta, aunque después venga un "no".
+  if (!SAID_BY_DOCTOR.has(id) && topics.length) {
+    const isDenied = /^fuma\b/.test(folded) ? talk.isDenied : talk.isOnlyAsked
+    if (topics.every((word) => talk.find(word).every(isDenied))) return 'denied'
+  }
   if (id === 'indicaciones' && !/\b(evit|dej|suspend)/.test(folded)) {
     // Manda la última vez que se habló de eso: los consejos van al final.
     if (topics.some((word) => talk.find(word).length && talk.isAvoided(talk.find(word).at(-1), word)))
@@ -151,8 +165,9 @@ function problemOf(id, text, talk, sources) {
 }
 
 /**
- * @param {{ id: string, prefix?: string, answer: string, extra?: boolean }[]} answers en orden de escritura.
+ * @param {{ id: string, prefix?: string, answer: string, extra?: boolean, unsure?: boolean }[]} answers en orden de escritura.
  *   `extra`: de la segunda vuelta; si queda en duda se descarta, porque la frase igual se ve destacada.
+ *   `unsure`: se dijo, pero no está claro que vaya en ese campo.
  * @param {string[]} lines
  * @returns {{ fields: Record<string, { text: string, sources: number[],
  *   doubts: { text: string, reason: string, sources: number[] }[], denied?: boolean }>, unused: number[] }}
@@ -164,7 +179,18 @@ export function checkAnswers(answers, lines) {
   const merge = (a, b) => [...new Set([...a, ...b])].sort((x, y) => x - y)
 
   const accepted = []
-  for (const { id, prefix = '', answer, extra = false } of answers) {
+  const isKnown = (id, text) => {
+    const places = id === 'enfermedades' ? [id, 'hipotesis'] : [id]
+    const said = accepted.filter((item) => places.includes(item.id)).flatMap((item) => words(item.text))
+    const content = contentOf(text)
+    return content.length > 0 && content.every((word) => said.some((other) => sameWord(word, other)))
+  }
+  /** El remedio ya está en Tratamiento, quizás con otra dosis si el médico se corrigió. */
+  const isPrescribed = (text) =>
+    drugsIn(text).some((drug) =>
+      accepted.some((item) => item.id === 'tratamiento' && drugsIn(item.text).includes(drug)),
+    )
+  for (const { id, prefix = '', answer, extra = false, unsure = false } of answers) {
     const field = (fields[id] ??= { text: '', sources: [], doubts: [] })
     // Si parte de una lista es inventada, lo que sí se dijo no se pierde.
     const statements = statementsOf(fixHearing(answer)).flatMap((text) =>
@@ -176,10 +202,17 @@ export function checkAnswers(answers, lines) {
       const others = seen.get(key) ?? []
       // Repetido en el mismo campo, o un remedio que además aparece como indicación.
       if (others.includes(id) || (id === 'indicaciones' && others.includes('tratamiento'))) continue
+      // Lo de la segunda vuelta que ya está dicho con otras palabras no se repite.
+      if (extra && isKnown(id, text)) continue
+      if (id === 'indicaciones' && !isNegative(text) && !/^evit/i.test(text) && isPrescribed(text)) continue
       const sources = sourcesOf(text, talk)
       const problem = problemOf(id, text, talk, sources)
       if (problem) {
         if (!extra) field.doubts.push({ text, reason: REASONS[problem], sources })
+        continue
+      }
+      if (unsure) {
+        field.doubts.push({ text, reason: REASONS.unsure, sources })
         continue
       }
       seen.set(key, [...others, id])
@@ -196,7 +229,7 @@ export function checkAnswers(answers, lines) {
     const own = accepted.filter((item) => item.id === id)
     const prefixes = [...new Set(own.map(({ prefix }) => prefix))].sort((a, b) => a.length - b.length)
     field.text = LISTS.has(id)
-      ? own.map(({ text }) => text).join('\n')
+      ? own.map(({ prefix, text }) => prefix + text).join('\n')
       : prefixes
           .map((prefix) => own.filter((item) => item.prefix === prefix).map(({ text }) => text))
           .map((texts, index) => `${prefixes[index]}${texts.join('. ')}.`)
@@ -216,6 +249,9 @@ export function checkAnswers(answers, lines) {
   const MISPLACED = new Set(['exam', 'not-exam', 'relative', 'allergy'].map((key) => REASONS[key]))
   for (const [id, field] of Object.entries(fields))
     field.doubts = field.doubts.filter(({ text, reason }) => !MISPLACED.has(reason) || !isElsewhere(id, text))
+
+  if (fields.tratamiento)
+    fields.tratamiento.doubts = fields.tratamiento.doubts.filter(({ text }) => !isPrescribed(text))
 
   // Una alergia que se pierde es lo más grave: si se habló de alergias, tiene que verse algo.
   const allergies = fields.alergias

@@ -1,7 +1,8 @@
 /**
  * Se inyecta en la pestaña de Philaxmed. Lee la estructura de la ficha y escribe en ella.
- * Nunca hace clic en nada: terminar la consulta es siempre del médico. Ojo: Philaxmed guarda por su
- * cuenta lo que se escribe en la ficha, así que lo escrito queda guardado.
+ * Solo aprieta, con `press`, los botones que abren y guardan Hipótesis, Indicaciones y las listas
+ * permanentes. Nunca los de recetas ni órdenes, y terminar la consulta es siempre del médico. Ojo: Philaxmed guarda por su cuenta lo que se escribe en la ficha, y
+ * cada ítem de una lista apenas se agrega.
  *
  * Los campos de Philaxmed no tienen `id` ni `name`, así que se ubican por su rótulo visible.
  */
@@ -10,13 +11,76 @@
 
   const NEW_CONSULTATION = '.newConsultation'
   const PAST_CONSULTATION = '.lastConsultation'
-  /** Antecedentes y alergias: valen para todas las consultas, no se tocan todavía. */
+  /** Antecedentes y alergias: valen para todas las consultas y no son cuadros de texto de la consulta. */
   const PERMANENT = '[class*="permanentInformation"]'
   const PATIENT_NAME = '.patientTopBar-nameLabel'
   const TITLES = '.inputWidget-titleLabel, .objectDivWidget-title'
   /** Rótulos que no dicen qué campo es: se sigue buscando más arriba. */
   const GENERIC_TITLES = new Set(['', 'texto', 'detalle', 'descripcion', 'comentario'])
   const MAX_CLIMB = 10
+
+  /** Listas permanentes: la ventana que abre su "+", dónde se escribe y, si tiene, el botón que guarda. */
+  const LISTS = {
+    allergies: { popup: '.allergiesPopup', input: 'input.allergyInput-nameInput' },
+    familiarDiseases: { popup: '.familyDiseasesPopup', input: 'input.gwt-TextBox', withRelative: true },
+    medicineConsumption: { popup: '.medicinesConsumptionPopup', input: 'input.gwt-TextBox' },
+    seriousDiseases: {
+      popup: '.seriousDiseasesView',
+      input: 'input.gwt-TextBox',
+      save: 'button[title="Guardar y salir"]',
+    },
+  }
+  /** Campos que se escriben en una ventana propia; su botón "Volver" guarda. */
+  const WINDOWS = {
+    diagnosis: {
+      button: '.newConsultation-diagnosisInput .newConsultation-focusButton',
+      popup: '.diagnosisView',
+      input: 'textarea.diagnosisView-nameInput',
+      /** Un diagnóstico por fila. */
+      place: (items) => items,
+      shown: '.newConsultation-diagnosisInput',
+    },
+    indications: {
+      button: '.newConsultation-indicationsButton button',
+      popup: '.medicalIndicationsView',
+      input: 'textarea.medicalIndicationGadget-textArea',
+      /** Cuadros en orden: Generales, Reposo, Ejercicios, Régimen, Próximo Control. */
+      place(items) {
+        const boxes = ['', '', '', '', '']
+        for (const item of items) {
+          const at = /\b(control|volver|vuelv\w+|proxim\w+)\b/.test(fold(item))
+            ? 4
+            : /\breposo\b/.test(fold(item))
+              ? 1
+              : 0
+          boxes[at] = [boxes[at], item].filter(Boolean).join('. ')
+        }
+        return boxes
+      },
+      /** Lo escrito queda como un documento en la consulta. */
+      document: /indicaciones n[º°o]/i,
+    },
+  }
+  const BACK = 'volver'
+  const GLASS = '.gwt-PopupPanelGlass-transparent'
+  const listWidget = (list) => visible(`.permanentInformationWidget-${list}Widget`)[0]
+  const addButton = (list) => listWidget(list)?.querySelector('button.objectDivWidget-addButton')
+
+  /** Familiares como los nombra Philaxmed. */
+  const RELATIVES = [
+    ['Padre', /^(papa|padre)\b/],
+    ['Madre', /^(mama|madre)\b/],
+    ['Hermano', /^hermanos?\b/],
+    ['Hermana', /^hermanas?\b/],
+    ['Hijo', /^hijos?\b/],
+    ['Hija', /^hijas?\b/],
+    ['Abuelo', /^abuelos?\b/],
+    ['Abuela', /^abuelas?\b/],
+    ['Tío', /^tios?\b/],
+    ['Tía', /^tias?\b/],
+    ['Primo', /^primos?\b/],
+    ['Prima', /^primas?\b/],
+  ]
 
   const clean = (text) => text.replace(/\s+/g, ' ').trim()
   const fold = (text) =>
@@ -28,13 +92,21 @@
   const isVisible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'
   const visible = (selector, root = document) => [...root.querySelectorAll(selector)].filter(isVisible)
   const isBefore = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  async function waitFor(check, ms = 3000) {
+    for (const end = Date.now() + ms; Date.now() < end; await wait(50)) {
+      const found = check()
+      if (found) return found
+    }
+    return null
+  }
   const isWritable = (el) => !el.readOnly && !el.disabled
   const sameText = (a, b) => a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n')
 
   function fieldForLabel(text, fields) {
     const label = fold(text)
     const starts = (name) => label === name || (label.startsWith(name) && !/\w/.test(label[name.length]))
-    return fields.find((field) => field.labels.some(starts))?.id ?? null
+    return fields.find((field) => field.labels?.some(starts))?.id ?? null
   }
 
   const ownText = (el) =>
@@ -114,6 +186,8 @@
     return ourText !== undefined && sameText(box.value, ourText) ? 'ours' : 'occupied'
   }
 
+  const withBox = (fields) => fields.filter((field) => field.labels)
+
   /**
    * Qué hay en pantalla. No devuelve nada de lo escrito en la ficha.
    * @param {Record<string, string>} written lo que la extensión ya escribió en esta consulta, por campo
@@ -121,16 +195,156 @@
   function read(fields, written) {
     const { view, patient, root } = readView()
     const states = root
-      ? Object.fromEntries([...findBoxes(root, fields, written)].map(([id, f]) => [id, f.state]))
+      ? Object.fromEntries([
+          ...[...findBoxes(root, withBox(fields), written)].map(([id, f]) => [id, f.state]),
+          ...fields.filter((f) => f.list).map((f) => [f.id, addButton(f.list) ? 'list' : 'missing']),
+          ...fields.filter((f) => f.window).map((f) => [f.id, windowState(f.window, root, written[f.id])]),
+        ])
       : {}
     return { view, patient, fields: states }
   }
 
   function write(box, text) {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text)
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value').set.call(box, text)
     for (const type of ['input', 'keyup', 'change', 'blur']) {
       box.dispatchEvent(new Event(type, { bubbles: type !== 'blur' }))
     }
+  }
+
+  /** Único lugar donde se aprieta algo. */
+  function press(button) {
+    if (/terminar/i.test(`${button.textContent} ${button.title}`)) throw new Error('Terminar es del médico')
+    button.click()
+  }
+
+  /** Philaxmed abre estas ventanas con la secuencia completa del ratón, no solo con el clic. */
+  function pressWithMouse(button) {
+    for (const type of ['mouseover', 'mousedown', 'mouseup'])
+      button.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))
+    press(button)
+  }
+
+  const windowButton = (name, root) => visible(WINDOWS[name].button, root)[0]
+  const hasDocument = (pattern, root) =>
+    [...root.querySelectorAll('*')].some((el) => pattern.test(ownText(el)) && isVisible(el))
+  const shownText = (name, root) => fold(visible(WINDOWS[name].shown, root)[0]?.innerText ?? '')
+
+  /** `ours`: ya lo escribió la extensión en esta consulta. */
+  function windowState(name, root, ourText) {
+    if (!windowButton(name, root)) return 'missing'
+    const { document: pattern } = WINDOWS[name]
+    if (pattern) return !hasDocument(pattern, root) ? 'empty' : ourText === undefined ? 'occupied' : 'ours'
+    const isShown = (item) => shownText(name, root).includes(fold(item))
+    return ourText && splitSentences(ourText).some(isShown) ? 'ours' : 'empty'
+  }
+
+  async function fillWindow(name, text, root, ourText) {
+    const { popup: selector, input, place, document: pattern } = WINDOWS[name]
+    const state = windowState(name, root, ourText)
+    if (state === 'missing' || state === 'occupied') return state
+    if (pattern && state === 'ours') return ourText === text ? 'filled' : 'occupied'
+    const items = splitSentences(text)
+    const missing = () => (pattern ? [] : items.filter((item) => !shownText(name, root).includes(fold(item))))
+    if (!pattern && !missing().length) return 'filled'
+    if (visible(GLASS).length || visible('.popupView').length) return 'busy'
+
+    pressWithMouse(windowButton(name, root))
+    const popup = await waitFor(() => visible(selector)[0])
+    if (!popup) return 'changed'
+    const values = place(pattern ? items : missing())
+    const boxes = await waitFor(() => {
+      const all = visible(input, popup)
+      const free = pattern ? all : all.filter((box) => !box.value.trim())
+      return free.length >= values.length && free
+    })
+    if (boxes) {
+      values.forEach((value, index) => value && !boxes[index].value.trim() && write(boxes[index], value))
+      await wait(1000)
+    }
+    const back = visible('button').find((button) => fold(button.textContent || button.title) === BACK)
+    if (back) pressWithMouse(back)
+    await waitFor(() => !visible(selector).length)
+    const isSaved = () => (pattern ? hasDocument(pattern, root) : !missing().length)
+    return boxes && (await waitFor(isSaved)) ? 'filled' : 'changed'
+  }
+
+  const splitSentences = (text) =>
+    text
+      .split(/\n+|(?<=\p{L}{2}|\d)\.(?:\s+|$)/u)
+      .map(clean)
+      .filter(Boolean)
+
+  function closePopup(popup, save) {
+    const button =
+      save && visible(save).find((el) => popup.contains(el) || el.closest('.popupView')?.contains(popup))
+    if (button) return press(button)
+    for (const type of ['mousedown', 'mouseup', 'click'])
+      visible(GLASS)
+        .at(-1)
+        ?.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))
+  }
+
+  const listItems = (list) =>
+    [
+      ...(listWidget(list)?.querySelectorAll(
+        '.objectDivWidget-divsContainer > .objectDiv .objectDiv-label',
+      ) ?? []),
+    ].map((el) => fold(el.textContent.replace(/^[\s•]+/, '')))
+
+  /** "Papá: cáncer de laringe" → ["Padre", "Cáncer de laringe"]. Sin familiar claro, null. */
+  function splitRelative(text) {
+    const words = clean(text).replace(/^(su|mi|el|la)\s+/i, '')
+    const [name, pattern] = RELATIVES.find(([, test]) => test.test(fold(words))) ?? []
+    if (!name) return null
+    const rest = words
+      .slice(fold(words).match(pattern)[0].length)
+      .replace(
+        /^\s*(patern[oa]|matern[oa])?\s*[:,]?\s*((es|con|tiene|tuvo|de|murió de|falleció de)\s+)*/i,
+        '',
+      )
+    return rest ? [name, rest[0].toUpperCase() + rest.slice(1)] : null
+  }
+
+  /** Agrega un ítem a una lista permanente y confirma que apareció. */
+  async function addItem(list, text) {
+    const { popup: selector, input, save, withRelative } = LISTS[list]
+    const values = withRelative ? splitRelative(text) : [clean(text)]
+    if (!values) return 'manual'
+    const isThere = () =>
+      listItems(list).some(
+        (item) => item === fold(values.join(': ')) || item.startsWith(`${fold(values.join(': '))}:`),
+      )
+    if (isThere()) return 'filled'
+    const button = addButton(list)
+    if (!button) return 'missing'
+    if (visible(GLASS).length) return 'busy' // Hay otra ventana abierta: puede ser del médico.
+
+    press(button)
+    const popup = await waitFor(() => visible(selector)[0])
+    if (!popup) return 'changed'
+    const boxes = await waitFor(() => {
+      const all = visible(input, popup)
+      const row = all.findIndex(
+        (_, index) => index % values.length === 0 && values.every((__, i) => all[index + i]?.value === ''),
+      )
+      return row >= 0 && all.slice(row, row + values.length)
+    })
+    if (boxes) {
+      boxes.forEach((box, index) => write(box, values[index]))
+      await wait(1000) // Philaxmed procesa lo escrito con retraso.
+    }
+    closePopup(popup, save)
+    await waitFor(() => !visible(selector).length)
+    return (await waitFor(isThere)) ? 'filled' : 'changed'
+  }
+
+  async function addItems(list, text, expectedPatient) {
+    const outcomes = []
+    for (const item of text.split('\n').map(clean).filter(Boolean)) {
+      if (patientName() !== expectedPatient) return 'changed'
+      outcomes.push(await addItem(list, item))
+    }
+    return outcomes.find((outcome) => outcome !== 'filled') ?? 'filled'
   }
 
   /**
@@ -142,9 +356,11 @@
     if (view !== 'new') return { error: 'view', results: {} }
     if (patient !== expectedPatient) return { error: 'patient', results: {} }
 
-    const boxes = findBoxes(root, fields, written)
+    const fieldOf = Object.fromEntries(fields.map((field) => [field.id, field]))
+    const boxes = findBoxes(root, withBox(fields), written)
     const results = {}
     for (const [id, text] of Object.entries(texts)) {
+      if (!fieldOf[id].labels) continue
       const { box, state } = boxes.get(id)
       if (state !== 'empty' && state !== 'ours') results[id] = state
       else if (box.maxLength > 0 && text.length > box.maxLength) results[id] = 'too-long'
@@ -155,10 +371,18 @@
     }
 
     // La página puede reaccionar y cambiar lo escrito: se espera un momento y se vuelve a leer.
-    await new Promise((resolve) => setTimeout(resolve, 300))
+    await wait(300)
     for (const id of Object.keys(results).filter((key) => results[key] === 'filled')) {
       const { box } = boxes.get(id)
       if (!box.isConnected || !sameText(box.value, texts[id])) results[id] = 'changed'
+    }
+    // Lo que abre ventanas va al final, de a una. Si el médico cambia de paciente, no se sigue.
+    for (const [id, text] of Object.entries(texts)) {
+      const { list, window: name } = fieldOf[id]
+      if (!list && !name) continue
+      if (patientName() !== expectedPatient || !root.isConnected) results[id] = 'changed'
+      else if (list) results[id] = await addItems(list, text, expectedPatient)
+      else results[id] = await fillWindow(name, text, root, written[id])
     }
     return { results }
   }

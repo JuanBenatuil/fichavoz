@@ -5,6 +5,7 @@
  */
 import { FIELDS } from '../fields.js'
 import { checkAnswers } from './check.js'
+import { rescue } from './rescue.js'
 import { contentOf, fixHearing, fold } from './words.js'
 
 const LANGUAGE = [{ type: 'text', languages: ['es'] }]
@@ -68,6 +69,14 @@ const readLeftovers = (answer) =>
     const target = type && LEFTOVER_FIELDS[fold(type)]
     return target ? [{ ...target, answer: text, extra: true }] : []
   })
+
+/** Revisa las respuestas y suma lo que la IA se saltó. */
+export function finish(answers, spoken) {
+  const { fields } = checkAnswers(answers, spoken)
+  const texts = Object.fromEntries(Object.entries(fields).map(([id, { text }]) => [id, text]))
+  const missed = rescue(texts, spoken.map(fixHearing)).map((item) => ({ ...item, extra: true }))
+  return checkAnswers([...answers, ...missed], spoken)
+}
 
 /** 'available' | 'downloadable' | 'downloading' | 'unavailable' */
 export async function findAI() {
@@ -159,5 +168,5 @@ export async function organize(spoken, onProgress = () => {}) {
       session.destroy()
     }
   }
-  return checkAnswers([...answers, ...extras], spoken)
+  return finish([...answers, ...extras], spoken)
 }
