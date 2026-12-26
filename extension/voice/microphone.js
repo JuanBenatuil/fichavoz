@@ -56,6 +56,7 @@ export function watchLevel(stream, onLevel) {
   }, EVERY)
   return () => {
     clearInterval(timer)
-    context.close()
+    // Se puede llamar dos veces; cerrar un contexto ya cerrado es un error.
+    if (context.state !== 'closed') context.close()
   }
 }

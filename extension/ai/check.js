@@ -228,6 +228,7 @@ const tidy = {
         '$2: $1',
       )
       .replace(/^famili\p{L}+: (?=.+: )/iu, '')
+      .replace(/^antecedentes? familiar(es)?: */i, '')
       // "Hermano operado de varicocele."
       .replace(/^(mam[aá]|pap[aá]|madre|padre|herman[oa]|abuel[oa]|t[ií][oa]|prim[oa]) (?=\p{L})/iu, '$1: '),
 }

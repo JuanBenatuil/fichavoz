@@ -268,3 +268,60 @@ test('lo que ya no toma, o "sácala", se borra entero aunque la IA solo le quite
   )
   assert.match(applyChanges(texts, dose.changes).medicamentos, /Aspirina 200/)
 })
+
+test('el nombre de la sección nunca queda pegado al dato', () => {
+  const said = 'ponle que su papá tuvo cáncer de próstata'
+  for (const part of ['Familiares', 'Antecedentes familiares', 'Antecedente familiar']) {
+    const { texts } = correct(
+      said,
+      `agregar | ${part} | Antecedentes familiares: Papá tuvo cáncer de próstata`,
+    )
+    assert.equal(texts.familiares, 'Papá tuvo cáncer de próstata', part)
+    assert.equal(texts.enfermedades, FICHA.enfermedades, part)
+  }
+})
+
+test('si el médico nombra la sección, el dato va a esa sección', () => {
+  const said = 'ponle en antecedente familiar que tiene perro fallecido'
+  for (const part of ['Familiares', 'Enfermedades', 'Antecedente familiar', 'Anamnesis']) {
+    const { texts } = correct(said, `agregar | ${part} | Perro fallecido`)
+    assert.equal(texts.familiares, 'Perro fallecido', part)
+    assert.equal(texts.enfermedades, FICHA.enfermedades, part)
+    assert.equal(texts.anamnesis, FICHA.anamnesis, part)
+  }
+})
+
+test('vale para las otras secciones que se nombran', () => {
+  const cases = [
+    ['agrega en alergias látex', 'Enfermedades', 'Látex', 'alergias'],
+    ['anota en antecedentes mórbidos asma', 'Anamnesis', 'Asma', 'enfermedades'],
+    ['en medicamentos agrega losartán', 'Tratamiento', 'Losartán', 'medicamentos'],
+    ['pon en indicaciones reposo relativo', 'Anamnesis', 'Reposo relativo', 'indicaciones'],
+  ]
+  for (const [said, part, data, id] of cases) {
+    const { changes } = correct(said, `agregar | ${part} | ${data}`)
+    assert.deepEqual(
+      changes.map((change) => [change.id, change.to]),
+      [[id, data]],
+      said,
+    )
+  }
+})
+
+test('lo de una sección que no se llena se pregunta, y lo de al lado no se arrastra', () => {
+  const work = correct(
+    'en antecedentes laborales pon que es minero',
+    'agregar | Antecedentes laborales | Es minero',
+  )
+  assert.deepEqual(work.changes, [])
+  assert.match(work.asks[0].reason, /anotas tú/)
+
+  const both = correct(
+    'agrega en alergias látex y que tome harta agua',
+    'agregar | Alergias | Látex\nagregar | Indicaciones | Tomar harta agua',
+  )
+  assert.deepEqual(
+    both.changes.map(({ id }) => id),
+    ['alergias', 'indicaciones'],
+  )
+})

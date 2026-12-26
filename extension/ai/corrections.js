@@ -39,10 +39,27 @@ const PARTS = [
   { id: 'familiares', name: 'Familiares', said: /^(familia|antecedentes familiares)/ },
   { id: 'medicamentos', name: 'Medicamentos que toma', said: /^(medicamento|remedio)/ },
 ]
-const partNamed = (name) =>
-  fold(name).startsWith('antecedentes familiares')
-    ? PARTS.find(({ id }) => id === 'familiares')
-    : PARTS.find(({ said }) => said.test(fold(name).trim()))
+/** Secciones de Philaxmed que la extensión no llena. */
+const UNFILLED = /\b(laboral(es)?|actividades|vacunas|heridas)\b/
+/** Como se le puede decir a cada parte, aunque no empiece por su nombre. */
+const OTHER_NAMES = [
+  [/\bfamiliar(es)?\b/, 'Familiares'],
+  [/quirurgic/, 'Operaciones'],
+  [/morbido/, 'Enfermedades'],
+  [/^consumo de/, 'Medicamentos que toma'],
+]
+const partNamed = (name) => {
+  const wanted = fold(name).trim()
+  if (UNFILLED.test(wanted)) return undefined
+  const other = OTHER_NAMES.find(([test]) => test.test(wanted))?.[1]
+  return PARTS.find((part) => (other ? part.name === other : part.said.test(wanted)))
+}
+
+/** El título de una sección escrito delante del dato ("Antecedentes familiares: asma") no es parte del dato. */
+const TITLE =
+  /^(motivo( de (la )?consulta)?|anamnesis|historia( familiar)?|sintomas|habitos|examen fisico|hallazgos?|diagnosticos?|hipotesis( diagnostica)?|examenes( pedidos)?|tratamiento|receta|indicaciones( generales)?|alergias?|enfermedades( y cirugias| familiares)?|antecedentes?( familiar(es)?| morbidos?| quirurgicos?| personales| laborales)?|familiar(es)?|operacion(es)?|cirugias?|(consumo de )?medicamentos( que toma)?|remedios( que toma)?)$/
+/** Estos títulos dicen la sección mejor que la columna que puso la IA. */
+const TELLING = /familia|morbido|quirurgic|laboral|alergia|medicamento|remedio|operacion|cirugia/
 const LISTS = new Set(FIELDS.filter((field) => field.list).map(({ id }) => id))
 
 const RULES = `Un médico revisa una ficha ya escrita y dicta correcciones. Tú conviertes lo que dictó en cambios, uno por línea, sin explicar nada.
@@ -139,15 +156,15 @@ export function parseChanges(answer) {
           .slice(0, 5)
       ]
     // La IA a veces repite el nombre de la parte delante del dato.
+    let part = partNamed(name)
     const [first = '', second = ''] = rest.map((cell) => {
-      const [, label, value] = cell.match(/^([^:]{4,22}): (.+)$/) ?? []
-      return (label && partNamed(label) && partNamed(label) === partNamed(name) ? value : cell).replace(
-        /\.$/,
-        '',
-      )
+      const [, label = '', value] = cell.match(/^([^:]{4,40}): (.+)$/) ?? []
+      const title = fold(label).trim()
+      const isTitle = TITLE.test(title) || (partNamed(label) && partNamed(label) === partNamed(name))
+      if (isTitle && TELLING.test(title)) part = partNamed(label)
+      return (isTitle ? value : cell).replace(/\.$/, '')
     })
     if (!kind || !first) return []
-    const part = partNamed(name)
     if (kind === 'add') return [{ kind, part, from: second ? first : '', to: second || first }]
     // "borrar | Enfermedades | Hipertensión | Papá": era del papá.
     if (kind === 'remove' && part?.id === 'enfermedades' && RELATIVE.test(fold(second)))
@@ -282,7 +299,7 @@ const COMMANDS = new Set(
   cambiar cambialo cambie corrige corregir corrija borra borrar borralo borre saca sacar sacale saque quita quitar elimina
   verdad realidad eso esto esta este aqui ahi campo parte ficha tambien ademas correcto incorrecto malo mala bien
   mal perdon creo quiero necesito favor donde deberia debe decir vez cambio sino equivocaste equivoque otra otro
-  gracias todo queda quede quedo aparece sale solamente entonces motivo consulta anamnesis examen fisico hipotesis diagnostico
+  antecedente morbido morbidos quirurgico gracias todo queda quede quedo aparece sale solamente entonces motivo consulta anamnesis examen fisico hipotesis diagnostico
   examenes tratamiento indicaciones alergias alergia alergico alergica enfermedades antecedentes familiares medicamentos
   paciente seria eran fueron tiene toma remedio porque hacer pedi pediste recete recetaste`.split(/\s+/),
 )
@@ -377,7 +394,49 @@ function isRetold(item, to, part) {
   return own[0] === theirs[0] && own.length > 1 && own.filter((word) => has(theirs, word)).length > 1
 }
 
+/** "En antecedente familiar…", "como alergia…": la sección la eligió el médico. */
+const NAMED =
+  /\b(antecedentes? (?:familiar(?:es)?|morbidos?|quirurgicos?|laboral(?:es)?))\b|\b(?:en|como) (?:el |la |los |las |sus? )?(motivo|anamnesis|examen fisico|diagnostico|hipotesis|examenes|tratamiento|indicaciones|alergias?|enfermedades(?: familiares)?|historia familiar|familiares|medicamentos|operaciones|cirugias|actividades|vacunas|heridas tratadas)\b/g
+const PHRASE =
+  /(?<=[.;?!])\s+| y que |(?:,| y) (?=(?:tambi[eé]n |adem[aá]s )?(?:ponle|pon|agrega\w*|anota\w*)\b)/
+
+/** La sección que se nombró junto a ese dato, si fue una sola. */
+function sectionSaid(said, text) {
+  const wanted = contentOf(text)
+  const [best] = said
+    .flatMap((line) => line.split(PHRASE))
+    .map((phrase) => {
+      const own = words(phrase)
+      return { phrase, share: wanted.filter((word) => has(own, word)).length / Math.max(1, wanted.length) }
+    })
+    .sort((a, b) => b.share - a.share)
+  if (!best || best.share < 0.5) return null
+  const names = [...fold(best.phrase).matchAll(NAMED)].map(([, long, short]) => long ?? short)
+  return names.length === 1 ? { name: names[0], phrase: best.phrase } : null
+}
+
+/**
+ * Lo que se agrega va donde dijo el médico. Si junto a esa sección se dictaron varios datos, no se sabe cuáles
+ * eran de ella: se pregunta.
+ */
+function obeySections(changes, said) {
+  const found = changes.map((change) =>
+    change.kind === 'add' && !isNegative(change.to) ? sectionSaid(said, change.to) : null,
+  )
+  return changes.map((change, index) => {
+    const section = found[index]
+    if (!section) return change
+    const part = partNamed(section.name)
+    if (!part) return { ...change, part, doubt: REASONS.unfilled(section.name) }
+    if (part === change.part) return { ...change, isNamed: true }
+    const isShared = found.filter((other) => other?.phrase === section.phrase).length > 1
+    return { ...change, part, isNamed: true, ...(isShared && { doubt: REASONS.named(part.name) }) }
+  })
+}
+
 const REASONS = {
+  unfilled: (name) => `Dijiste “${name}”, que anotas tú. Esto iría en la anamnesis`,
+  named: (name) => `Nombraste ${name}. ¿Va ahí?`,
   unheard: 'No lo oí en lo que dictaste',
   unclear: 'No sé bien a qué parte de la ficha te refieres',
   unasked: 'No estoy seguro de que lo hayas pedido',
@@ -428,16 +487,21 @@ export function checkChanges(answer, texts, { said, heard }) {
   )
   const isAsked = (item) => asked.some((change) => change.kind !== 'add' && findItem(items, change) === item)
   const parsed = [
-    ...asked,
+    ...obeySections(asked, said),
     ...out
       .filter((item) => !isAsked(item))
       .map((item) => ({ kind: 'remove', part: partOf(item), from: item.text, to: '' })),
   ]
 
-  for (const { kind: wanted, part: named, from, to: answered } of parsed) {
+  for (const { kind: wanted, part: named, from, to: answered, isNamed, doubt } of parsed) {
     let kind = wanted
     const to = kind === 'add' ? withoutRelative(answered, spoken) : answered
-    const part = kind !== 'add' ? named : isAllergyTo(to, said) ? partNamed('Alergias') : rightPart(named, to)
+    const part =
+      kind !== 'add' || isNamed || doubt
+        ? named
+        : isAllergyTo(to, said)
+          ? partNamed('Alergias')
+          : rightPart(named, to)
     // "Próstata aumentada, con un nódulo" no se suma a "Próstata aumentada, sin nódulos": la reemplaza.
     const retold = kind === 'add' && items.find((item) => isRetold(item, to, part))
     if (retold) kind = 'replace'
@@ -452,7 +516,8 @@ export function checkChanges(answer, texts, { said, heard }) {
       kind = 'add'
     }
     if (kind === 'add' && !part) {
-      asks.push({ kind, id: 'anamnesis', prefix: '', from: '', to: capital(to), reason: REASONS.unclear })
+      const reason = doubt ?? REASONS.unclear
+      asks.push({ kind, id: 'anamnesis', prefix: '', from: '', to: capital(to), reason })
       continue
     }
     let { id, prefix = '' } = item ?? part
@@ -460,7 +525,7 @@ export function checkChanges(answer, texts, { said, heard }) {
     if (item && id === 'alergias' && /\btoler/.test(fold(to)) && !/\b(no|mal)\b/.test(fold(to)))
       kind = 'remove'
     let text = kind === 'add' ? onlySaid(to) : kind === 'remove' ? '' : to
-    let reason = null
+    let reason = doubt ?? null
     // "Metformina de 850" → "Metformina suspendida", y pidió sacarla. "De 100" en vez de "de 50" sí es un cambio.
     const isNews = (word) => (isNumber(word) || isSerious(word)) && !words(item.text).includes(word)
     if (kind === 'replace' && out.includes(item) && !words(text).some(isNews)) [kind, text] = ['remove', '']
