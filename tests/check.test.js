@@ -334,6 +334,7 @@ test('junta el remedio que la voz partió, y si quedó lejos lo confirma el méd
 
 test('no deja una indicación con el sentido contrario', () => {
   rejects('indicaciones', 'Más líquido después de las 7', talk('correcciones'))
+  rejects('indicaciones', 'Evitar tomar líquido después de las 7', talk('correcciones'))
   rejects('indicaciones', 'Darse líquido después de las 7', talk('correcciones'))
   accepts('indicaciones', 'Menos líquido después de las 7', talk('correcciones'))
 })

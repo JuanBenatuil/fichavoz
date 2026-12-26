@@ -262,12 +262,12 @@ const OPPOSITES = [
 const isInverted = (text, talk, sources) => {
   const plain = (line) => fold(line).replace(/\bmas o menos\b|\bno mas\b/g, '')
   const said = sources.map((index) => plain(talk.lines[index])).join(' ')
-  // "Tome menos líquido" no es "tomar líquido".
+  // "Tome menos líquido" no es "tomar líquido" ni "no tomar".
   const less = said.match(/\bmenos (\p{L}{3,})/u)?.[1]
   if (
     less &&
     words(text).some((word) => sameWord(word, less)) &&
-    !/\b(menos|no|sin|evit\w+|poc[oa]s?|reduc\w+|disminu\w+|limit\w+|restring\w+)\b/.test(fold(text))
+    !/\b(menos|poc[oa]s?|reduc\w+|disminu\w+|limit\w+|restring\w+)\b/.test(fold(text))
   )
     return true
   return OPPOSITES.flatMap(([a, b]) => [
@@ -479,7 +479,7 @@ export function checkAnswers(answers, lines) {
       if (!written || (id === 'anamnesis' && /^(ya )?(no|sí|si|eso|nada)$/i.test(written))) continue
       const text = written[0].toUpperCase() + written.slice(1)
       if (/^examen/i.test(prefix) && (!hasFinding(text) || /\bcalculos?\b/.test(fold(text)))) continue
-      if (id === 'tratamiento' && EXPLORED.test(fold(text))) continue
+      if (id === 'tratamiento' && (EXPLORED.test(fold(text)) || SYMPTOM.test(words(text)[0]))) continue
       const key = contentOf(text).join(' ') || fold(text)
       const others = seen.get(key) ?? []
       // Repetido en el mismo campo, o un remedio que además aparece como indicación.
