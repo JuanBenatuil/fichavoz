@@ -33,7 +33,8 @@ const SORRY =
   /(?<!\p{L})(m[aá]s bien|mejor dicho|en (?:realidad|verdad)|me equivoqu[eé]|me equivoco|me confund[ií]|qu[eé] digo|qui(?:se|ero) decir|al rev[eé]s|no es cierto|ahora que me acuerdo|yo dir[ií]a|pero (?:mejor|era|eran|es|son|fue))(?!\p{L})/giu
 const WEAK = /^(no|ay|uy|mejor|dicho|que|sabes?|bueno|me|al|o|sea)$/
 /** Palabras que pueden quedar entre la corrección y el dato nuevo. */
-const LINK = /^(que|en|el|la|los|las|al|a|de|del|por|como|unos|unas|cada|con|mi|su|son|es|fue|era|hace)$/
+const LINK =
+  /^(que|en|el|la|los|las|al|a|de|del|por|como|unos|unas|cada|con|mi|su|son|es|fue|era|hace|desde|hasta)$/
 
 /** El dato que empieza en `at`: de qué tipo es, cuánto vale y cuántas palabras ocupa. */
 function itemAt(tokens, at) {
@@ -316,6 +317,21 @@ const othersAnswer = (line = '') => (/^(a|de|al|del) /i.test(line) && line.split
 
 const EXAM_CANCELLED =
   /(?:(?:el|la|un|una) )?(\p{L}{3,})(?: también)? no(?: sabes? qu[eé] (?:el|la) \1 no)?(?: (?:todav[ií]a|por ahora|a[uú]n|mejor)(?: no)?)(?!\p{L})/giu
+/** "La resonancia no hace falta", "no necesitas un escáner": nombrarlo para descartarlo no es pedirlo. */
+const NEEDLESS =
+  '(?:hace(?:n)? falta|(?:es|son|ser[ií]a) necesari[oa]s?|se necesita|corresponde|vale la pena|se justifica|l[oa]s? (?:vamos a|voy a|necesit\\p{L}+|haremos|pediremos)(?: \\p{L}+)?)'
+const NEED =
+  '(?:hace falta|es necesari[oa]|necesit\\p{L}+|se necesita|vamos a (?:pedir|hacer)|(?:te |le )?voy a (?:pedir|hacer))'
+const UNNEEDED = [
+  new RegExp(
+    `(?:(?:el|la|un|una) )?(\\p{L}{3,})(?: (?!no |y )\\p{L}+){0,3},? (?:creo que )?no ${NEEDLESS}(?!\\p{L})(?: (?:por ahora|todav[ií]a))?`,
+    'giu',
+  ),
+  new RegExp(
+    `(?<!\\p{L})no ${NEED} (?:hacer |pedir |hacerse |hacerte )?(?:el|la|un|una|ning[uú]n|ninguna)? ?(\\p{L}{3,})(?: de \\p{L}+)?`,
+    'giu',
+  ),
+]
 const DRUG_CANCELLED = /(\p{L}{5,})(?: de \d+)? no (?:mejor|perd[oó]n) no(?!\p{L})/giu
 
 /** "El escáner por ahora no", "la finasterida la vemos más adelante". */
@@ -340,10 +356,12 @@ function dropCancelled(lines) {
       .replace(POSTPONED[0], (all, name) => (EXAMS.test(fold(name)) || drugsIn(name).length ? '' : all))
       .replace(POSTPONED[1], (all, name) => (EXAMS.test(fold(name)) || drugsIn(name).length ? '' : all))
       .replace(REPLACED, (all, name) => (drugsIn(name).length ? '' : all))
+      .replace(UNNEEDED[0], (all, name) => (EXAMS.test(fold(all)) || drugsIn(name).length ? '' : all))
+      .replace(UNNEEDED[1], (all, name) => (EXAMS.test(fold(name)) || drugsIn(name).length ? '' : all))
       .replace(OTHER_PROBLEM, '')
       .replace(DRUG_CANCELLED, (all, name) => (drugsIn(name).length ? '' : all))
       .replace(
-        /(\p{L}{5,})(?: de \d+)? (?:no )?(?:es[ae] )?me l[oa] (?:cambiaron|quitaron|suspendieron)(?!\p{L})/iu,
+        /(\p{L}{5,})(?: de \d+)? (?:no )?(?:es[ae] )?me l[oa] (?:cambiaron|quitaron|suspendieron|sacaron|retiraron)(?!\p{L})/iu,
         (all, name) => (drugsIn(name).length ? '' : all),
       ),
   )
@@ -434,6 +452,15 @@ const clean = (line) =>
     .replace(/^(?:perd[oó]n|digo|mentira|miento) (?=en |por |de |la |el |una |\d)/i, '')
     // "Izquierdo, era el izquierdo."
     .replace(/(?<!\p{L})(\p{L}{4,}) era (?:el|la) \1(?!\p{L})/giu, '$1')
+    // "Después de las comidas, no, mejor solo en la noche."
+    .replace(
+      / (?:despu[eé]s de|antes de|con|en|al|a la) [^,.]{3,30},? no,? (?:perd[oó]n,? )?mejor (?=(?:s[oó]lo )?(?:en|al|a la|con|despu[eé]s|antes) )/giu,
+      ' ',
+    )
+    // "En la cabeza… no, en la cola." Sin la coma después del "no" quiere decir otra cosa.
+    .replace(/ (en|de|con|por|a) (?:el|la|los|las) [^,.…]{3,25}[,.…]+ no, (?=\1 (?:el|la|los|las) )/giu, ' ')
+    // "Cada 12. horas": el número venía de otra frase.
+    .replace(/(\d)[.,] (?=(?:horas|d[ií]as|semanas|mes(?:es)?|años|veces)(?!\p{L}))/giu, '$1 ')
     .replace(/ {2,}/g, ' ')
     .trim()
 

@@ -1,0 +1,99 @@
+body {
+  background: var(--bg);
+}
+main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+h1 {
+  font-size: 22px;
+  color: var(--navy);
+}
+.folder,
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.folder p {
+  flex: 1 1 320px;
+}
+.folder.is-warn p {
+  color: var(--warn-text);
+}
+.filters input,
+.filters select {
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+}
+.filters input {
+  flex: 1 1 240px;
+}
+#empty {
+  margin-top: 24px;
+  color: var(--muted);
+}
+#list {
+  margin-top: 16px;
+}
+.entry {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  padding: 0 14px;
+}
+.entry:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.entry summary {
+  display: flex;
+  gap: 16px;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.entry summary b {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.entry summary span {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.entry h2 {
+  font-size: 14px;
+  color: var(--navy);
+  margin: 12px 0 4px;
+}
+.entry dt {
+  font-weight: 700;
+  margin-top: 8px;
+}
+.entry dt small {
+  font-weight: 400;
+  color: var(--muted);
+}
+.entry dd {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.entry__lines p {
+  overflow-wrap: anywhere;
+}
+.entry__old summary {
+  color: var(--muted);
+}
+.entry__actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 0;
+}

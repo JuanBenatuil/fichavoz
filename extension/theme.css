@@ -22,8 +22,8 @@
   --warn-text: #7a4100;
   --warn-border: #f3d19c;
   --danger: #b42318;
+  --danger-hover: #8f1b12;
   --success-text: #0a6b4f;
-  --rec: #e2483a;
   --radius-control: 4px;
 }
 
@@ -44,6 +44,7 @@ body {
 }
 body,
 h1,
+h2,
 p,
 dl,
 dd {

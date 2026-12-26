@@ -3,6 +3,7 @@
  * Si el equipo no puede, avisa y no escucha: nunca recurre al servicio en la nube.
  */
 import { HINTS } from '../ai/vocabulary.js'
+import { closeMicrophone } from './microphone.js'
 
 const LANGS = ['es-CL', 'es-419', 'es-US', 'es-MX', 'es-ES']
 /** De mejor a peor; lo que ofrece Chrome depende del computador. */
@@ -45,10 +46,10 @@ const MAX_QUICK_ENDS = 5
 
 /**
  * Empieza a escuchar y sigue hasta `stop()`. Chrome corta solo tras un silencio largo, así que se reanuda.
- * @param {{ lang: string, quality: string, onInterim(text: string): void, onFinal(text: string): void,
+ * @param {{ lang: string, quality: string, stream: MediaStream, chosen: boolean, onInterim(text: string): void, onFinal(text: string): void,
  *   onStop(error: string | null): void }} options
  */
-export function startRecorder({ lang, quality, onInterim, onFinal, onStop }) {
+export function startRecorder({ lang, quality, stream, chosen, onInterim, onFinal, onStop }) {
   let wanted = true
   let error = null
   let quickEnds = 0
@@ -100,9 +101,14 @@ export function startRecorder({ lang, quality, onInterim, onFinal, onStop }) {
         wanted = false
       }
       if (wanted) listen()
-      else onStop(error)
+      else {
+        closeMicrophone(stream)
+        onStop(error)
+      }
     }
-    recognition.start()
+    // Chrome escucha el micrófono del computador; el que eligió el médico hay que pasárselo.
+    if (chosen) recognition.start(stream.getAudioTracks()[0])
+    else recognition.start()
   }
 
   listen()

@@ -18,10 +18,13 @@ conviene usarla con pacientes reales.
 - **Corrige lo mal oído.** “Nasofiroscopia” pasa a ser nasofibroscopía. Un remedio que no reconoce no se escribe: propone el más parecido y pide confirmarlo.
 - **Conoce el vocabulario.** Las dos voces reciben una lista de remedios, diagnósticos y exámenes de urología y otorrino, para inclinarse hacia esas palabras.
 - **Llena también las listas.** Alergias, enfermedades, antecedentes familiares y medicamentos se agregan sin repetir lo que ya estaba.
-- **Muestra de dónde salió.** Bajo cada campo está la frase original, y en la conversación se destaca lo que no quedó en ningún campo.
+- **Pregunta lo que no entendió.** Las dudas salen arriba del panel, como “¿Dijiste “amoxicilina” o “amoxisilna”?”, y se responden, se corrigen o se descartan ahí mismo.
+- **Muestra de dónde salió.** Con un botón se ve la frase original bajo cada campo, y en la conversación se destaca lo que no quedó en ningún campo.
 - **Muestra la prueba completa.** Un botón copia una sola imagen, o un texto, con los campos, las dudas y la conversación. Queda en el portapapeles del computador.
 - **Transcribe en el equipo.** Tiene dos voces, y ninguna envía el audio. La precisa pone comas y signos de pregunta, y se descarga una sola vez con un botón (660 MB). Mientras no esté, usa el reconocimiento local de Chrome. Si el computador no puede con ninguna, lo dice y no escucha.
-- **Escribe al terminar de grabar.** Quien prefiera revisar antes puede desmarcar esa opción y pasar el borrador con un botón.
+- **Deja elegir y probar el micrófono.** En Ajustes, la prueba escucha una frase y muestra lo que entendió. Al grabar se ve el volumen, y avisa si no llega sonido.
+- **Guarda lo conversado.** La transcripción y lo escrito quedan 12 meses, solo texto, en una carpeta que se elige en “Historial de transcripciones”, con una versión nueva cada vez que se vuelve a ordenar. Se ven por fecha o por paciente, y se pueden borrar. Si esa carpeta está dentro de OneDrive o Google Drive, se respalda sola en esa cuenta. Son datos de salud: conviene avisar al paciente.
+- **Escribe al terminar de grabar.** Quien prefiera revisar antes puede desmarcar esa opción en Ajustes y pasar el borrador con un botón.
 - **Funciona sin internet.** El borrador queda guardado en el computador hasta que se borra, y se pasa a la ficha cuando esta vuelva a cargar.
 
 ## Cómo evita errores
@@ -47,7 +50,7 @@ cuadros empatan, no escribe. Los rótulos están en [`extension/fields.js`](exte
 2. Abre `chrome://extensions` y activa **Modo de desarrollador**, arriba a la derecha.
 3. Aprieta **Cargar descomprimida** y elige la carpeta `FichaVoz` (la que contiene `manifest.json`).
 
-Para actualizar, reemplaza el contenido de esa carpeta y aprieta **Recargar la extensión** en el panel, dentro de “Comprobar que todo funciona”. Necesita Chrome 150 o posterior.
+Para actualizar, reemplaza el contenido de esa carpeta y aprieta **Recargar la extensión** en Ajustes, dentro del panel. Necesita Chrome 150 o posterior.
 
 ## La voz precisa
 

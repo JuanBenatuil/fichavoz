@@ -7,9 +7,19 @@ body {
 
 /* De quién es la ficha: lo único que no se puede confundir. */
 .chart {
-  padding: 14px 16px;
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 8px 12px 16px;
   background: var(--navy);
   color: #fff;
+}
+.chart__name {
+  flex: 1;
+  min-width: 0;
 }
 .chart__title {
   overflow: hidden;
@@ -22,6 +32,45 @@ body {
 .chart__detail {
   color: var(--nav-text);
   font-size: 13px;
+}
+.chart__settings {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--nav-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chart__settings:hover:enabled {
+  color: #fff;
+}
+.chart__settings:disabled {
+  visibility: hidden;
+}
+.chart__settings:focus-visible {
+  outline-color: #fff;
+}
+
+.link {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--primary-hover);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.visit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
 }
 
 .notice {
@@ -37,79 +86,33 @@ body {
   gap: 8px;
   margin-top: 10px;
 }
-
 .offer {
   padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
+  background: var(--primary-soft);
   font-size: 13px;
 }
 .offer .button {
   margin-top: 10px;
 }
-
-.voice {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-.voice__live {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: flex-end;
-  max-height: 60px;
-  overflow: hidden;
+.advice {
+  padding: 16px 16px 8px;
   color: var(--muted);
-  font-size: 13px;
-}
-.voice__live.is-speech {
-  color: var(--text);
-  font-size: 14px;
-}
-.voice__live.is-error {
-  max-height: none;
-  color: var(--danger);
-}
-.button--record {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-}
-.button--record svg {
-  width: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-width: 2;
-}
-.is-recording .button--record {
-  border-color: var(--rec);
-  color: var(--danger);
-}
-.is-recording .button--record rect {
-  fill: var(--rec);
-  stroke: var(--rec);
 }
 
+/* El borrador se lee como una ficha: la caja del campo aparece al apuntarlo. */
 .fields {
-  flex: 1;
+  padding: 4px 16px;
 }
 .field {
-  padding: 8px 16px 10px;
-  border-bottom: 1px solid var(--border);
+  padding: 8px 0;
+}
+.field + .field {
+  border-top: 1px solid var(--border);
 }
 .field__head {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  min-height: 24px;
 }
 .field__name {
   flex: none;
@@ -127,51 +130,72 @@ body {
 .field__state.is-warn {
   color: var(--warn-text);
 }
-.field__copy {
-  padding: 2px 0;
-  border: 0;
-  background: none;
-  color: var(--primary-hover);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: underline;
-  cursor: pointer;
-}
 .field__text {
   display: block;
-  width: 100%;
-  min-height: 38px;
-  max-height: 220px;
-  margin-top: 4px;
-  padding: 8px 10px;
-  border: 1px solid var(--field-border);
+  width: calc(100% + 16px);
+  max-height: 260px;
+  margin: 0 -8px;
+  padding: 4px 7px;
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--surface);
+  background: none;
   color: inherit;
   font: inherit;
+  font-size: 15px;
   field-sizing: content;
   resize: none;
 }
+.field__text::placeholder {
+  color: var(--muted);
+  font-size: 13px;
+}
+.field__text:hover {
+  border-color: var(--field-border);
+}
+.field__text:focus {
+  border-color: var(--primary);
+  outline: 1px solid var(--primary);
+}
+/* Sin datos ocupa una línea: así caben todos y se ve de un vistazo qué falta conversar. */
+.field.is-empty {
+  display: grid;
+  grid-template-columns: auto minmax(90px, 1fr);
+  align-items: baseline;
+  column-gap: 12px;
+  padding: 3px 0;
+}
+.is-empty .field__name {
+  font-weight: 400;
+}
+.is-empty .field__text {
+  width: calc(100% + 8px);
+  margin-left: 0;
+}
+.is-empty .field__text:not(:focus)::placeholder {
+  text-align: right;
+}
+.is-empty .field__notes {
+  grid-column: 1 / -1;
+}
 
-/* El borrador para leer: el mismo listado, sin cajas ni controles. */
 .field__read {
   display: none;
-  margin-top: 2px;
+  margin: 2px 0;
   font-size: 15px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.field__read.is-empty {
-  color: var(--muted);
-  font-size: 13px;
-}
 .is-reviewing .field__read {
   display: block;
 }
-.is-reviewing :is(.voice, .offer, .help, .field__text, .actions__auto, .actions__row--edit),
-body:not(.is-reviewing) .actions__row--review {
+.is-reviewing :is(.field__text, .field.is-blank),
+.is-reviewing .is-empty .field__read {
   display: none;
+}
+.blank {
+  padding: 8px 16px 12px;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 /* De dónde salió el dato: para comparar, no para leer primero. */
@@ -180,34 +204,90 @@ body:not(.is-reviewing) .actions__row--review {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-p.field__source,
-.field__doubt {
-  margin-top: 6px;
-}
-.field__doubt {
-  padding: 8px 10px;
-  border-radius: var(--radius-control);
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.field__add {
-  display: block;
-  margin-top: 6px;
+.visit:not(.shows-sources) .field__source {
+  display: none;
 }
 
-.field__doubt .field__source {
+/* Lo único que pide respuesta va arriba de todo. */
+.doubts {
+  padding: 12px 16px 16px;
+  border-bottom: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+}
+.doubts h2 {
+  color: var(--warn-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.doubts__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doubt {
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+}
+.doubt + .doubt {
+  margin-top: 12px;
+  border-top: 1px solid var(--warn-border);
+}
+.doubt__ask {
+  font-size: 15px;
+  font-weight: 600;
+}
+.doubt__why,
+.doubt__done {
+  margin-top: 2px;
+  color: var(--warn-text);
+  font-size: 13px;
+}
+.doubt__row,
+.doubt__edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.doubt__row .button:first-child {
+  flex: 1;
+}
+/* Dos lecturas de lo mismo: una bajo la otra se comparan mejor. */
+.doubt__row--options .button {
+  flex: 1 1 40%;
+}
+.doubt__row--options .button:nth-child(-n + 2) {
+  flex-basis: 100%;
+  padding-block: 8px;
+  text-align: left;
+}
+.doubt__input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
   color: inherit;
+  font: inherit;
+}
+.doubt > .link {
+  margin-top: 8px;
+}
+/* Con algo por confirmar, el aviso de revisar no compite. */
+.has-doubts #review {
+  border-color: var(--border);
+  background: none;
+  color: var(--muted);
 }
 
 .talk {
   padding: 0 16px;
-  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
 }
 .talk summary {
   padding: 12px 0;
-  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -228,103 +308,275 @@ p.field__source,
   padding-inline: 6px;
   background: var(--primary-soft);
 }
-
-.report {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-}
-.report__text {
-  color: var(--muted);
-  font-size: 13px;
-}
-.report__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-/* Mientras se conversa solo importa que está escuchando. */
-:is(.is-recording, .is-organizing) :is(.fields, .offer, .help) {
-  display: none;
-}
-.is-recording .talk {
-  flex: 1;
-}
-
-.help {
-  padding: 0 16px;
-  border-bottom: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 13px;
-}
-.help summary {
+.link--quiet {
+  align-self: flex-start;
+  margin: 0 16px;
   padding: 12px 0;
-  color: var(--text);
-  font-weight: 600;
-  cursor: pointer;
+  color: var(--muted);
 }
-.help > :not(summary) {
-  margin-bottom: 12px;
-}
-.help b {
-  color: var(--text);
-  font-weight: 600;
-}
-.help__example {
-  padding-left: 10px;
-  border-left: 3px solid var(--border);
-}
-.checks {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 14px;
-}
-.checks dt {
-  color: var(--text);
-}
-.checks .is-ok {
-  color: var(--success-text);
-}
-.checks .is-warn {
-  color: var(--warn-text);
+.link--clear:hover {
+  color: var(--danger);
 }
 
-.actions {
-  margin-top: auto;
+/* Lo que se aprieta queda siempre en el mismo lugar. */
+.dock {
   position: sticky;
   bottom: 0;
   padding: 12px 16px;
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
-.actions__outcome {
+.dock > p:empty {
+  display: none;
+}
+.dock__sound {
+  display: none;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.meter {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+}
+.dock__clock {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dock__progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-bottom: 8px;
+  border: 0;
+  border-radius: 0;
+  background: var(--border);
+  appearance: none;
+}
+.dock__progress::-webkit-progress-bar {
+  background: var(--border);
+}
+.dock__progress::-webkit-progress-value {
+  background: var(--primary);
+}
+.dock__live {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 60px;
+  margin-bottom: 10px;
+  overflow: hidden;
+  color: var(--muted);
+}
+.dock__live.is-speech {
+  color: var(--text);
+}
+.dock__live:is(.is-error, .is-warn) {
+  max-height: none;
+  color: var(--danger);
+}
+.dock__live.is-warn {
+  color: var(--warn-text);
+}
+.dock__text {
+  margin-bottom: 10px;
   font-size: 13px;
 }
-.actions__outcome:not(:empty) {
-  margin-bottom: 10px;
+.dock__row {
+  display: flex;
+  gap: 8px;
 }
-.actions__auto {
+.dock .button--primary,
+#reviewed {
+  flex: 1;
+}
+.dock__mic {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.dock__mic-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dock__mic .link {
+  flex: none;
+}
+
+.button--record {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.button--record svg {
+  width: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 2;
+}
+.when-recording {
+  display: none;
+  fill: currentColor;
+}
+.is-recording .when-recording {
+  display: block;
+}
+.is-recording .when-idle {
+  display: none;
+}
+.is-recording .button--record {
+  flex: 1;
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+.is-recording .button--record:hover {
+  background: var(--danger-hover);
+}
+
+/* Cada momento muestra solo lo suyo. */
+body:not(.is-blank-draft) :is(.advice, .offer),
+.is-reviewing :is(.dock__row--edit, .dock__mic, .link--clear),
+body:not(.is-reviewing) .dock__row--review,
+:is(.is-recording, .is-organizing) :is(.fields, .doubts, .blank, .offer, .advice, .link--quiet, .dock__mic),
+:is(.is-recording, .is-organizing) .talk summary {
+  display: none;
+}
+.is-organizing .dock__row--edit {
+  display: none;
+}
+.is-recording .dock__sound {
+  display: flex;
+}
+:is(.is-recording, .is-organizing) .talk {
+  padding-top: 12px;
+  border-top: 0;
+}
+.is-recording .talk__lines p:last-child {
+  font-size: 15px;
+}
+
+.is-settings :is(.chart, .visit, .dock) {
+  display: none;
+}
+.settings__head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.settings__head h1 {
+  font-size: 20px;
+  font-weight: 600;
+  outline: none;
+}
+.group {
+  padding: 16px;
+}
+.group + .group {
+  border-top: 1px solid var(--border);
+}
+.group h2 {
+  margin-bottom: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.group__label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.group__text {
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.group__text.is-ok {
+  color: var(--success-text);
+}
+.group__text.is-warn {
+  color: var(--warn-text);
+}
+.group__text:empty,
+.group__done:empty {
+  display: none;
+}
+.group__done {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.group__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#report {
+  margin-top: 16px;
+}
+.group .meter {
+  margin: 12px 0 8px;
+}
+.select {
+  width: 100%;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.check {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 24px;
-  margin-bottom: 10px;
-  font-size: 13px;
+  min-height: 32px;
   cursor: pointer;
 }
-.actions__auto input {
-  width: 16px;
-  height: 16px;
+.check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
   margin: 0;
   accent-color: var(--primary);
 }
-.actions__row {
-  display: flex;
-  gap: 8px;
+.checks {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  font-size: 13px;
 }
-.actions .button--primary {
-  flex: 1;
+.checks + .check {
+  margin-top: 10px;
+}
+.checks dt {
+  color: var(--muted);
+}
+.checks .is-ok {
+  color: var(--success-text);
+}
+.checks .is-warn {
+  color: var(--warn-text);
 }
 
 @media (prefers-reduced-motion: reduce) {

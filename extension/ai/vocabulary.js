@@ -54,7 +54,8 @@ export const OTHER_TERMS =
   inguinal umbilical posicional polaquiuria nicturia disuria tenesmo multiparamétrica gleason foley nasofibroscopía fibroscopía videonistagmografía audiometría impedanciometría timpanometría
   polisomnografía radiografía tomografía ecografía hemograma septoplastía turbinoplastía amigdalectomía
   adenoidectomía timpanoplastía nistagmo epley fonoaudiólogo fonoaudióloga kinesiólogo audífonos tímpano tímpanos amígdalas
-  adenoides cornetes tabique mucosa conducto laringe faringe`.split(/\s+/)
+  adenoides cornetes tabique mucosa conducto laringe faringe ecotomografía ecocardiograma videolaringoscopía
+  uretrocistografía clamidia gonorrea leucocitos nitritos`.split(/\s+/)
 
 /** Palabras de cualquier consulta que, sueltas o al empezar, se confunden con otras. */
 export const COMMON =
@@ -160,6 +161,14 @@ export const MISHEARD = [
   [/gl[ei]+[sz]+[oa]n/, 'Gleason'],
   [/movit[eé]/, 'vomité'],
   [/se(?= vomita (?:mucho|mas|más))/, 'si'],
+  [/(?<=pcr,? )(?:m?orina|norina|(?:en )?la orina)/, 'en orina'],
+  [/paraclamidia/, 'para clamidia'],
+  [/[bv]e?dr?[rl]e?l|vdlr/, 'VDRL'],
+  [/ulfas?|(?<=a las )(?:sur[fp]as?|u[lr]pas?)/, 'sulfas'],
+  [/calzoncill/, 'calzoncillo'],
+  [/no seas(?=[^\p{L}]*$)/, 'náuseas'],
+  [/(l[oa]|te) quiero ver(?= (?:en|dentro))/, '$1 veo'],
+  [/quiero ver(l[oa]|te)(?= (?:en|dentro))/, 'veo'],
   [/mecho/, ''],
   [/like(?= )/, ''],
 ].map(([pattern, meant]) => [new RegExp(`(?<!\\p{L})(?:${pattern.source})(?!\\p{L})`, 'giu'), meant])
@@ -170,4 +179,4 @@ export const CHRONIC =
 
 /** Nombres de exámenes, sobre texto sin tildes. */
 export const EXAMS =
-  /radiograf|escaner|\btac\b|resonancia|tomograf|ecograf|audiometr|impedanci|timpanometr|polisomno|poligraf|hemograma|examen|orina completa|^orina$|cultivo|\bpsa\b|antigeno|uroflujo|cistoscop|espermiogram|\w+tac\b|creatinina|urodinam|residuo|uretrocist|cistografia|densitometr|cintigra|biopsia|endoscop|fibroscop|electro|\binr\b|glicemia|prick|\btest\b|perfil|nistagmo|\bvhit\b|potencial/
+  /radiograf|escaner|\btac\b|resonancia|tomograf|ecograf|audiometr|impedanci|timpanometr|polisomno|poligraf|hemograma|examen|orina completa|^orina$|cultivo|\bpsa\b|antigeno|uroflujo|cistoscop|espermiogram|\w+tac\b|creatinina|urodinam|residuo|uretrocist|cistografia|densitometr|cintigra|biopsia|endoscop|fibroscop|electro|\binr\b|glicemia|prick|\bpcr\b|proteina c|\bvih\b|\bvdrl\b|\btsh\b|\bt4\b|hepatitis|clamidia|gonorrea|citologia|coagulacion|electrolitos|espirometr|mamograf|holter|ferritina|\btest\b|perfil|nistagmo|\bvhit\b|potencial/
