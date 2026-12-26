@@ -25,7 +25,7 @@
       </div>
     </section>
 
-    <section class="voice" aria-label="Dictado">
+    <section class="voice" aria-label="Grabación">
       <button id="record" class="button button--record" type="button" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="9" y="3" width="6" height="11" rx="3" />
@@ -38,16 +38,25 @@
 
     <main id="fields" class="fields"></main>
 
+    <details id="talk" class="talk" hidden>
+      <summary>Conversación</summary>
+      <p id="talk-legend" class="talk__legend" hidden>Destacado: lo que no quedó en ningún campo.</p>
+      <div id="talk-lines" class="talk__lines"></div>
+    </details>
+
     <details class="help">
-      <summary>Cómo se dicta</summary>
-      <p>Di el nombre del campo y sigue hablando. También puedes hacer clic en un campo para dictar ahí.</p>
-      <p class="help__example">
-        “<b>Motivo de consulta</b> dolor de oído. <b>Anamnesis</b> hace tres días, sin fiebre.
-        <b>Diagnóstico</b> otitis externa. <b>Tratamiento</b> gotas por siete días.”
+      <summary>Cómo se usa</summary>
+      <p>
+        Aprieta Grabar y conversa normal con el paciente. Al detener, la IA de este computador reparte lo que
+        se dijo en los campos. Tarda cerca de medio minuto.
       </p>
       <p>
-        Otras palabras que cambian de campo: <b>exámenes</b> e <b>indicaciones</b>. Dilas al empezar una frase
-        o con “campo” antes: “campo exámenes”. Para saltar de línea, di “punto aparte”.
+        Ayuda decir en voz alta lo que ves al examinar, el diagnóstico y las indicaciones: lo que no se dice
+        no queda.
+      </p>
+      <p>
+        La IA se equivoca. Lo que no calza con la conversación no se escribe y aparece como duda, pero
+        <b>igual hay que revisar todo</b>.
       </p>
     </details>
 
@@ -60,6 +69,8 @@
         <dd id="check-mic"></dd>
         <dt>Voz en español</dt>
         <dd id="check-voice"></dd>
+        <dt>IA que ordena</dt>
+        <dd id="check-ai"></dd>
       </dl>
       <p>
         Si un campo no se llena, copia el diagnóstico y envíalo. Lleva los rótulos de la ficha, nunca lo
@@ -85,6 +96,9 @@
       <div class="actions__row actions__row--edit">
         <button id="clear" class="button" type="button">Borrar borrador</button>
         <button id="fill" class="button button--primary" type="button">Rellenar la ficha</button>
+        <button id="organize" class="button button--primary" type="button" hidden>
+          Ordenar la conversación
+        </button>
       </div>
     </footer>
 
@@ -97,6 +111,7 @@
         </div>
         <textarea class="field__text" rows="1" maxlength="8000"></textarea>
         <p class="field__read"></p>
+        <div class="field__notes"></div>
       </section>
     </template>
   </body>

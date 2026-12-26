@@ -9,7 +9,11 @@ const check = (id, answer, lines, kind, prefix = '') =>
 const doubts = (field) => field.doubts.map((doubt) => doubt.text)
 
 test('escribe lo que se dijo, con puntos, y guarda de qué frase salió', () => {
-  const field = check('anamnesis', 'nariz tapada hace dos semanas\n- fiebre un día, 38 y medio', talk('sinusitis'))
+  const field = check(
+    'anamnesis',
+    'nariz tapada hace dos semanas\n- fiebre un día, 38 y medio',
+    talk('sinusitis'),
+  )
   assert.equal(field.text, 'Nariz tapada hace dos semanas. Fiebre un día, 38 y medio.')
   assert.deepEqual(field.sources, [1, 2, 3])
   assert.deepEqual(field.doubts, [])
@@ -43,8 +47,16 @@ test('no escribe palabras ni números inventados', () => {
     assert.deepEqual(doubts(check('x', text, talk('ronquidos'))), [text])
 })
 
+test('de una lista a medias inventada, salva lo que sí se dijo', () => {
+  const field = check('alergias', 'Alergias a la dipirona, a los gatos', talk('ronquidos'))
+  assert.equal(field.text, 'A los gatos.')
+  assert.deepEqual(doubts(field), ['Alergias a la dipirona'])
+})
+
 test('no mezcla exámenes con tratamiento', () => {
-  assert.deepEqual(doubts(check('examenes', 'Lavados nasales', talk('sinusitis'), 'exam')), ['Lavados nasales'])
+  assert.deepEqual(doubts(check('examenes', 'Lavados nasales', talk('sinusitis'), 'exam')), [
+    'Lavados nasales',
+  ])
   assert.deepEqual(doubts(check('tratamiento', 'Polisomnografía', talk('ronquidos'), 'treatment')), [
     'Polisomnografía',
   ])
@@ -68,4 +80,16 @@ test('junta varias preguntas de un campo y marca las frases que no se usaron', (
   )
   assert.equal(fields.anamnesis.text, 'Hace un año.\nExamen físico: Amígdalas grandes grado 3.')
   assert.ok(unused.includes(9) && !unused.includes(16))
+})
+
+test('corrige un error de tipeo de la IA con la palabra que se dijo', () => {
+  assert.equal(check('hipotesis', 'Sinustitis', talk('sinusitis')).text, 'Sinusitis.')
+})
+
+test('no pone como propio lo de un familiar, una alergia o un remedio que dejó', () => {
+  const lines = talk('ronquidos')
+  assert.equal(check('enfermedades', 'Padre murió de un infarto', lines, 'history').text, '')
+  assert.equal(check('enfermedades', 'No tiene alergias', lines, 'history').text, '')
+  assert.equal(check('medicamentos', 'Omeprazol', lines, 'current').text, '')
+  assert.equal(check('medicamentos', 'Losartán de 50', talk('sinusitis'), 'current').text, 'Losartán de 50.')
 })

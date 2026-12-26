@@ -1,25 +1,27 @@
 # AGENTS.md: guía para quien trabaje en FichaVoz
 
-FichaVoz es una extensión de Chrome (Manifest V3) que llena la ficha clínica de Philaxmed dictando.
+FichaVoz es una extensión de Chrome (Manifest V3) que llena la ficha clínica de Philaxmed escuchando la consulta.
 La usan médicos en consulta. Es una herramienta aparte de [SisMed](https://github.com/JuanBenatuil/sismed-v3).
 
 ## Reglas sin excepción
 
 1. **El repositorio es público.** Nada de datos de pacientes, capturas de Philaxmed ni HTML copiado de ahí. Para probar está `demo/index.html`, con datos inventados.
-2. **La voz no sale del computador.** Siempre `processLocally: true`; si el equipo no puede, se avisa y no se escucha.
+2. **Ni la voz ni el texto salen del computador.** Siempre `processLocally: true` y la IA local de Chrome (`LanguageModel`); si el equipo no puede, se avisa.
 3. **La extensión nunca hace clic en la página**, y solo escribe cuando el médico detiene la grabación o aprieta "Rellenar la ficha". Philaxmed guarda la consulta por su cuenta, así que lo escrito se trata como guardado: después de escribir, siempre se pide revisar. Terminar la consulta es del médico.
 4. **Ante la duda, no escribe.** Solo en una consulta nueva, del paciente esperado, en campos vacíos (o que escribió ella misma), y releyendo después.
-5. **No es un producto de Philaxmed** y no se presenta como tal.
+5. **La IA no se cree sola.** Todo lo que responde pasa por `ai/check.js`, y toda negación necesita una frase que la respalde.
+6. **No es un producto de Philaxmed** y no se presenta como tal.
 
 ## Estructura
 
-| Carpeta               | Qué hay                                                                                               |
-| --------------------- | ----------------------------------------------------------------------------------------------------- |
-| `extension/fields.js` | Campos: rótulo en la página y palabras para dictarlos. Si Philaxmed cambia un rótulo, se corrige aquí |
-| `extension/page/`     | Lo que se inyecta en la ficha: la reconoce, escribe y relee                                           |
-| `extension/voice/`    | Reconocimiento de voz, reparto por campos y permiso del micrófono                                     |
-| `extension/panel/`    | El panel lateral                                                                                      |
-| `demo/`, `tests/`     | Ficha de ejemplo y pruebas                                                                            |
+| Carpeta               | Qué hay                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------- |
+| `extension/fields.js` | Campos: rótulo en la página y pregunta para la IA. Si Philaxmed cambia un rótulo, se corrige aquí |
+| `extension/page/`     | Lo que se inyecta en la ficha: la reconoce, escribe y relee                                       |
+| `extension/ai/`       | `organizer.js` le pregunta a la IA; `check.js` descarta lo que no calza con lo que se dijo        |
+| `extension/voice/`    | Reconocimiento de voz y permiso del micrófono                                                     |
+| `extension/panel/`    | El panel lateral                                                                                  |
+| `demo/`, `tests/`     | Ficha de ejemplo y pruebas                                                                        |
 
 La extensión es JavaScript sin compilar: la carpeta `extension/` se carga tal cual en Chrome.
 Los colores y la letra son los de la guía de diseño de SisMed.

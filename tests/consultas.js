@@ -212,7 +212,12 @@ export const CONSULTAS = [
       tratamiento: /lavados/i,
       indicaciones: /tres meses|3 meses/i,
     },
-    never: { hipotesis: /sinusitis|otitis|rinitis/i, alergias: /./, familiares: /./, enfermedades: /diab|asma/i },
+    never: {
+      hipotesis: /sinusitis|otitis|rinitis/i,
+      alergias: /./,
+      familiares: /./,
+      enfermedades: /diab|asma/i,
+    },
   },
   {
     id: 'sordera',
@@ -283,6 +288,10 @@ export const CONSULTAS = [
       enfermedades: /arritmia/i,
       medicamentos: /warfarina/i,
     },
-    never: { medicamentos: /aspirina|vaselina/i, tratamiento: /warfarina|hemograma|^[^.]*aspirina/i, alergias: /aspirina/i },
+    never: {
+      medicamentos: /aspirina|vaselina/i,
+      tratamiento: /warfarina|hemograma|^[^.]*aspirina/i,
+      alergias: /aspirina/i,
+    },
   },
 ]

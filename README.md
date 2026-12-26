@@ -1,17 +1,20 @@
 # FichaVoz
 
-Extensión de Chrome para llenar la ficha clínica de Philaxmed dictando. El médico habla, el texto aparece
-repartido por campos en un panel al costado y, al terminar de grabar, pasa a la ficha para que lo revise.
+Extensión de Chrome para llenar la ficha clínica de Philaxmed conversando. Escucha la consulta, reparte lo que se
+dijo en los campos con una IA que corre en el mismo computador y lo pasa a la ficha para que el médico lo revise.
 
 ![Panel de FichaVoz junto a una ficha de ejemplo](docs/fichavoz.png)
 
 _La imagen usa la ficha de ejemplo de este repositorio, con datos inventados._
 
-**Estado:** prueba de concepto. Dictado por campos y rellenado listos; falta probarlos en consulta.
+**Estado:** prueba de concepto. Se prueba con conversaciones inventadas. La IA todavía se equivoca, así que no
+conviene usarla con pacientes reales.
 
 ## Qué hace
 
-- **Dicta por campos.** “Motivo de consulta dolor de oído. Anamnesis hace tres días…” queda separado en dos campos. Las palabras comunes en medio de una frase (“ha tenido tratamiento con…”) no cambian de campo.
+- **Entiende una conversación.** Nadie nombra los campos: la IA de Chrome (Gemini Nano) responde una pregunta corta por dato, como “¿qué remedios recetó hoy el médico?”.
+- **Desconfía de la IA.** Cada dato se compara con lo que se dijo. Lo inventado, lo que nadie negó o lo que va en otro campo no se escribe: queda como duda.
+- **Muestra de dónde salió.** Bajo cada campo está la frase original, y en la conversación se destaca lo que no quedó en ningún campo.
 - **Transcribe en el equipo.** Usa el reconocimiento de voz local de Chrome. Si el computador no puede, lo dice y no escucha: nunca recurre a la nube.
 - **Escribe al terminar de grabar.** Quien prefiera revisar antes puede desmarcar esa opción y pasar el borrador con un botón.
 - **Funciona sin internet.** El borrador queda guardado en el computador hasta que se borra, y se pasa a la ficha cuando esta vuelva a cargar.
@@ -45,14 +48,15 @@ Para actualizar, reemplaza el contenido de esa carpeta y aprieta ↻ en `chrome:
 
 ```bash
 npm install
-npm test           # reparto del dictado
+npm test           # revisión de lo que responde la IA
 npm run test:e2e   # extensión en Chrome con la ficha de ejemplo
 npm run demo       # probarla a mano, sin Philaxmed
 npm run zip        # dist/fichavoz-<versión>.zip
 ```
 
-JavaScript sin compilar ni dependencias en la extensión. Las pruebas usan una voz simulada: la calidad de la
-transcripción real depende del computador y del micrófono.
+JavaScript sin compilar ni dependencias en la extensión. Las pruebas usan una voz y una IA
+simuladas: la calidad real depende del computador y del micrófono. Las consultas inventadas para probar la IA de
+verdad están en [`tests/consultas.js`](tests/consultas.js).
 
 ---
 

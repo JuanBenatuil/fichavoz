@@ -1,5 +1,7 @@
 import { FIELDS } from '../fields.js'
 
+const PAGE_FIELDS = FIELDS.filter((field) => field.labels.length)
+
 /** Pestaña que se está viendo, si la extensión tiene permiso sobre ella. */
 async function currentTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
@@ -24,6 +26,6 @@ async function call(method, ...args) {
   }
 }
 
-export const readPage = (written) => call('read', FIELDS, written)
-export const fillPage = (texts, written, patient) => call('fill', FIELDS, texts, written, patient)
-export const diagnosePage = () => call('diagnose', FIELDS)
+export const readPage = (written) => call('read', PAGE_FIELDS, written)
+export const fillPage = (texts, written, patient) => call('fill', PAGE_FIELDS, texts, written, patient)
+export const diagnosePage = () => call('diagnose', PAGE_FIELDS)

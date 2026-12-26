@@ -93,16 +93,8 @@ body {
   flex: 1;
 }
 .field {
-  padding: 8px 16px 10px 13px;
+  padding: 8px 16px 10px;
   border-bottom: 1px solid var(--border);
-  border-left: 3px solid transparent;
-}
-.field.is-active {
-  border-left-color: var(--primary);
-}
-.is-recording .field.is-active {
-  border-left-color: var(--rec);
-  background: var(--primary-soft);
 }
 .field__head {
   display: flex;
@@ -168,12 +160,67 @@ body {
 .is-reviewing .field__read {
   display: block;
 }
-.is-reviewing .field {
-  border-left-color: transparent;
-}
 .is-reviewing :is(.voice, .help, .field__text, .actions__auto, .actions__row--edit),
 body:not(.is-reviewing) .actions__row--review {
   display: none;
+}
+
+/* De dónde salió el dato: para comparar, no para leer primero. */
+.field__source {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+p.field__source,
+.field__doubt {
+  margin-top: 6px;
+}
+.field__doubt {
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.field__doubt .field__source {
+  color: inherit;
+}
+
+.talk {
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+.talk summary {
+  padding: 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.talk__legend {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.talk__lines {
+  padding-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.talk__lines p + p {
+  margin-top: 6px;
+}
+.talk__lines .is-unused {
+  margin-inline: -6px;
+  padding-inline: 6px;
+  background: var(--primary-soft);
+}
+
+/* Mientras se conversa solo importa que está escuchando. */
+:is(.is-recording, .is-organizing) :is(.fields, .help) {
+  display: none;
+}
+.is-recording .talk {
+  flex: 1;
 }
 
 .help {
@@ -215,6 +262,7 @@ body:not(.is-reviewing) .actions__row--review {
 }
 
 .actions {
+  margin-top: auto;
   position: sticky;
   bottom: 0;
   padding: 12px 16px;

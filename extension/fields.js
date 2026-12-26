@@ -93,6 +93,7 @@ export const FIELDS = [
     id: 'enfermedades',
     name: 'Enfermedades y cirugías',
     labels: [],
+    kind: 'history',
     questions: [
       {
         ask: '¿Qué enfermedades tiene el paciente desde antes y de qué lo han operado? No pongas lo de hoy ni lo de sus familiares.',
@@ -112,6 +113,7 @@ export const FIELDS = [
     id: 'medicamentos',
     name: 'Medicamentos que toma',
     labels: [],
+    kind: 'current',
     questions: [
       {
         ask: '¿Qué remedios toma el paciente todos los días desde antes? No pongas los que dejó ni los que receta hoy el médico.',

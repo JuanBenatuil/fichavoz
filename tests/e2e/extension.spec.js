@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { FIELDS } from '../../extension/fields.js'
 import { chromium, expect, test as base } from '@playwright/test'
 
 const extensionPath = fileURLToPath(new URL('../../extension', import.meta.url))
@@ -45,6 +46,22 @@ function fakeVoice() {
   }
   globalThis.SpeechRecognition = FakeRecognition
   globalThis.webkitSpeechRecognition = FakeRecognition
+
+  // La IA responde lo que cada prueba le indique con `answer`, y "nada" al resto.
+  globalThis.aiAnswers = {}
+  const session = {
+    clone: async () => session,
+    destroy() {},
+    async prompt(ask) {
+      if (globalThis.aiFails) throw new Error('kErrorUnknown')
+      await globalThis.aiPause
+      return globalThis.aiAnswers[ask] ?? 'Nada'
+    },
+  }
+  globalThis.LanguageModel = {
+    availability: async () => globalThis.aiStatus ?? 'available',
+    create: async () => session,
+  }
 }
 
 const test = base.extend({
@@ -88,115 +105,181 @@ const box = (page, name) => page.locator(`[data-test=${name}]`)
 const field = (panel, name) => panel.getByLabel(name, { exact: true })
 const say = (panel, text, isFinal) => panel.evaluate(([t, f]) => globalThis.say(t, f), [text, isFinal])
 
+/** Lo que responderá la IA, por campo. Anamnesis tiene dos preguntas: lo que contó y el examen físico. */
+const answer = (panel, byField) =>
+  panel.evaluate(
+    (answers) => Object.assign(globalThis.aiAnswers, answers),
+    Object.fromEntries(
+      Object.entries(byField).flatMap(([id, texts]) =>
+        [texts].flat().map((text, index) => [FIELDS.find((f) => f.id === id).questions[index].ask, text]),
+      ),
+    ),
+  )
 const reviewFirst = (panel) => panel.getByLabel('Escribir en la ficha al terminar de grabar').uncheck()
-const record = async (panel, ...phrases) => {
+const startRecording = async (panel, ...phrases) => {
   await panel.getByRole('button', { name: 'Grabar' }).click()
   await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
   for (const phrase of phrases) await say(panel, phrase)
+}
+const record = async (panel, ...phrases) => {
+  await startRecording(panel, ...phrases)
   await panel.getByRole('button', { name: 'Detener' }).click()
 }
 
-test('al terminar de grabar escribe en la ficha y pide revisar, sin tocar ningún botón', async ({
-  chart,
-  context,
-  panel,
-}) => {
+test('reparte una conversación libre, la escribe en la ficha y pide revisar', async ({ chart, panel }) => {
   await expect(panel.getByRole('heading', { level: 1 })).toHaveText('Paciente Ficticia Uno')
   const clicksBefore = await chart.evaluate(() => window.clicks.length)
-  await panel.getByRole('button', { name: 'Grabar' }).click()
-  await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
-  await say(panel, 'motivo de cons', false)
-  await expect(panel.locator('#live')).toHaveText('motivo de cons')
-  await say(panel, 'motivo de consulta dolor de oído')
-  await say(panel, 'anamnesis')
-  await say(panel, 'hace tres días, ha tenido tratamiento con gotas')
-  await say(panel, 'Tratamiento reposo')
-  await say(panel, 'diagnóstico otitis externa')
+  await answer(panel, {
+    motivo: 'Nariz tapada',
+    anamnesis: ['Hace dos semanas\nNiega alergia a medicamentos', 'Tabique desviado a la derecha'],
+    hipotesis: 'Sinusitis',
+    examenes: 'Lavados nasales',
+    tratamiento: 'Lavados nasales',
+    indicaciones: 'Control en 10 días',
+    alergias: 'Penicilina, ronchas',
+    enfermedades: 'Diabetes',
+  })
+  await startRecording(panel, 'qué la trae por acá', 'hace dos semanas ando con la nariz tapada')
+  await say(panel, 'es alér', false)
+  await expect(panel.locator('#live')).toHaveText('es alér')
+  await say(panel, 'es alérgica a algo')
+  await say(panel, 'sí a la penicilina me salen ronchas')
+  await say(panel, 'el tabique está desviado a la derecha')
+  await expect(panel.getByText('el tabique está desviado a la derecha')).toBeVisible()
+  await say(panel, 'es una sinusitis haga lavados nasales y la veo en 10 días')
   await panel.screenshot({ path: 'test-results/grabando.png' })
   await panel.getByRole('button', { name: 'Detener' }).click()
 
-  await expect(panel.getByRole('alert')).toContainText(
-    'Revisa todos los campos antes de terminar la consulta. Falta pasar a mano: Hipótesis diagnóstica.',
+  const review = panel.getByRole('alert')
+  await expect(review).toContainText('Revisa todos los campos antes de terminar la consulta.')
+  await expect(review).toContainText('Falta pasar a mano: Hipótesis diagnóstica, Indicaciones, Alergias.')
+  await expect(review).toContainText('Hay dudas marcadas abajo.')
+  await panel.screenshot({ path: 'test-results/revision.png', fullPage: true })
+
+  await expect(box(chart, 'motivo')).toHaveValue('Nariz tapada.')
+  await expect(box(chart, 'anamnesis')).toHaveValue(
+    'Hace dos semanas.\nExamen físico: Tabique desviado a la derecha.',
   )
-  await panel.screenshot({ path: 'test-results/revision.png' })
-  await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído')
-  await expect(box(chart, 'anamnesis')).toHaveValue('Hace tres días, ha tenido tratamiento con gotas')
-  await expect(box(chart, 'tratamiento')).toHaveValue('Reposo')
+  await expect(box(chart, 'tratamiento')).toHaveValue('Lavados nasales.')
   for (const name of ['hipotesis', 'examenes', 'notas', 'permanente'])
     await expect(box(chart, name)).toHaveValue('')
   expect(await chart.evaluate(() => window.clicks.length)).toBe(clicksBefore)
 
-  const reviewed = panel.getByRole('button', { name: 'Ya revisé todo' })
-  await expect(reviewed).toBeDisabled()
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-  await panel.bringToFront()
-  await panel.getByRole('button', { name: 'Copiar Hipótesis diagnóstica' }).click()
-  await reviewed.click()
+  // Lo que la IA inventó no se escribe, pero se ve. Y cada dato muestra la frase de donde salió.
+  await expect(panel.getByText('No escribí “Niega alergia a medicamentos”.')).toBeVisible()
+  await expect(panel.getByText('No escribí “Diabetes”.')).toBeVisible()
+  await expect(panel.getByText('“sí a la penicilina me salen ronchas”', { exact: true })).toBeVisible()
+  await panel.getByText('Conversación', { exact: true }).click()
+  await expect(panel.locator('.is-unused')).toHaveText(['qué la trae por acá', 'es alérgica a algo'])
+
+  await panel.getByRole('button', { name: 'Ya revisé todo' }).click()
   await expect(field(panel, 'Motivo de la consulta')).toHaveValue('')
+  await expect(panel.locator('#talk')).toBeHidden()
 })
 
-test('se puede seguir dictando después de revisar', async ({ chart, panel }) => {
-  await record(panel, 'motivo dolor de oído')
+test('al seguir grabando ordena todo de nuevo sin tocar lo corregido a mano', async ({ chart, panel }) => {
+  await answer(panel, { motivo: 'Dolor de oído', tratamiento: 'Gotas' })
+  await record(panel, 'me duele el oído', 'use estas gotas')
   await panel.getByRole('button', { name: 'Seguir editando' }).click()
-  await record(panel, 'motivo y fiebre')
-  await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído y fiebre')
+  await field(panel, 'Motivo de la consulta').fill('Otalgia derecha')
+  await answer(panel, { tratamiento: 'Gotas por 7 días' })
+  await record(panel, 'las gotas son por 7 días')
+  await expect(box(chart, 'tratamiento')).toHaveValue('Gotas por 7 días.')
+  await expect(box(chart, 'motivo')).toHaveValue('Otalgia derecha')
+})
+
+test('si la IA falla, la conversación queda y se puede ordenar de nuevo', async ({ chart, panel }) => {
+  await answer(panel, { motivo: 'Dolor de oído' })
+  await panel.evaluate(() => (globalThis.aiFails = true))
+  await record(panel, 'me duele el oído')
+  await expect(panel.getByText('La IA no respondió.')).toBeVisible()
+  await panel.reload()
+  await answer(panel, { motivo: 'Dolor de oído' })
+  await panel.getByRole('button', { name: 'Ordenar la conversación' }).click()
+  await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído.')
+})
+
+test('en un computador sin IA lo explica y deja la conversación', async ({ panel }) => {
+  await panel.evaluate(() => {
+    globalThis.aiStatus = 'unavailable'
+    LanguageModel.create = async () => Promise.reject(new Error('NotSupportedError'))
+  })
+  await record(panel, 'me duele el oído')
+  await expect(panel.getByText('Este computador no puede ordenar la conversación.')).toBeVisible()
+  await expect(panel.getByText('me duele el oído')).toBeVisible()
 })
 
 test('lo ya escrito no pasa a la consulta siguiente, ni del mismo paciente ni de otro', async ({
   chart,
   panel,
 }) => {
-  await record(panel, 'motivo dolor de oído')
-  await expect(panel.getByRole('alert')).toContainText('Lo dictado ya está en Philaxmed.')
+  await answer(panel, { motivo: 'Dolor de oído' })
+  await record(panel, 'me duele el oído')
+  await expect(panel.getByRole('alert')).toContainText('Lo que se escribió ya está en Philaxmed.')
   await chart.getByRole('button', { name: 'Terminar Consulta' }).click()
   await expect(panel.getByText('Estás viendo consultas anteriores')).toBeVisible()
   await chart.getByRole('button', { name: 'Nueva Consulta' }).click()
   await expect(panel.getByRole('button', { name: 'Grabar' })).toBeVisible()
   await expect(field(panel, 'Motivo de la consulta')).toHaveValue('')
 
-  await record(panel, 'motivo control')
-  await expect(panel.getByRole('alert')).toContainText('Lo dictado ya está en Philaxmed.')
-  await expect(box(chart, 'motivo')).toHaveValue('Control')
+  await answer(panel, { motivo: 'Control' })
+  await record(panel, 'vengo a control')
+  await expect(panel.getByRole('alert')).toContainText('Lo que se escribió ya está en Philaxmed.')
+  await expect(box(chart, 'motivo')).toHaveValue('Control.')
   await chart.getByRole('button', { name: 'Otro paciente' }).click()
   await expect(panel.getByRole('button', { name: 'Grabar' })).toBeVisible()
   await expect(field(panel, 'Motivo de la consulta')).toHaveValue('')
+  await expect(panel.locator('#talk')).toBeHidden()
 })
 
 test('un borrador con algo sin pasar avisa al abrir otra consulta del mismo paciente', async ({
   chart,
   panel,
 }) => {
-  await record(panel, 'motivo dolor de oído', 'diagnóstico otitis')
-  await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído')
+  await answer(panel, { motivo: 'Dolor de oído', hipotesis: 'Otitis' })
+  await record(panel, 'me duele el oído', 'es una otitis')
   await expect(panel.getByRole('alert')).toContainText('Hipótesis diagnóstica')
   await chart.getByRole('button', { name: 'Terminar Consulta' }).click()
   await expect(panel.getByText('Estás viendo consultas anteriores')).toBeVisible()
   await chart.getByRole('button', { name: 'Nueva Consulta' }).click()
   await expect(panel.getByText('ya se escribió en otra consulta de Paciente Ficticia Uno')).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Rellenar la ficha' })).toBeDisabled()
-  await record(panel, 'motivo control')
+  await record(panel, 'y también fiebre')
+  await expect(panel.getByRole('button', { name: 'Grabar' })).toBeEnabled()
   await expect(box(chart, 'motivo')).toHaveValue('')
 })
 
-test('si cambia el paciente mientras se graba, no escribe', async ({ chart, panel }) => {
-  await panel.getByRole('button', { name: 'Grabar' }).click()
-  await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
-  await say(panel, 'motivo dolor de oído')
-  await chart.getByRole('button', { name: 'Otro paciente' }).click()
-  await panel.getByRole('button', { name: 'Detener' }).click()
-  await expect(panel.getByRole('alert')).toContainText('Este borrador es de Paciente Ficticia Uno')
-  await expect(box(chart, 'motivo')).toHaveValue('')
-})
+for (const moment of ['graba', 'ordena'])
+  test(`si cambia el paciente mientras se ${moment}, no escribe ni pierde lo conversado`, async ({
+    chart,
+    panel,
+  }) => {
+    await answer(panel, { motivo: 'Dolor de oído' })
+    await panel.evaluate(() => {
+      globalThis.aiPause = new Promise((go) => (globalThis.resumeAI = go))
+    })
+    await startRecording(panel, 'me duele el oído')
+    const stop = () => panel.getByRole('button', { name: 'Detener' }).click()
+    if (moment === 'ordena') await stop()
+    await chart.getByRole('button', { name: 'Otro paciente' }).click()
+    await expect(panel.getByRole('alert')).toContainText('Este borrador es de Paciente Ficticia Uno')
+    if (moment === 'graba') await stop()
+    await panel.evaluate(() => globalThis.resumeAI())
+    await expect(field(panel, 'Motivo de la consulta')).toHaveValue('Dolor de oído.')
+    await expect(panel.getByRole('alert')).toContainText('Este borrador es de Paciente Ficticia Uno')
+    await expect(box(chart, 'motivo')).toHaveValue('')
+  })
 
 test('con "escribir al terminar" desmarcado, espera el botón', async ({ chart, panel }) => {
   await reviewFirst(panel)
   await panel.reload()
-  await record(panel, 'motivo dolor de oído')
+  await answer(panel, { motivo: 'Dolor de oído' })
+  await record(panel, 'me duele el oído')
   await expect(panel.getByText('Philaxmed guarda automáticamente lo que pasa a la ficha')).toBeVisible()
   await expect(box(chart, 'motivo')).toHaveValue('')
   await panel.getByRole('button', { name: 'Rellenar la ficha' }).click()
   await expect(panel.getByRole('status')).toContainText('1 campo quedó en la ficha.')
-  await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído')
+  await expect(box(chart, 'motivo')).toHaveValue('Dolor de oído.')
 })
 
 test('no pisa lo que ya estaba escrito, pero sí corrige lo suyo', async ({ chart, panel }) => {
@@ -247,14 +330,14 @@ test('el borrador de un paciente no entra en la ficha de otro', async ({ chart, 
   await expect(box(chart, 'motivo')).toHaveValue('Dolor')
 })
 
-test('sin Philaxmed abierto se dicta igual y el borrador sobrevive al cerrar', async ({ chart, panel }) => {
+test('sin Philaxmed abierto se graba igual y el borrador sobrevive al cerrar', async ({ chart, panel }) => {
   await chart.goto('about:blank')
   await expect(panel.getByRole('heading', { level: 1 })).toHaveText('Abre Philaxmed')
-  await panel.getByRole('button', { name: 'Grabar' }).click()
-  await say(panel, 'exámenes audiometría')
-  await expect(field(panel, 'Exámenes')).toHaveValue('Audiometría')
+  await answer(panel, { examenes: 'Audiometría' })
+  await record(panel, 'hágase una audiometría')
+  await expect(field(panel, 'Exámenes')).toHaveValue('Audiometría.')
   await panel.reload()
-  await expect(field(panel, 'Exámenes')).toHaveValue('Audiometría')
+  await expect(field(panel, 'Exámenes')).toHaveValue('Audiometría.')
 })
 
 test('sigue escuchando tras un silencio y explica los errores', async ({ panel }) => {

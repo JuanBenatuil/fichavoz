@@ -17,7 +17,7 @@ const SYNONYMS = [
   'papa padre',
   'esposa senora mujer',
   'esposo marido',
-  'cirugia cirugias operacion operaciones operado operada operaron sacaron',
+  'cirugia cirugias operacion operaciones operado operada operaron sacaron extirpada extirpado extirpacion extirpan',
   'control controlar controlo volver vuelve vuelva vemos veo trae',
   'medicamento medicamentos remedio remedios',
   'derecho derecha',
@@ -79,12 +79,42 @@ const statementsOf = (answer) =>
     .map((text) => text.replace(/^[\s\-*•\d]*[.)\-*•]\s+|^[\s\-*•]+/, '').replace(/[\s.]+$/, ''))
     .filter((text) => text && !NOTHING.test(fold(text).trim()))
 
+/** Si parte de una lista es inventada, lo que sí se dijo no se pierde. */
+const splitDoubtful = (text, isInvented) =>
+  isInvented(text) && text.includes(', ') ? text.split(/, +/) : [text]
+
 const REASONS = {
   invented: 'No encontré estas palabras en la conversación',
   negation: 'Nadie lo negó así en la conversación',
   denied: 'En la conversación la respuesta fue “no”',
   exam: 'Parece un examen, no un tratamiento',
   'not-exam': 'No parece un examen',
+  relative: 'Parece de un familiar',
+  allergy: 'Las alergias van en su campo',
+  stopped: 'Parece que ya no lo toma',
+}
+
+const RELATIVES =
+  /\b(mama|madre|papa|padre|herman[oa]s?|abuel[oa]s?|tios?|tias?|hij[oa]s?|prim[oa]s?|familiar(es)?)\b/
+const STOPPED = /\b(deje|dejo|tomaba|usaba|suspendi\w*|ya no (lo |la )?(tomo|uso))\b/
+
+/** Una letra de diferencia en una palabra larga: la IA escribió mal algo que sí se dijo. */
+function isTypo(a, b) {
+  if (Math.min(a.length, b.length) < 7 || Math.abs(a.length - b.length) > 1) return false
+  let start = 0
+  while (start < a.length && a[start] === b[start]) start++
+  let end = 0
+  while (end < Math.min(a.length, b.length) - start && a.at(-1 - end) === b.at(-1 - end)) end++
+  return Math.max(a.length, b.length) - start - end === 1
+}
+
+/** Corrige los errores de tipeo de la IA con la palabra tal como se dijo. */
+function fixTypos(text, lines) {
+  const spoken = lines.flatMap((line) => line.match(/\p{L}{7,}/gu) ?? [])
+  return text.replace(/\p{L}{7,}/gu, (word) => {
+    if (spoken.some((other) => sameWord(fold(word), fold(other)))) return word
+    return spoken.find((other) => isTypo(fold(word), fold(other))) ?? word
+  })
 }
 
 /** Conversación indexada para buscar rápido dónde se dijo cada cosa. */
@@ -105,7 +135,8 @@ function sourcesOf(content, talk) {
   const sources = []
   while (left.size && sources.length < 3) {
     const score = new Map()
-    for (const word of left) for (const index of talk.find(word)) score.set(index, (score.get(index) ?? 0) + 1)
+    for (const word of left)
+      for (const index of talk.find(word)) score.set(index, (score.get(index) ?? 0) + 1)
     const [best] = [...score].sort((a, b) => b[1] - a[1] || a[0] - b[0])
     if (!best) break
     sources.push(best[0])
@@ -114,15 +145,23 @@ function sourcesOf(content, talk) {
   return sources.sort((a, b) => a - b)
 }
 
-function problemOf(text, kind, talk) {
+function problemOf(text, kind, talk, lines, sources) {
   const content = contentOf(text)
   const folded = fold(text)
   if (kind === 'treatment' && EXAMS.test(folded)) return 'exam'
   if (kind === 'exam' && !EXAMS.test(folded)) return 'not-exam'
+  if (kind === 'history' && RELATIVES.test(folded)) return 'relative'
+  if (kind === 'history' && /alergi/.test(folded)) return 'allergy'
+  if (kind === 'current' && sources.some((index) => STOPPED.test(fold(lines[index])))) return 'stopped'
   if (isNegative(text)) {
     // Las palabras de relleno aquí importan: "niega alergia" tiene que apoyarse en que se negó una alergia.
     const topics = words(text)
-      .filter((word) => word.length > 3 && !NEGATIVE.test(word) && !['niega', 'paciente', 'tiene', 'refiere', 'presenta'].includes(word))
+      .filter(
+        (word) =>
+          word.length > 3 &&
+          !NEGATIVE.test(word) &&
+          !['niega', 'paciente', 'tiene', 'refiere', 'presenta'].includes(word),
+      )
       .map(keyOf)
     const denied = (word) => talk.find(word).some(talk.isDenied)
     return topics.length && topics.every(denied) ? null : 'negation'
@@ -145,17 +184,20 @@ export function checkAnswers(answers, lines) {
   for (const { id, kind, prefix, answer } of answers) {
     const field = (fields[id] ??= { text: '', sources: [], doubts: [] })
     const accepted = []
-    for (const raw of statementsOf(answer)) {
+    const isInvented = (text) => contentOf(fixTypos(text, lines)).some((word) => !talk.find(word).length)
+    for (const statement of statementsOf(answer).flatMap((text) => splitDoubtful(text, isInvented))) {
+      const raw = fixTypos(statement, lines)
       const text = raw[0].toUpperCase() + raw.slice(1)
       const sources = sourcesOf(contentOf(text), talk)
-      const problem = problemOf(text, kind, talk)
+      const problem = problemOf(text, kind, talk, lines, sources)
       if (problem) field.doubts.push({ text, reason: REASONS[problem], sources })
       else if (!accepted.includes(text) && !field.text.includes(text)) {
         accepted.push(text)
         field.sources = [...new Set([...field.sources, ...sources])].sort((a, b) => a - b)
       }
     }
-    if (accepted.length) field.text = [field.text, `${prefix}${accepted.join('. ')}.`].filter(Boolean).join('\n')
+    if (accepted.length)
+      field.text = [field.text, `${prefix}${accepted.join('. ')}.`].filter(Boolean).join('\n')
   }
 
   // Una alergia que se pierde es lo más grave: si se habló de alergias, tiene que verse algo.
@@ -170,6 +212,8 @@ export function checkAnswers(answers, lines) {
       })
   }
 
-  const used = new Set(Object.values(fields).flatMap((f) => [...f.sources, ...f.doubts.flatMap((d) => d.sources)]))
+  const used = new Set(
+    Object.values(fields).flatMap((f) => [...f.sources, ...f.doubts.flatMap((d) => d.sources)]),
+  )
   return { fields, unused: lines.flatMap((_, index) => (used.has(index) ? [] : [index])) }
 }

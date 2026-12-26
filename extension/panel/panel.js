@@ -1,23 +1,44 @@
+import { findAI, organize, prepareAI } from '../ai/organizer.js'
 import { FIELDS } from '../fields.js'
-import { appendDictation, splitDictation } from '../voice/dictation.js'
 import { findVoice, installVoice, startRecorder } from '../voice/recorder.js'
 import { diagnosePage, fillPage, readPage } from './page.js'
 
 const $ = (id) => document.getElementById(id)
-const nameOf = (id) => FIELDS.find((field) => field.id === id).name
+const fieldOf = (id) => FIELDS.find((field) => field.id === id)
+const nameOf = (id) => fieldOf(id).name
+/** Alergias y antecedentes: Philaxmed los guarda en listas aparte, así que se anotan a mano. */
+const isManual = (id) => !fieldOf(id).labels.length
 
 /**
- * Lo dictado, guardado en este equipo hasta que se borre: sirve aunque Philaxmed no cargue.
+ * La consulta en curso, guardada en este equipo hasta que se borre: sirve aunque Philaxmed no cargue.
+ * - `lines`: lo que se conversó, una frase por pausa. `organized`: ya se repartió en los campos.
+ * - `notes`: por campo, las frases de donde salió y lo que quedó en duda. `unused`: frases sin campo.
+ * - `edited`: campos corregidos a mano, que la IA ya no toca.
  * - `written`: lo que la extensión ya escribió en la ficha, por campo.
  * - `results`: cómo quedó cada campo, hasta que se edite.
  */
-const emptyDraft = () => ({ patient: null, active: FIELDS[0].id, texts: {}, written: {}, results: {} })
+const emptyDraft = () => ({
+  patient: null,
+  lines: [],
+  organized: true,
+  notes: {},
+  unused: [],
+  texts: {},
+  edited: {},
+  written: {},
+  results: {},
+})
 let draft = emptyDraft()
 /** Lo que hay en la pestaña: { view, patient, fields }. */
 let page = null
 let recorder = null
 let voice = null
+/** La IA cargándose desde que se aprieta Grabar, para que esté lista al terminar. */
+let ai = null
+let organizing = false
 let filling = false
+/** Ya se revisó qué puede hacer este computador. */
+let started = false
 /** Mostrando el borrador ya escrito en la ficha, para revisarlo. */
 let reviewing = false
 /** Escribir en la ficha apenas se detiene la grabación. */
@@ -25,17 +46,23 @@ let autoFill = true
 /** Se dejó de ver la consulta nueva: la próxima puede ser otra del mismo paciente. */
 let leftConsultation = true
 
-const IDLE = 'Di el nombre de un campo y sigue hablando.'
+const IDLE = 'Graba la consulta y conversa normal.'
 const PAGE_STATES = {
   none: ['Abre una consulta nueva', 'En la ficha del paciente, aprieta “Nueva Consulta”.'],
   past: ['Abre una consulta nueva', 'Estás viendo consultas anteriores y ahí Philaxmed no guarda.'],
   unclear: ['No reconozco esta ficha', 'No está claro de qué paciente es. Copia el diagnóstico, abajo.'],
+}
+let aiStatus = 'unavailable'
+const AI_FAILED = {
+  unavailable: 'Este computador no puede ordenar la conversación. Puedes leerla abajo y escribir los campos.',
+  available: 'La IA no respondió. Lo conversado está guardado: aprieta Ordenar la conversación.',
 }
 const FIELD_STATES = {
   filled: ['En la ficha', 'is-ok'],
   copied: ['Copiado', 'is-ok', true],
   occupied: ['La ficha ya tiene texto', 'is-warn', true],
   locked: ['Bloqueado en la ficha', 'is-warn', true],
+  manual: ['Anótalo a mano', 'is-warn', true],
   missing: ['No está en la ficha', 'is-warn', true],
   changed: ['No quedó igual, revísalo', 'is-warn', true],
   'too-long': ['Demasiado largo', 'is-warn', true],
@@ -44,14 +71,20 @@ const FIELD_STATES = {
 // ---------- Borrador ----------
 
 const save = () => chrome.storage.local.set({ draft })
-const hasText = () => Object.values(draft.texts).some((text) => text.trim())
-const textsToFill = () => Object.fromEntries(Object.entries(draft.texts).filter(([, text]) => text.trim()))
-const pendingFields = () =>
-  Object.keys(textsToFill()).filter((id) => !['filled', 'copied'].includes(draft.results[id]))
+const filledIds = () => Object.keys(draft.texts).filter((id) => draft.texts[id].trim())
+const hasContent = () => draft.lines.length > 0 || filledIds().length > 0
+const textsToFill = () =>
+  Object.fromEntries(
+    filledIds()
+      .filter((id) => !isManual(id))
+      .map((id) => [id, draft.texts[id]]),
+  )
+const pendingFields = () => filledIds().filter((id) => !['filled', 'copied'].includes(draft.results[id]))
+const doubtCount = () => Object.values(draft.notes).reduce((sum, note) => sum + note.doubts.length, 0)
 
 /** Por qué este borrador no debe entrar en la ficha abierta, o null. */
 function conflict() {
-  if (page?.view !== 'new' || !hasText()) return null
+  if (page?.view !== 'new' || !hasContent()) return null
   if (draft.patient && draft.patient !== page.patient)
     return `Este borrador es de ${draft.patient}, y la ficha abierta es de ${page.patient}.`
   const written = Object.keys(draft.written)
@@ -60,12 +93,41 @@ function conflict() {
   return null
 }
 
-function setText(id, text) {
-  // El borrador pertenece a la ficha que estaba abierta al empezarlo.
-  if (!hasText()) draft.patient = page?.view === 'new' ? page.patient : null
+/** El borrador pertenece a la ficha que estaba abierta al empezarlo. */
+function claimPatient() {
+  if (!hasContent()) draft.patient = page?.view === 'new' ? page.patient : null
+}
+
+function editText(id, text) {
+  claimPatient()
   draft.texts[id] = text
+  draft.edited[id] = true
   delete draft.results[id]
   $('outcome').textContent = ''
+  save()
+}
+
+function addLine(spoken) {
+  const line = spoken.trim()
+  if (!line) return
+  claimPatient()
+  draft.lines.push(line)
+  draft.organized = false
+  save()
+  renderTalk()
+  render()
+  $('talk-lines').lastElementChild?.scrollIntoView({ block: 'nearest' })
+}
+
+function applyAnswers({ fields, unused }) {
+  for (const [id, { text }] of Object.entries(fields)) {
+    // Lo corregido a mano manda, y lo que ya está en la ficha no se pierde por una respuesta vacía.
+    if (draft.edited[id] || text === draft.texts[id] || (!text && draft.written[id])) continue
+    draft.texts[id] = text
+    delete draft.results[id]
+    fieldView(id).text.value = text
+  }
+  Object.assign(draft, { notes: fields, unused, organized: true })
   save()
 }
 
@@ -75,6 +137,7 @@ function clearDraft() {
   save()
   $('outcome').textContent = ''
   for (const { id } of FIELDS) fieldView(id).text.value = ''
+  renderTalk()
   render()
 }
 
@@ -94,18 +157,15 @@ function buildFields() {
       copy: find('copy'),
       text: find('text'),
       read: find('read'),
+      notes: find('notes'),
     }
     view.name.textContent = name
     view.text.id = `text-${id}`
     view.name.htmlFor = view.text.id
     view.copy.setAttribute('aria-label', `Copiar ${name}`)
     view.text.value = draft.texts[id] ?? ''
-    view.text.addEventListener('focus', () => {
-      draft.active = id
-      render()
-    })
     view.text.addEventListener('input', () => {
-      setText(id, view.text.value)
+      editText(id, view.text.value)
       render()
     })
     view.copy.addEventListener('click', async () => {
@@ -122,14 +182,41 @@ function buildFields() {
 function fieldState(id) {
   if (!draft.texts[id]?.trim()) return []
   if (draft.results[id]) return FIELD_STATES[draft.results[id]]
+  if (isManual(id)) return FIELD_STATES.manual
   return (page?.view === 'new' && FIELD_STATES[page.fields[id]]) || []
+}
+
+const element = (tag, className, text) =>
+  Object.assign(document.createElement(tag), { className, textContent: text })
+const quote = (index) => `“${draft.lines[index]}”`
+
+/** De dónde salió cada campo y lo que no se escribió por dudoso. */
+function renderNotes(id) {
+  const { sources = [], doubts = [] } = draft.notes[id] ?? {}
+  const parts = sources.length ? [element('p', 'field__source', sources.map(quote).join(' '))] : []
+  for (const doubt of doubts) {
+    const part = element('p', 'field__doubt', '')
+    if (doubt.text) part.append(element('b', '', `No escribí “${doubt.text}”. `))
+    part.append(`${doubt.reason}. `, element('span', 'field__source', doubt.sources.map(quote).join(' ')))
+    parts.push(part)
+  }
+  fieldView(id).notes.replaceChildren(...parts)
+}
+
+function renderTalk() {
+  const unused = new Set(draft.organized ? draft.unused : [])
+  $('talk-lines').replaceChildren(
+    ...draft.lines.map((line, index) => element('p', unused.has(index) ? 'is-unused' : '', line)),
+  )
+  $('talk-legend').hidden = !unused.size
+  for (const { id } of FIELDS) renderNotes(id)
 }
 
 function render() {
   const ready = page?.view === 'new'
   const [title, detail] = ready
     ? [page.patient, 'Consulta nueva abierta']
-    : (PAGE_STATES[page?.view] ?? ['Abre Philaxmed', 'Puedes dictar igual: el borrador queda guardado aquí.'])
+    : (PAGE_STATES[page?.view] ?? ['Abre Philaxmed', 'Puedes grabar igual: el borrador queda guardado aquí.'])
   $('chart-title').textContent = title
   $('chart-title').title = title
   $('chart-detail').textContent = detail
@@ -139,30 +226,39 @@ function render() {
   $('mismatch-text').textContent = problem ?? ''
 
   const pending = pendingFields()
+  const busy = organizing || filling || Boolean(recorder)
   document.body.classList.toggle('is-reviewing', reviewing)
   $('review').hidden = !reviewing
-  $('review-detail').textContent = pending.length
-    ? `Falta pasar a mano: ${pending.map(nameOf).join(', ')}.`
-    : 'Lo dictado ya está en Philaxmed.'
-  $('reviewed').disabled = pending.length > 0
+  $('review-detail').textContent = [
+    pending.length
+      ? `Falta pasar a mano: ${pending.map(nameOf).join(', ')}.`
+      : 'Lo que se escribió ya está en Philaxmed.',
+    doubtCount() ? 'Hay dudas marcadas abajo.' : '',
+  ].join(' ')
 
   for (const { id } of FIELDS) {
-    const { root, state, copy: copyButton, read } = fieldView(id)
+    const { state, copy: copyButton, read } = fieldView(id)
     const text = draft.texts[id]?.trim()
-    read.textContent = text || 'Sin dictar'
+    read.textContent = text || 'Sin datos'
     read.classList.toggle('is-empty', !text)
     const [label = '', tone = '', canCopy = false] = fieldState(id)
-    root.classList.toggle('is-active', id === draft.active)
     state.textContent = label
     state.className = `field__state ${tone}`
     copyButton.hidden = !canCopy
   }
 
-  $('fill').disabled = !ready || Boolean(problem) || !hasText() || filling || Boolean(recorder)
+  const canOrganize = !draft.organized && !recorder
+  $('organize').hidden = !canOrganize
+  $('organize').disabled = busy
+  $('fill').hidden = canOrganize
+  $('fill').disabled = !ready || Boolean(problem) || !Object.keys(textsToFill()).length || busy
   $('hint').hidden = autoFill || $('fill').disabled || $('outcome').textContent !== ''
-  $('clear').disabled = !hasText()
+  $('clear').disabled = !hasContent() || busy
+  $('talk').hidden = !draft.lines.length
   document.body.classList.toggle('is-recording', Boolean(recorder))
+  document.body.classList.toggle('is-organizing', organizing)
   $('record-label').textContent = recorder ? 'Detener' : 'Grabar'
+  $('record').disabled = !started || organizing || filling
   setCheck('check-chart', ready, ready ? 'Consulta nueva abierta' : title)
 }
 
@@ -220,7 +316,7 @@ async function fillAfterRecording() {
   if (conflict()) return
   $('outcome').textContent =
     page?.view === 'new'
-      ? 'Empezaste a dictar sin una ficha abierta. Confirma el paciente y aprieta Rellenar la ficha.'
+      ? 'Empezaste a grabar sin una ficha abierta. Confirma el paciente y aprieta Rellenar la ficha.'
       : 'Todavía no se escribe en la ficha. Abre una consulta nueva y aprieta Rellenar la ficha.'
 }
 
@@ -233,13 +329,51 @@ function summarize(byField) {
   return `${filled ? count : 'No se escribió nada.'} Falta a mano: ${pending.map(nameOf).join(', ')}.`
 }
 
-// ---------- Dictar ----------
+// ---------- Ordenar la conversación ----------
+
+/** Se llama al apretar Grabar: Chrome solo deja descargar la IA después de un clic. */
+function loadAI() {
+  ai ??= prepareAI((loaded) => {
+    if (organizing) showLive(`Descargando la IA, una sola vez: ${Math.round(loaded * 100)} %`)
+  }).catch(() => null)
+  return ai
+}
+
+async function organizeTalk() {
+  organizing = true
+  $('outcome').textContent = ''
+  showLive('Preparando la IA…')
+  render()
+  const session = await loadAI()
+  let answers = null
+  if (session) {
+    answers = await organize(draft.lines, (done, total, name) =>
+      showLive(`Ordenando la conversación, ${done + 1} de ${total}: ${name}`),
+    ).catch(() => null)
+    session.destroy()
+  }
+  ai = null
+  organizing = false
+  await checkAI()
+  if (answers) applyAnswers(answers)
+  showLive(answers ? IDLE : (AI_FAILED[aiStatus] ?? AI_FAILED.available), answers ? '' : 'is-error')
+  $('talk').open = !answers
+  renderTalk()
+  render()
+  if (!answers) return
+  if (!filledIds().length && !doubtCount()) {
+    $('outcome').textContent = 'No encontré datos para la ficha. Revisa la conversación, abajo.'
+  } else if (autoFill) await fillAfterRecording()
+}
+
+// ---------- Grabar ----------
 
 const micPermission = () => navigator.permissions.query({ name: 'microphone' })
 
 async function toggleRecording() {
   if (recorder) return recorder.stop()
-  await refresh() // Lo primero que se dicte queda atado al paciente que está en pantalla ahora.
+  loadAI()
+  await refresh() // La conversación queda atado al paciente que está en pantalla ahora.
 
   if ((await micPermission()).state !== 'granted') {
     // Un panel lateral no puede mostrar la pregunta de Chrome; una pestaña sí.
@@ -261,32 +395,20 @@ async function toggleRecording() {
   if (!voice)
     return showLive('Este computador no puede transcribir sin enviar la voz a internet.', 'is-error')
 
+  $('talk').open = true
   showLive('Escuchando…')
   recorder = startRecorder({
     ...voice,
     onInterim: (text) => (text ? showLive(text, 'is-speech') : showLive('Escuchando…')),
-    onFinal: dictate,
+    onFinal: addLine,
     onStop(error) {
       recorder = null
       showLive(error ?? IDLE, error ? 'is-error' : '')
       render()
-      if (!error && autoFill && hasText()) fillAfterRecording()
+      if (!error && !draft.organized) organizeTalk()
+      else if (!error) showLive('No se escuchó nada. Acerca el micrófono e intenta de nuevo.', 'is-error')
     },
   })
-  render()
-}
-
-function dictate(spoken) {
-  const { parts, active } = splitDictation(spoken, draft.active)
-  for (const { field, text } of parts) {
-    const { text: box } = fieldView(field)
-    setText(field, appendDictation(draft.texts[field] ?? '', text))
-    box.value = draft.texts[field]
-    box.scrollTop = box.scrollHeight
-  }
-  draft.active = active
-  save()
-  fieldView(active).root.scrollIntoView({ block: 'nearest' })
   render()
 }
 
@@ -313,6 +435,16 @@ async function checkVoice() {
   )
 }
 
+async function checkAI() {
+  aiStatus = await findAI()
+  const texts = {
+    available: 'Lista, sin internet',
+    downloading: 'Descargándose',
+    unavailable: 'Este computador no puede',
+  }
+  setCheck('check-ai', aiStatus === 'available', texts[aiStatus] ?? 'Se descarga al grabar')
+}
+
 // ---------- Inicio ----------
 
 async function refresh() {
@@ -322,7 +454,8 @@ async function refresh() {
     // Lo que ya quedó en la ficha se borra solo al pasar a otra; lo que falta pasar, se avisa.
     else if (conflict()) {
       reviewing = false
-      if (!pendingFields().length) clearDraft()
+      const done = draft.organized && Object.keys(draft.written).length && !pendingFields().length
+      if (done && !recorder) clearDraft()
     } else if (Object.keys(draft.written).some((id) => page.fields[id] !== 'empty')) leftConsultation = false
   }
   render()
@@ -334,11 +467,13 @@ async function start() {
   autoFill = stored.autoFill ?? autoFill
   $('auto').checked = autoFill
   buildFields()
+  renderTalk()
   render()
   showLive(IDLE)
   $('version').textContent = chrome.runtime.getManifest().version
 
   $('fill').addEventListener('click', fill)
+  $('organize').addEventListener('click', organizeTalk)
   $('clear').addEventListener('click', clearDraft)
   $('mismatch-clear').addEventListener('click', clearDraft)
   $('mismatch-keep').addEventListener('click', () => {
@@ -364,6 +499,7 @@ async function start() {
     const report = {
       version: chrome.runtime.getManifest().version,
       voice,
+      ai: aiStatus,
       page: await diagnosePage(),
     }
     await copy(JSON.stringify(report, null, 2), 'Diagnóstico copiado. Pégalo en un mensaje.')
@@ -371,8 +507,9 @@ async function start() {
 
   const mic = await micPermission()
   mic.addEventListener('change', checkMic)
-  await Promise.all([checkMic(), checkVoice(), refresh()])
-  $('record').disabled = false
+  await Promise.all([checkMic(), checkVoice(), checkAI(), refresh()])
+  started = true
+  render()
   setInterval(refresh, 1000)
 }
 

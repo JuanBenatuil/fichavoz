@@ -1,17 +1,9 @@
 /**
- * Dictado con el reconocimiento de voz de Chrome, SOLO en el equipo (`processLocally`).
+ * Transcribe con el reconocimiento de voz de Chrome, SOLO en el equipo (`processLocally`).
  * Si el equipo no puede, avisa y no escucha: nunca recurre al servicio en la nube.
  */
 const LANGS = ['es-CL', 'es-419', 'es-US', 'es-MX', 'es-ES']
 const QUALITIES = ['dictation', 'command']
-const HINTS = [
-  'motivo de consulta',
-  'anamnesis',
-  'hipótesis diagnóstica',
-  'exámenes',
-  'tratamiento',
-  'indicaciones',
-]
 
 const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition
 
@@ -53,7 +45,6 @@ const MAX_QUICK_ENDS = 5
 export function startRecorder({ lang, quality, onInterim, onFinal, onStop }) {
   let wanted = true
   let error = null
-  let useHints = Boolean(globalThis.SpeechRecognitionPhrase)
   let quickEnds = 0
   let current = null
 
@@ -66,7 +57,6 @@ export function startRecorder({ lang, quality, onInterim, onFinal, onStop }) {
     recognition.quality = quality
     recognition.continuous = true
     recognition.interimResults = true
-    if (useHints) recognition.phrases = HINTS.map((hint) => new SpeechRecognitionPhrase(hint, 3))
 
     recognition.onresult = (event) => {
       quickEnds = 0
@@ -79,8 +69,7 @@ export function startRecorder({ lang, quality, onInterim, onFinal, onStop }) {
       onInterim(interim)
     }
     recognition.onerror = (event) => {
-      if (event.error === 'phrases-not-supported') useHints = false
-      else if (FATAL[event.error]) {
+      if (FATAL[event.error]) {
         error = FATAL[event.error]
         wanted = false
       }

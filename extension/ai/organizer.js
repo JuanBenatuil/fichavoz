@@ -61,7 +61,10 @@ function startSession(lines) {
         { role: 'user', content: ask },
         { role: 'assistant', content: example },
       ]),
-      { role: 'user', content: `Ahora otra consulta, de otro paciente. Olvida la anterior.\n${conversation(lines)}` },
+      {
+        role: 'user',
+        content: `Ahora otra consulta, de otro paciente. Olvida la anterior.\n${conversation(lines)}`,
+      },
       { role: 'assistant', content: 'Listo. Responderé solo con lo que se dijo en esta consulta.' },
     ],
   })
