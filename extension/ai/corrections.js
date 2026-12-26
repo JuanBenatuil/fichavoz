@@ -53,31 +53,33 @@ borrar | parte | lo que dice ahora
 Copia lo que dice ahora tal como está en la ficha. Al cambiar, conserva lo que el médico no corrigió. Usa solo lo que dictó. Una sola frase puede traer varios cambios. Si no pide ningún cambio, responde: nada.
 Partes: ${PARTS.map(({ name }) => name).join(', ')}.`
 
-const EXAMPLE = {
-  motivo: 'Dolor de oído derecho hace tres días.',
-  anamnesis:
-    'Empezó después de ir a la piscina. Sin fiebre. Trabaja en una construcción.\n\nExamen físico: Conducto derecho rojo.',
-  hipotesis: 'Otitis media.',
-  examenes: 'Audiometría.',
-  tratamiento: 'Gotas de ciprofloxacino, 4 gotas cada 12 horas por 7 días. Aseo de oído.',
-  indicaciones: 'No mojarse el oído. Control en una semana.',
-  alergias: 'Dipirona, se hincha',
-  medicamentos: 'Enalapril de 10',
-}
+/** Cada ejemplo es de otro paciente: con uno solo, la IA contestaba con los datos del ejemplo. */
 const LESSONS = [
   [
+    {
+      motivo: 'Dolor de oído derecho.',
+      tratamiento: 'Gotas de ciprofloxacino, 4 gotas cada 12 horas por 7 días. Aseo de oído.',
+      medicamentos: 'Enalapril de 10',
+    },
     'oye pusiste que las gotas son por 7 días y en verdad eran 10 y te faltó poner que la mamá tiene diabetes',
     'cambiar | Tratamiento | Gotas de ciprofloxacino, 4 gotas cada 12 horas por 7 días | Gotas de ciprofloxacino, 4 gotas cada 12 horas por 10 días\nagregar | Familiares | Mamá: diabetes',
   ],
   [
-    'no es otitis media, es otitis externa. en la anamnesis agrega que sí tuvo fiebre anoche y saca la audiometría que no la pedí',
-    'cambiar | Diagnóstico | Otitis media | Otitis externa\ncambiar | Anamnesis | Sin fiebre | Tuvo fiebre anoche\nborrar | Exámenes pedidos | Audiometría',
+    {
+      motivo: 'Tos.',
+      anamnesis: 'Tos hace una semana. Sin fiebre.',
+      hipotesis: 'Faringitis.',
+      examenes: 'Radiografía de tórax. Hemograma.',
+    },
+    'no es faringitis, es laringitis. en la anamnesis agrega que sí tuvo fiebre anoche y saca la radiografía que no la pedí',
+    'cambiar | Diagnóstico | Faringitis | Laringitis\ncambiar | Anamnesis | Sin fiebre | Tuvo fiebre anoche\nborrar | Exámenes pedidos | Radiografía de tórax',
   ],
   [
-    'no es alérgico a la dipirona, es a la penicilina, y al examen agrega que el tímpano está normal',
-    'cambiar | Alergias | Dipirona, se hincha | Penicilina, se hincha\nagregar | Examen físico | Tímpano normal',
+    { motivo: 'Control.', indicaciones: 'Control en un mes.', alergias: 'Mariscos' },
+    'no es alérgico a los mariscos, es al maní, al examen agrega que el tímpano está normal y que tome harta agua',
+    'cambiar | Alergias | Mariscos | Maní\nagregar | Examen físico | Tímpano normal\nagregar | Indicaciones | Tomar harta agua',
   ],
-  ['ya está todo bien gracias', 'nada'],
+  [{ motivo: 'Ronquidos.' }, 'ya está todo bien gracias', 'nada'],
 ]
 
 /** Cada dato de la ficha, con dónde está escrito, para poder cambiarlo sin tocar lo de al lado. */
@@ -108,12 +110,12 @@ export const partName = (item) => partOf(item)?.name ?? ''
 
 const askFor = (texts, said) => {
   const lines = itemsOf(texts).map((item) => `${partName(item)}: ${item.text}`)
-  return `Ficha:\n${lines.join('\n') || 'vacía'}\n\nEl médico dictó: "${said}"\n\nCambios:`
+  return `Ficha de otro paciente:\n${lines.join('\n') || 'vacía'}\n\nEl médico dictó: "${said}"\n\nCambios:`
 }
 export const CORRECTION_LESSON = [
   { role: 'system', content: RULES },
-  ...LESSONS.flatMap(([said, changes]) => [
-    { role: 'user', content: askFor(EXAMPLE, said) },
+  ...LESSONS.flatMap(([texts, said, changes]) => [
+    { role: 'user', content: askFor(texts, said) },
     { role: 'assistant', content: changes },
   ]),
 ]
@@ -146,10 +148,12 @@ export function parseChanges(answer) {
     })
     if (!kind || !first) return []
     const part = partNamed(name)
-    if (kind === 'add') return [{ kind, part, from: '', to: second || first }]
-    if (kind === 'remove' || !second || /^(nada|vac[ií]o|borrar)$/i.test(second))
+    if (kind === 'add') return [{ kind, part, from: second ? first : '', to: second || first }]
+    // "borrar | Papá: cáncer de próstata | Papá: cáncer de vejiga" es un cambio.
+    const isChange = kind === 'remove' && fold(second) !== fold(first) && words(second)[0] === words(first)[0]
+    if ((kind === 'remove' && !isChange) || !second || /^(nada|vac[ií]o|borrar)$/i.test(second))
       return [{ kind: 'remove', part, from: first, to: '' }]
-    return [{ kind, part, from: first, to: second }]
+    return [{ kind: 'replace', part, from: first, to: second }]
   })
 }
 
@@ -187,7 +191,11 @@ const FORGOT =
 function isDenied(word, said) {
   const text = said.map((line) => fold(line).replace(FORGOT, 'falta')).join(' . ')
   const near = [...text.matchAll(/\b(no|nunca|tampoco|sin|ni)\b([^.,;]*)/g)].map(([, , after]) =>
-    after.split(/\b(?:sino|pero|es|era|son|eran|fue|y)\b (?=(?:a |al |la |el |un |una )?\w+)/).slice(0, 2),
+    after
+      // "Ciprofloxacino no, ponle cefixima": lo que viene ya no está negado.
+      .replace(/\b(ponle|pon|mejor|dale|cambia\w*|agreg\w*|anota\w*|usa|es que)\b.*/, '')
+      .split(/\b(?:sino|pero|es|era|son|eran|fue|y)\b (?=(?:a |al |la |el |un |una )?\w+)/)
+      .slice(0, 2),
   )
   return near.some(([first = '', next = '']) => {
     // "No es alérgico a X, es a Y": lo negado llega hasta el segundo verbo.
@@ -253,13 +261,15 @@ const COMMANDS = new Set(
 )
 /** "Saca el antígeno": se entiende sin la IA, que a veces hace lo contrario. */
 const TAKE_OUT =
-  /\b(?:saca|sacale|sacar|saque|borra|borrar|borre|quita|quitar|quite|elimina|eliminar)\b (?:el |la |los |las |lo de(?:l| la)? )?([a-zñ]+)/g
+  /\b(?:saca|sacale|sacar|saque|borra|borrar|borre|quita|quitar|quite|elimina|eliminar)\b (?:el |la |los |las |lo de(?:l| la)? )?([a-zñ]+)(?: y (?:el|la|los|las) ([a-zñ]+))?/g
 function takenOut(said, items) {
   return said.flatMap((line) =>
-    [...fold(line).matchAll(TAKE_OUT)].flatMap(([, name]) => {
-      const found = name.length > 4 ? items.filter(({ text }) => words(text)[0] === name) : []
-      return found.length === 1 ? found : []
-    }),
+    [...fold(line).matchAll(TAKE_OUT)].flatMap(([, ...names]) =>
+      names.flatMap((name = '') => {
+        const found = name.length > 4 ? items.filter(({ text }) => words(text)[0] === name) : []
+        return found.length === 1 ? found : []
+      }),
+    ),
   )
 }
 
@@ -267,30 +277,50 @@ const usedWords = (changes) => changes.flatMap(({ from, to }) => [...words(from)
 /** Trozos de lo dictado que no terminaron en ningún cambio: el médico tiene que saberlo. */
 function leftovers(said, used) {
   return said.flatMap((line) =>
-    line.split(/(?<=[.;?!])\s+/).flatMap((sentence) => {
-      const content = contentOf(sentence).filter((word) => !COMMANDS.has(word))
-      const lost = content.filter((word) => !has(used, word))
-      // Un examen, un remedio o una cifra que se pierde importa aunque sea una sola palabra.
-      const isKey = lost.some((word) => isTerm(word) || isSerious(word) || isNumber(word))
-      return isKey || (lost.length >= 2 && lost.length > content.length / 2) ? [sentence] : []
-    }),
+    line
+      .split(/(?<=[.;?!])\s+| (?=y (?:que |tambi[eé]n |adem[aá]s |toma |tiene |le |lo ))/)
+      .flatMap((sentence) => {
+        const content = contentOf(sentence).filter((word) => !COMMANDS.has(word))
+        const lost = content.filter((word) => !has(used, word))
+        // Un examen, un remedio o una cifra que se pierde importa aunque sea una sola palabra.
+        const isKey = lost.some((word) => isTerm(word) || isSerious(word) || isNumber(word))
+        return isKey ||
+          (lost.length >= 2 && lost.length > content.length / 2) ||
+          (sentence.startsWith('y ') && lost.length === content.length && lost.length > 0)
+          ? [sentence]
+          : []
+      }),
   )
 }
 
 const RELATIVE =
   /\b(mama|madre|papa|padre|herman[oa]s?|hij[oa]s?|abuel[oa]s?|ti[oa]s?|prim[oa]s?|famili\w+)\b/
-const HABIT = /\b(alcohol|cerveza|vino|cigarr\w+|tabaco|fuma\w*)\b/
+const HABIT = /\b(alcohol|cerveza|vino|cigarr\w+|tabaco|fuma\w*|trabaj\w+|embaraz\w+|deport\w+|vive)\b/
 const ACCENTS = { mama: 'mamá', papa: 'papá', tio: 'tío', tia: 'tía' }
 const OPERATION =
   /^(?:la |una )?(?:operaci[oó]n|cirug[ií]a|operad[oa]|(?:lo |la )?operaron)(?: (?:de|a))?(?: (?:la|las|el|los))?:? /i
 /** La IA anota en la familia cosas del paciente. */
 function rightPart(part, text) {
-  // El alcohol y el cigarro no son remedios ni enfermedades: van en la anamnesis.
+  // El alcohol, el trabajo o un embarazo no son remedios ni enfermedades: van en la anamnesis.
   if (/^(medicamentos|enfermedades)$/.test(part?.id) && HABIT.test(fold(text))) return partNamed('Anamnesis')
   if (!/^(familiares|enfermedades)$/.test(part?.id) || RELATIVE.test(fold(text))) return part
   if (OPERATION.test(text)) return partNamed('Operaciones')
   if (part.id === 'enfermedades') return part
   return partNamed(contentOf(text).some(isSerious) ? 'Enfermedades' : 'Anamnesis')
+}
+
+/** "Papá: operado de las amígdalas", y no se nombró a ningún papá: el familiar lo puso la IA. */
+function withoutRelative(text, spoken) {
+  const [, label, rest] = text.match(/^([^:]{3,12}): (.+)$/) ?? []
+  const relative = label && fold(label).match(RELATIVE)?.[0]
+  return relative && !has(spoken, relative) ? rest : text
+}
+
+/** Dice de nuevo un dato de la misma parte, con algo distinto. En las listas, dos datos parecidos son dos datos. */
+function isRetold(item, to, part) {
+  if (LISTS.has(item.id) || item.id !== part?.id || item.prefix !== (part.prefix ?? '')) return false
+  const [own, theirs] = [contentOf(item.text), contentOf(to)]
+  return own[0] === theirs[0] && own.length > 1 && own.filter((word) => has(theirs, word)).length > 1
 }
 
 const REASONS = {
@@ -316,9 +346,30 @@ export function checkChanges(answer, texts, { said, heard }) {
   const asks = []
   const unfound = []
   const taken = new Set()
+  /** "Los cornetes estaban pálidos": aunque la IA no copie bien lo de antes, se dijo cuál era. */
+  const itemLike = (to, part) => {
+    const alike = items.filter(
+      (item) =>
+        item.id === part?.id &&
+        contentOf(item.text).every((word) => has(spoken, word)) &&
+        contentOf(to).some((word) => has(words(item.text), word)),
+    )
+    return to && alike.length === 1 ? alike[0] : null
+  }
+  /** "Aspirina, se hincha", y nadie dijo que se hincha. */
+  const onlySaid = (text) =>
+    text
+      .split(', ')
+      .filter(
+        (piece, index) =>
+          !index || !contentOf(piece).length || contentOf(piece).some((word) => has(spoken, word)),
+      )
+      .join(', ')
+  const isKeyText = (text) => contentOf(text).some(isSerious)
   const out = takenOut(said, items)
   const asked = parseChanges(answer).filter(
-    ({ kind, to }) => kind !== 'add' || !out.some(({ text }) => words(to)[0] === words(text)[0]),
+    ({ kind, from, to }) =>
+      kind !== 'add' || !out.some(({ text }) => [from, to].some((said) => words(said)[0] === words(text)[0])),
   )
   const isAsked = (item) => asked.some((change) => change.kind !== 'add' && findItem(items, change) === item)
   const parsed = [
@@ -328,10 +379,14 @@ export function checkChanges(answer, texts, { said, heard }) {
       .map((item) => ({ kind: 'remove', part: partOf(item), from: item.text, to: '' })),
   ]
 
-  for (const { kind: wanted, part: named, from, to } of parsed) {
+  for (const { kind: wanted, part: named, from, to: answered } of parsed) {
     let kind = wanted
+    const to = kind === 'add' ? withoutRelative(answered, spoken) : answered
     const part = kind === 'add' ? rightPart(named, to) : named
-    const item = kind === 'add' ? null : findItem(items, { part, from })
+    // "Próstata aumentada, con un nódulo" no se suma a "Próstata aumentada, sin nódulos": la reemplaza.
+    const retold = kind === 'add' && items.find((item) => isRetold(item, to, part))
+    if (retold) kind = 'replace'
+    const item = retold || (kind === 'add' ? null : (findItem(items, { part, from }) ?? itemLike(to, part)))
     // Dos cambios sobre el mismo dato se pisarían.
     if (item && taken.has(item)) continue
     if (kind !== 'add' && !item) {
@@ -346,8 +401,10 @@ export function checkChanges(answer, texts, { said, heard }) {
       continue
     }
     let { id, prefix = '' } = item ?? part
-    let text = to
+    let text = kind === 'add' ? onlySaid(to) : to
     let reason = null
+    // Ni una palabra se dictó: la IA repitió algo de la ficha o del ejemplo.
+    if (kind === 'add' && !contentOf(text).some((word) => has(spoken, word)) && !isKeyText(text)) continue
 
     if (item && kind === 'replace') {
       const piece = insertPiece(item.text, text)
@@ -393,7 +450,11 @@ export function checkChanges(answer, texts, { said, heard }) {
     if (text) {
       const known = item ? words(item.text) : written
       const invented = contentOf(text).filter((word) => !has(spoken, word) && !has(known, word))
-      const isGrave = invented.some((word) => isSerious(word) || isNumber(word))
+      // Al agregar, un remedio o una cifra tiene que haberse dictado, aunque ya esté en otra parte de la ficha.
+      const isGrave = contentOf(text).some(
+        (word) =>
+          (isSerious(word) || isNumber(word)) && !has(spoken, word) && !(item && has(words(item.text), word)),
+      )
       if (isGrave || invented.length > contentOf(text).length / 2) reason = REASONS.unheard
       const guess = drugsIn(text).find((drug) => heard.has(drug) && !words(item?.text ?? '').includes(drug))
       if (guess) reason = REASONS.drug(heard.get(guess))
@@ -535,10 +596,11 @@ export async function understand(lesson, texts, lines) {
   const result = { ...first, texts: applyChanges(texts, first.changes) }
   if (!first.ignored.length) return result
   const second = await ask(result.texts, first.ignored)
-  // Lo que ya se cambió no se vuelve a tocar: la segunda vuelta solo suma.
-  const more = second.changes.filter(({ kind }) => kind === 'add')
+  // Lo que ya se cambió no se vuelve a tocar: si algo se cambió, la segunda vuelta solo suma.
+  const isOpen = ({ kind }) => kind === 'add' || !first.changes.length
+  const more = second.changes.filter(isOpen)
   const all = [...first.changes, ...more]
-  const asks = [...first.asks, ...second.asks.filter(({ kind }) => kind === 'add')]
+  const asks = [...first.asks, ...second.asks.filter(isOpen)]
   const used = [...all, ...asks]
   return {
     texts: applyChanges(result.texts, more),

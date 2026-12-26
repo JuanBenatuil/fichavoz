@@ -120,3 +120,29 @@ test('el alcohol va en la anamnesis, no en los remedios', () => {
   assert.equal(texts.medicamentos, undefined)
   assert.match(texts.anamnesis, /^Hace cinco días\. Sin fiebre\. Alcohol los fines de semana\./)
 })
+
+test('no agrega un familiar que nadie nombró, ni datos del ejemplo de la IA', () => {
+  const { texts } = correct(
+    'lo operaron de las amígdalas y es alérgico al látex',
+    'agregar | Familiares | Papá: operado de las amígdalas\ncambiar | Alergias | Mariscos | Látex, se hincha',
+  )
+  assert.equal(texts.familiares, undefined)
+  assert.match(texts.enfermedades, /\nOperación: Amígdalas$/)
+  assert.equal(texts.alergias, 'Penicilina, ronchas\nLátex')
+})
+
+test('"no, ponle" cambia un remedio por otro', () => {
+  const { texts } = correct(
+    'ciprofloxacino no ponle mejor cefixima de 400 una al día por 7 días',
+    'cambiar | Tratamiento | Ciprofloxacino de 500, 1 cada 12 horas por 7 días | Cefixima de 400, 1 al día por 7 días',
+  )
+  assert.equal(texts.tratamiento, 'Cefixima de 400, 1 al día por 7 días.')
+})
+
+test('volver a contar un dato con algo distinto lo reemplaza', () => {
+  const { texts } = correct(
+    'la próstata está aumentada y tiene un nódulo',
+    'agregar | Examen físico | Próstata aumentada con un nódulo',
+  )
+  assert.match(texts.anamnesis, /Examen físico: Próstata aumentada con un nódulo\.\n/)
+})

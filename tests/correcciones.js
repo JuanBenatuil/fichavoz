@@ -361,6 +361,80 @@ export const FINALES2 = [
   },
 ]
 
+export const CIEGAS = [
+  {
+    id: 'c1',
+    f: URO,
+    d: ['la tamsulosina es de cero coma ocho no de cero coma cuatro'],
+    si: { tratamiento: ['Tamsulosina de 0,8', 'noche', 'Ciprofloxacino'] },
+    no: { tratamiento: ['0,4'] },
+  },
+  {
+    id: 'c2',
+    f: URO,
+    d: ['te equivocaste en el papá lo que tuvo fue un infarto', 'y agrega que orina con chorro débil'],
+    si: { familiares: ['nfarto'], anamnesis: ['horro débil'] },
+    no: { familiares: ['próstata'] },
+  },
+  {
+    id: 'c3',
+    f: URO,
+    d: ['ya no toma metformina la suspendió hace un mes'],
+    si: { medicamentos: ['Losartán'] },
+    no: { medicamentos: ['Metformina de 850'] },
+  },
+  {
+    id: 'c4',
+    f: URO,
+    d: ['agrega un tacto rectal en el examen próstata blanda y sin dolor'],
+    si: { anamnesis: ['blanda', 'Abdomen blando'] },
+    no: {},
+  },
+  {
+    id: 'c5',
+    f: URO,
+    d: ['pídele además creatinina y una ecografía de vejiga'],
+    si: { examenes: ['Urocultivo', 'reatinina', 'cografía de vejiga'] },
+    no: {},
+  },
+  {
+    id: 'c6',
+    f: ORL,
+    d: ['el control es en dos meses'],
+    si: { indicaciones: ['Lavados'] },
+    re: { indicaciones: [/(2|dos) meses/] },
+    no: { indicaciones: ['1 mes'] },
+  },
+  {
+    id: 'c7',
+    f: ORL,
+    d: ['le operaron el tabique el 2010 y es alérgica a la dipirona'],
+    si: { enfermedades: ['Asma', 'abique', '2010'], alergias: ['ipirona'] },
+    no: {},
+  },
+  {
+    id: 'c8',
+    f: ORL,
+    d: ['la nariz tapada es solo del lado izquierdo', 'y no ronca'],
+    si: { motivo: ['izquierd', 'dos semanas'] },
+    no: { anamnesis: ['. Ronca en la noche'] },
+  },
+  {
+    id: 'c9',
+    f: ORL,
+    d: ['quita el escáner por ahora no lo vamos a hacer'],
+    si: {},
+    no: { examenes: ['Escáner'], anamnesis: ['Escáner'] },
+  },
+  {
+    id: 'c10',
+    f: ORL,
+    d: ['en el tratamiento agrega desloratadina de cinco una en la noche por quince días'],
+    si: { tratamiento: ['esloratadina', 'noche', '15', 'Amoxicilina', 'Mometasona'] },
+    no: {},
+  },
+]
+
 /** @returns {string[]} lo que quedó mal, o nada si la corrección salió perfecta */
 export function mistakes({ f, si, re = {}, no }, texts) {
   const bad = []
