@@ -190,13 +190,18 @@ const countWords = (lines) => lines.join(' ').split(/\s+/).filter(Boolean).lengt
 export function createOrganizer(lesson, isBusy = () => false) {
   /** Por tramo de la conversación, lo ya preguntado: pregunta -> { answer, lines }. */
   const known = new Map()
+  /** Por tramo, cuántas palabras tenía en la última vuelta de preguntas. */
+  const read = new Map()
   let spoken = []
   let working = null
   let finishing = false
 
   /** Una conversación solo crece. Si no sigue a la anterior es otra, y nada de lo adelantado sirve. */
   function update(lines) {
-    if (spoken.some((line, index) => line !== lines[index])) known.clear()
+    if (spoken.some((line, index) => line !== lines[index])) {
+      known.clear()
+      read.clear()
+    }
     spoken = [...lines]
   }
 
@@ -228,14 +233,14 @@ export function createOrganizer(lesson, isBusy = () => false) {
   async function workAhead() {
     const mustStop = () => finishing || isBusy()
     while (!mustStop()) {
-      const news = splitBlocks(repairTalk(spoken).lines).find((block) => {
-        const oldest = Math.min(
-          ...questions.map((question) => countWords(answersOf(block).get(question)?.lines ?? [])),
-        )
-        return countWords(block.lines) - oldest >= NEWS
-      })
+      const news = splitBlocks(repairTalk(spoken).lines).find(
+        ({ start, lines }) => countWords(lines) - (read.get(start) ?? 0) >= NEWS,
+      )
       if (!news) return
-      await withTalk(lesson, news.lines, (session) => askBlock(session, news, AHEAD, { mustStop }))
+      const pending = AHEAD.filter((question) => isPending(news, question))
+      if (pending.length)
+        await withTalk(lesson, news.lines, (session) => askBlock(session, news, pending, { mustStop }))
+      if (!mustStop()) read.set(news.start, countWords(news.lines))
     }
   }
 
