@@ -6,20 +6,21 @@
  * No entiende medicina: compara palabras (`words.js`).
  */
 import { FIELDS } from '../fields.js'
-import { isPrescription } from './rescue.js'
-import { contentOf, drugsIn, fixHearing, fold, isNumber, isSerious, sameWord, words } from './words.js'
+import { isMixed, isPrescription } from './rescue.js'
+import {
+  NEGATIVE,
+  answersNo,
+  contentOf,
+  drugsIn,
+  isNegative,
+  fixHearing,
+  fold,
+  isNumber,
+  isSerious,
+  sameWord,
+  words,
+} from './words.js'
 
-const NEGATIVE = /\b(no|sin|niega|niegan|ningun[oa]?|nunca|tampoco|nada|jamas)\b/
-/** "Un día no más" quiere decir "solo un día". */
-const withoutNoMas = (text) => fold(text).replace(/\bno mas\b/g, '')
-const isNegative = (text) => NEGATIVE.test(withoutNoMas(text))
-/** "No se preocupe" o "no veo pólipos" no contestan la pregunta anterior: lo dice el médico. */
-const DOCTOR_NO = /^\s*no (se preocupe|veo|se ve|hay|tiene|haga|tome|use|coma|deje|le)\b/
-const answersNo = (line = '') =>
-  !DOCTOR_NO.test(fold(line)) &&
-  /^\s*(?:(?:doctora?|mm+|eh+|ah+|a|uy|pucha) )*(no|ningun[oa]?|nunca|tampoco|nada)\b/.test(
-    withoutNoMas(line),
-  )
 const STOPPED = /\b(deje|dejo|dejado|tomaba|usaba|suspendi\w*|ya no (lo |la )?(tomo|uso))\b/
 /** Consejos al revés: "evite acostarse de lado" no es "acostarse de lado". */
 const AVOID = /^(no|evit\w*|sin|nunca|deje|dejar)$/
@@ -70,7 +71,12 @@ const statementsOf = (answer) =>
     .split(/\n+|(?<=[a-zñáéíóú)]{2})\.\s+/i)
     .map((text) => text.replace(/^[\s\-*•\d]*[.)\-*•]\s+|^[\s\-*•]+/, '').replace(/[\s.]+$/, ''))
     .map((text) => text.replace(/^(enfermedad|diagnóstico|remedio|medicamento|examen|hábito):\s*/i, ''))
-    .map((text) => text.replace(/ mejor$/i, '').replace(/^presión( alta)?$/i, 'Hipertensión'))
+    .map((text) =>
+      text
+        .replace(/ mejor$/i, '')
+        .replace(/^sí, /i, '')
+        .replace(/^presión( alta)?$/i, 'Hipertensión'),
+    )
     .filter((text) => text && !NOTHING.test(fold(text).trim()) && !ABOUT_TALK.test(fold(text)))
 
 const ORGAN =
@@ -221,7 +227,12 @@ export function checkAnswers(answers, lines) {
       // Un examen que se pidió junto con los cuidados va en Exámenes.
       const id = asked === 'indicaciones' && isExam(statement) ? 'examenes' : asked
       const field = (fields[id] ??= { text: '', sources: [], doubts: [] })
-      const written = id === 'familiares' ? withCancer(statement, lines) : statement
+      const written =
+        id === 'familiares'
+          ? withCancer(statement, lines)
+          : id === 'hipotesis'
+            ? statement.replace(/^\p{L}+: +/u, '')
+            : statement
       const text = written[0].toUpperCase() + written.slice(1)
       const key = contentOf(text).join(' ') || fold(text)
       const others = seen.get(key) ?? []
@@ -293,8 +304,7 @@ export function checkAnswers(answers, lines) {
     const sources = lines.flatMap((line, index) => {
       if (!/alergi/.test(fold(line))) return []
       // "No, ninguna que yo sepa, a los gatos sí": negó y después nombró una.
-      const isMixed = /\b(si|pero|salvo|excepto|solo|menos)\b/.test(fold(lines[index + 1] ?? ''))
-      return allergies.denied && !isMixed ? [] : [index, index + 1]
+      return allergies.denied && !isMixed(fold(lines[index + 1] ?? '')) ? [] : [index, index + 1]
     })
     if (sources.length)
       allergies.doubts.push({

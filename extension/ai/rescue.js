@@ -2,7 +2,7 @@
  * Red de seguridad: datos que un modelo chico se salta y que se reconocen por cómo se dicen, como los
  * remedios, las operaciones, el tabaco y el próximo control. Solo copia trozos de lo que se dijo.
  */
-import { contentOf, drugsIn, fold, sameWord, words } from './words.js'
+import { answersNo, contentOf, drugsIn, fold, sameWord, words } from './words.js'
 
 /** Una frase hablada sigue con otra cosa después de esto. */
 const CUT =
@@ -28,6 +28,9 @@ const SMOKING = /\b(fum\w+|cigarr\w*|tabaco)\b/
 const SMOKED = /\b(fumaba|fume|dej[eo])\b/
 const NEXT_VISIT =
   /\b(nos vemos|control|controlo|vuelv[ae]|venga|l[ao] veo|volver)\b.*?\b(?:en|dentro de) ((?:\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince) (?:dias?|semanas?|mes(?:es)?|anos?))\b/
+
+/** Después de negar, nombró algo. */
+export const isMixed = (reply) => /\b(si|pero|salvo|excepto|solo|menos)\b/.test(reply)
 
 /** El médico lo está recetando hoy; no es algo que el paciente ya tome. */
 export const isPrescription = (line) => PRESCRIBED.test(fold(line)) && !TAKEN.test(fold(line))
@@ -90,9 +93,18 @@ export function rescue(texts, lines) {
         })
     }
 
+    // "No, ninguna, a los gatos sí" no cuenta: ahí `check.js` avisa.
+    if (/alergi/.test(said) && !texts.alergias && answersNo(lines[index + 1]) && !isMixed(after))
+      found.push({ id: 'alergias', answer: 'No refiere alergias' })
+
     const visit = said.match(NEXT_VISIT)
-    if (visit && !/\b(control|volver|vuelve|semanas?|mes(es)?)\b/.test(fold(texts.indicaciones ?? '')))
-      found.push({ id: 'indicaciones', answer: `Control en ${visit[2]}` })
+    const spoken = line.normalize('NFC')
+    const at = visit ? said.indexOf(visit[2], visit.index) : 0
+    if (
+      visit &&
+      !/\b(control\w*|visita|volver|vuelve|semanas?|mes(es)?)\b/.test(fold(texts.indicaciones ?? ''))
+    )
+      found.push({ id: 'indicaciones', answer: `Control en ${spoken.slice(at, at + visit[2].length)}` })
   })
   return found
 }

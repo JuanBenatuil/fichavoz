@@ -175,3 +175,15 @@ const SERIOUS_SHAPE =
   /(itis|osis|oma|emia|patia|algia|cilina|micina|floxacino|prazol|sartan|statina|tadina|sona|olol|pril)$|^(alerg|asma|cancer|tumor|diabet|hipert|hipot|infart)/
 /** Remedio, enfermedad o alergia: inventar una de estas es grave en cualquier campo. */
 export const isSerious = (word) => SERIOUS_TERMS.has(word) || SERIOUS_SHAPE.test(word)
+
+export const NEGATIVE = /\b(no|sin|niega|niegan|ningun[oa]?|nunca|tampoco|nada|jamas)\b/
+/** "Un día no más" quiere decir "solo un día". */
+const withoutNoMas = (text) => fold(text).replace(/\bno mas\b/g, '')
+export const isNegative = (text) => NEGATIVE.test(withoutNoMas(text))
+/** "No se preocupe" o "no veo pólipos" no contestan la pregunta anterior: lo dice el médico. */
+const DOCTOR_NO = /^\s*no (se preocupe|veo|se ve|hay|tiene|haga|tome|use|coma|deje|le)\b/
+export const answersNo = (line = '') =>
+  !DOCTOR_NO.test(fold(line)) &&
+  /^\s*(?:(?:doctora?|mm+|eh+|ah+|a|uy|pucha) )*(no|ningun[oa]?|nunca|tampoco|nada)\b/.test(
+    withoutNoMas(line),
+  )
