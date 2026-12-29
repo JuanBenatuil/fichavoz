@@ -310,6 +310,8 @@ const COMPLAINTS = [
   },
 ]
 
+const BIRTHS = /\bpartos? (normal(es)?|vaginal(es)?)\b|\b(\d+|un|dos|tres|cuatro|cinco) partos\b/
+
 export function rescue(texts, lines, questions = [], punctuated = lines) {
   const topics = topicsOf(lines)
   const found = []
@@ -351,7 +353,9 @@ export function rescue(texts, lines, questions = [], punctuated = lines) {
       if (/^(y )?(toma|usa) /.test(said) && !/^si\b/.test(after)) continue
       // "¿Y el losartán lo dejo?" "No, no lo suspenda."
       if (KEEP.test(said)) continue
-      if (PRESCRIBED.test(said)) found.push({ id: 'tratamiento', answer })
+      // "Paracetamol cada 8 horas si tienes dolor": así habla quien receta, aunque sea otra frase.
+      if (PRESCRIBED.test(said) || /\bsi (tiene|tienes) (dolor|fiebre|molestias)\b/.test(said))
+        found.push({ id: 'tratamiento', answer })
       else if (TAKEN.test(`${before} ${said}`) || topics[index] === 'taken')
         found.push({ id: 'medicamentos', answer: answer.replace(', ', ' ') })
       else found.push({ id: 'medicamentos', answer, unsure: true })
@@ -470,6 +474,17 @@ export function rescue(texts, lines, questions = [], punctuated = lines) {
           .replace(/^(?:(?:ya|sí|mire|es que|doctora?|eh|uf) )+/i, '')
         found.push({ id: 'anamnesis', answer: `Refiere: “${told}”`, quote: true })
       }
+    }
+
+    // Los partos importan en urología y la IA suele saltárselos.
+    if (
+      !questions[index] &&
+      BIRTHS.test(said) &&
+      !/parto|cesarea/.test(noted()) &&
+      !FAMILY_FIRST.test(said)
+    ) {
+      const weight = /\bpes[oa]\w*\b.*\bkilos?\b/.test(after) ? `. ${lines[index + 1]}` : ''
+      found.push({ id: 'anamnesis', answer: `${line.replace(/[.,]+$/, '')}${weight.replace(/[.,]+$/, '')}` })
     }
 
     // "¿Cómo andan las erecciones?" "Hace un año que me cuesta": el tema quedó en la pregunta.

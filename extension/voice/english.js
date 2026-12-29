@@ -5,7 +5,8 @@
 const ENGLISH = new Set(
   `the and with is are of very not in to you for it that have was yes we my this what or from an on at be she
   they there but if his her your by were had does did will can so then when which who how all more also just
-  like know okay although well it's i'm that's don't i've you've`.split(/\s+/),
+  like know okay although well it's i'm that's don't i've you've i one two three any over since pardon days
+  weeks examined blanket vesicle listen`.split(/\s+/),
 )
 export const isEnglish = (word) => ENGLISH.has(word.toLowerCase())
 

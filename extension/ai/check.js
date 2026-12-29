@@ -901,7 +901,7 @@ export function checkAnswers(answers, lines) {
       // "Pase a la camilla y quítese la ropa" es para examinar, no un tratamiento.
       if (
         id === 'tratamiento' &&
-        /\b(camilla|quitese|subase)\b|^(vesicula|prostata|vesical)\W*$/.test(fold(text))
+        /\b(camilla|quitese|subase)\b|^((la|el) )?(vesicula|prostata|vesical)\W*$/.test(fold(text))
       )
         continue
       if (id === 'medicamentos' && isNewToday(text)) continue
@@ -951,7 +951,9 @@ export function checkAnswers(answers, lines) {
   /** "Vaya a urgencia si se le duerme la cara", y otra vez al revés: queda la que dice más. */
   const isSaidTwice = (item) => {
     const wordsOf = (text) =>
-      contentOf(text).filter((word) => !/^(ir|vaya|va|haga\w*|hacer\w*|met(as?|an|erse|erte))$/.test(word))
+      contentOf(text).filter(
+        (word) => !/^(ir|vaya|va|haga\w*|hacer\w*|lave\w*|lavar\w*|met(as?|an|erse|erte))$/.test(word),
+      )
     const own = wordsOf(item.text)
     // La frase entera sobra si sus partes ya están por separado.
     const parts = accepted

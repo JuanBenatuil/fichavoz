@@ -116,6 +116,15 @@ const joinTens = (line) => line.replace(/(?<![\d,.])([3-9])0 y ([1-9])(?![\d,.]\
 const HEARD_IN_ENGLISH = [
   [/(?<!\p{L})pardon,? (?:or )?(?=\d)/giu, 'perdón, '],
   [/(?<!\p{L})pardon(?!\p{L})/giu, 'perdón'],
+  [/(?<=\d )grams?(?!\p{L})/giu, 'gramo'],
+  [/(?<!\p{L})a cada (?=\d+ horas)/giu, 'cada '],
+  [/(?<!\p{L})prostate(?!\p{L})/giu, 'próstata'],
+  [/(?<!\p{L})altacto(?!\p{L})/giu, 'al tacto'],
+  [/(?<=abdomen )blanco(?!\p{L})/giu, 'blando'],
+  // Suenan igual y cambian la indicación.
+  [/(?<!\p{L})no (la|lo) dejé(?= por su cuenta)/giu, 'no $1 deje'],
+  [/^la ve(?= con (?:agua|suero))/iu, 'Lave'],
+  [/(?<=testículos y el )amo(?!\p{L})/giu, 'ano'],
   [/(?<=por )three days(?!\p{L})/giu, 'tres días'],
   // "Me salen ronchas" sin la ene.
   [/(?<=(?:sale|salen|salieron|salió) )rochas(?!\p{L})/giu, 'ronchas'],

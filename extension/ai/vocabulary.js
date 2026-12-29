@@ -56,7 +56,9 @@ export const OTHER_TERMS =
   polisomnografía radiografía tomografía ecografía hemograma septoplastía turbinoplastía amigdalectomía
   adenoidectomía timpanoplastía nistagmo epley fonoaudiólogo fonoaudióloga kinesiólogo audífonos tímpano tímpanos amígdalas
   adenoides cornetes tabique mucosa conducto laringe faringe ecotomografía ecocardiograma videolaringoscopía
-  uretrocistografía clamidia gonorrea leucocitos nitritos`.split(/\s+/)
+  uretrocistografía clamidia gonorrea leucocitos nitritos globo parto partos perineo puñopercusión`.split(
+    /\s+/,
+  )
 
 /** Palabras de cualquier consulta que, sueltas o al empezar, se confunden con otras. */
 export const COMMON =

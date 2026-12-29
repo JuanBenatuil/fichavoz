@@ -94,7 +94,8 @@ export function createParakeet({ ort, encoder, decoder, tokens, booster }) {
   return async function transcribe(audio) {
     const text = await transcribeOnce(audio)
     if (isNoise(text)) return ''
-    if (englishIn(text) < 2) return text
+    // Una sola palabra en inglés ya es señal: "pardon, or three" suele ser justo la corrección.
+    if (!englishIn(text)) return text
     // Cortado de otra manera, el modelo suele volver al español.
     const halves = []
     for (const half of cutInTwo(audio)) halves.push(await transcribeOnce(half))
