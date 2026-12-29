@@ -176,6 +176,17 @@ export const MISHEARD = [
   [/quiero ver(l[oa]|te)(?= (?:en|dentro))/, 'veo'],
   [/mecho/, ''],
   [/like(?= )/, ''],
+  [/mari[cz]o(?:sel|cele|c[eé])/, 'varicocele'],
+  [/(?:que|ke)tol[aá]co/, 'ketorolaco'],
+  [/(?:vis|li)cerina/, 'glicerina'],
+  [/[sc]edumen|serumen/, 'cerumen'],
+  [/(un[oa]) en ritma/, '$1 arritmia'],
+  [/liebre(?= o ardor| alta|\?)/, 'fiebre'],
+  [/bye viene/, 'va y viene'],
+  [/pielo tacto/, 'pielo TAC'],
+  // "De 50" se oye "D50".
+  [/d(?=\d{2,4}(?![\d,]))/, 'de '],
+  [/cero com a(?= )/, 'cero coma'],
 ].map(([pattern, meant]) => [new RegExp(`(?<!\\p{L})(?:${pattern.source})(?!\\p{L})`, 'giu'), meant])
 
 /** Enfermedades de siempre, sobre texto sin tildes. */
