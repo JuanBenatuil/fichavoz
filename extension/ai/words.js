@@ -121,7 +121,9 @@ const HEARD_IN_ENGLISH = [
   [/(?<!\p{L})prostate(?!\p{L})/giu, 'próstata'],
   [/(?<!\p{L})altacto(?!\p{L})/giu, 'al tacto'],
   [/(?<=abdomen )blanco(?!\p{L})/giu, 'blando'],
+  [/(?<!\p{L})pression(?!\p{L})/giu, 'presión'],
   // Suenan igual y cambian la indicación.
+  [/^¿?dejó (?=(?:la|el) [^?]*\?)/iu, '¿Dejo '],
   [/(?<!\p{L})no (la|lo) dejé(?= por su cuenta)/giu, 'no $1 deje'],
   [/^la ve(?= con (?:agua|suero))/iu, 'Lave'],
   [/(?<=testículos y el )amo(?!\p{L})/giu, 'ano'],

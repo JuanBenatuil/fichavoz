@@ -23,6 +23,7 @@ const PER_PIECE_AGAIN = 1
 const FEWEST_WORDS = 0.8
 /** Lo que resta una palabra en inglés. */
 const FOREIGN = 5
+const FOREIGN_FORCED = 25
 
 const indexOfMax = (values, from, to) => {
   let best = from
@@ -64,8 +65,8 @@ const countWords = (text) => text.split(/\s+/).filter(Boolean).length
 const isShortEnglish = (word) => word.length < 3 && isEnglish(word)
 const isLongEnglish = (word) => word.length > 2 && isEnglish(word)
 /** Lo que se resta al escribir otro pedazo. Si la palabra siguió y ya no es inglés ("and", "andar"), se devuelve. */
-const foreignCost = (before, word, isNew) =>
-  FOREIGN *
+const foreignCost = (before, word, isNew, cost) =>
+  cost *
   ((isLongEnglish(word) ? 1 : 0) +
     (isNew && isShortEnglish(before) ? 1 : 0) -
     (!isNew && isLongEnglish(before) ? 1 : 0))
@@ -100,10 +101,17 @@ export function createParakeet({ ort, encoder, decoder, tokens, booster }) {
     const halves = []
     for (const half of cutInTwo(audio)) halves.push(await transcribeOnce(half))
     const again = halves.filter(Boolean).join(' ')
-    return englishIn(again) < englishIn(text) && countWords(again) > countWords(text) / 2 ? again : text
+    const better =
+      englishIn(again) < englishIn(text) && countWords(again) > countWords(text) / 2 ? again : text
+    if (!englishIn(better)) return better
+    // Si todavía queda inglés, se vuelve a escribir castigándolo mucho más.
+    const forced = await transcribeOnce(audio, FOREIGN_FORCED)
+    return englishIn(forced) < englishIn(better) && countWords(forced) > countWords(better) / 2
+      ? forced
+      : better
   }
 
-  async function transcribeOnce(audio) {
+  async function transcribeOnce(audio, foreign = FOREIGN) {
     const { data, frames } = melSpectrogram(audio)
     if (!frames) return ''
     const encoded = await encoder.run({
@@ -111,13 +119,13 @@ export function createParakeet({ ort, encoder, decoder, tokens, booster }) {
       [encoder.inputNames[1]]: new Tensor('int64', [BigInt(frames)], [1]),
     })
     const sound = encoded[encoder.outputNames[0]]
-    const text = await write(sound, PER_PIECE)
+    const text = await write(sound, PER_PIECE, foreign)
     if (countWords(text) >= (audio.length / RATE) * FEWEST_WORDS) return text
-    const longer = await write(sound, PER_PIECE_AGAIN)
+    const longer = await write(sound, PER_PIECE_AGAIN, foreign)
     return englishIn(longer) > englishIn(text) ? text : longer
   }
 
-  async function write({ data: features, dims }, perPiece) {
+  async function write({ data: features, dims }, perPiece, foreign) {
     const [, size, length] = dims
     const frameAt = (at) =>
       new Tensor(
@@ -140,7 +148,7 @@ export function createParakeet({ ort, encoder, decoder, tokens, booster }) {
         const next = versions.filter((version) => version.at !== at)
         for (const version of now) {
           const { scores, hidden, cell } = await predict(frame, version.state)
-          next.push(...continuations(version, scores, { hidden, cell }, perPiece))
+          next.push(...continuations(version, scores, { hidden, cell }, perPiece, foreign))
         }
         versions = keepBest(next)
       }
@@ -148,7 +156,7 @@ export function createParakeet({ ort, encoder, decoder, tokens, booster }) {
       versions = versions.filter((version) => version.at < length)
       if (!versions.length) break
     }
-    const total = ({ score, word }) => score - (isShortEnglish(word) ? FOREIGN : 0)
+    const total = ({ score, word }) => score - (isShortEnglish(word) ? foreign : 0)
     const best = done.reduce((a, b) => (total(b) > total(a) ? b : a))
     return (
       best.written
@@ -162,7 +170,7 @@ export function createParakeet({ ort, encoder, decoder, tokens, booster }) {
   }
 
   /** Lo que podría venir después: otro pedazo de palabra o nada, y cuántos cuadros saltarse. */
-  function continuations(version, scores, state, perPiece) {
+  function continuations(version, scores, state, perPiece, foreign) {
     const chance = logSoftmax(scores, 0, blank + 1)
     const skipChance = logSoftmax(scores, blank + 1, scores.length)
     const bestSkip = indexOfMax(scores, blank + 1, scores.length)
@@ -181,7 +189,7 @@ export function createParakeet({ ort, encoder, decoder, tokens, booster }) {
         ...after,
         written: [...version.written, token],
         word,
-        score: score + perPiece + (boosted?.score ?? 0) - foreignCost(version.word, word, isNew),
+        score: score + perPiece + (boosted?.score ?? 0) - foreignCost(version.word, word, isNew, foreign),
         place: boosted?.node,
         state: { ...state, last: token },
       }

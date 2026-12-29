@@ -901,7 +901,7 @@ export function checkAnswers(answers, lines) {
       // "Pase a la camilla y quítese la ropa" es para examinar, no un tratamiento.
       if (
         id === 'tratamiento' &&
-        /\b(camilla|quitese|subase)\b|^((la|el) )?(vesicula|prostata|vesical)\W*$/.test(fold(text))
+        /^sangre$|\b(camilla|quitese|subase)\b|^((la|el) )?(vesicula|prostata|vesical)\W*$/.test(fold(text))
       )
         continue
       if (id === 'medicamentos' && isNewToday(text)) continue

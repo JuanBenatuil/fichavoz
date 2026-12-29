@@ -51,6 +51,7 @@ const SLANG = [
  */
 export const NICKNAMES = [
   [/tamsu/, 'tamsulosina'],
+  [/clopi(?!dogrel)(?:al)?/, 'clopidogrel'],
   [/finas/, 'finasterida'],
   [/dutas/, 'dutasterida'],
   [/solife/, 'solifenacina'],
