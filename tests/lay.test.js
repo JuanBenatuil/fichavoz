@@ -94,11 +94,14 @@ test('no traduce lo que en una conversación normal quiere decir otra cosa', () 
   }
 })
 
-test('un remedio dicho a medias queda como pregunta, salvo que el médico lo nombre bien', () => {
+test('un apodo conocido se anota y queda para la repasada; lo que hubo que adivinar se pregunta', () => {
   const asked = ['¿Qué remedios toma?', 'Tomo la tamsu en la noche.']
   const field = fill('medicamentos', 'Tamsulosina', asked)
-  assert.equal(field.text, '')
-  assert.match(field.doubts[0].text, /tamsulosina/i)
+  assert.match(field.text, /^Tamsulosina/)
+  assert.deepEqual(field.doubts, [])
+  const garbled = fill('medicamentos', 'Clopidogrel', ['¿Qué remedios toma?', 'Tomo la clopial.'])
+  assert.equal(garbled.text, '')
+  assert.match(garbled.doubts[0].text, /clopidogrel/i)
   const named = fill('medicamentos', 'Tamsulosina', [...asked, 'Ya, la tamsulosina.'])
   assert.match(named.text, /^Tamsulosina/)
   assert.deepEqual(named.doubts, [])

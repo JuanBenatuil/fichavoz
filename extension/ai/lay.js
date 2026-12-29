@@ -28,6 +28,7 @@ const SLANG = [
   [/los testes/, 'los testículos'],
   [/la puntita(?= del pene)|la punta del pene/, 'el glande'],
   [/la boca del est[oó]mago/, 'el epigastrio'],
+  [/aspirin(?:ita|eta)/, 'aspirina'],
   [/las anginas/, 'las amígdalas'],
   [/el galillo/, 'la úvula'],
   [new RegExp(`${ARTICLE} (?:coco|huevo)(?= (?:derecho|izquierdo))`), '$1 testículo'],
@@ -46,7 +47,7 @@ const SLANG = [
 ].map(whole)
 
 /**
- * Remedios dichos a medias. Se entienden, pero los confirma el médico. Solo comienzos que no son otra palabra
+ * Remedios dichos a medias. Se anotan con el nombre completo y el panel los destaca para la repasada. Solo comienzos que no son otra palabra
  * ni calzan con dos remedios.
  */
 export const NICKNAMES = [
@@ -78,6 +79,8 @@ const TO_URINATE =
 const TIMES = '(\\d+(?: o \\d+)?|una|dos|tres|cuatro|cinco|varias) veces'
 
 const FORMAL = [
+  // Como enfermedad, sola: "El azúcar".
+  [/(?<=^|\n)(?:el )?az[uú]car(?=\.?(?:$|\n))/, 'diabetes'],
   [new RegExp(`(?:(?:le|me) )?(?:ardor|arde|quemaz[oó]n|quema|dolor|duele) ${TO_URINATE}`), 'disuria'],
   [/(?:sangre en la orina|orina con sangre|(?:orina|mea|orinando|meando) (?:con )?sangre)/, 'hematuria'],
   [

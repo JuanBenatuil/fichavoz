@@ -80,7 +80,7 @@ const hasFinding = (text) =>
   )
 
 /** Listas de la ficha: van con un dato por línea, y ahí no se anota lo que el paciente niega. */
-const NONE_KNOWN = /^(a )?(no|ningun[oa]?|nada)(,? nada)?( que (yo )?(sepa|recuerde))?$/
+const NONE_KNOWN = /^(no,? )?(a )?(no|ningun[oa]?|nada)(,? nada)?( que (yo )?(sepa|recuerde))?$/
 /** Desde aquí el médico examina: lo que se dijo antes lo contó el paciente. */
 const EXAM_STARTS =
   /\bcamilla\b|\b(l[oae]|te) (voy a |vamos a )?(examin|revis)|\bvamos a (mirar|examinar|ver)\b|^a ver\b/
@@ -257,8 +257,14 @@ function readTalk(rawLines) {
     punctuated,
     decisions: decisionsIn(lines),
     heard,
-    /** Cuántas frases hay entre dos, sin contar las que quedaron vacías cuando alguien se corrigió. */
-    apart: (a, b) => lines.slice(Math.min(a, b), Math.max(a, b)).filter(Boolean).length,
+    /**
+     * Cuántas frases hay entre dos. No cuentan las preguntas ("¿Desde cuándo?" no separa la molestia de su
+     * respuesta) ni las que quedaron vacías cuando alguien se corrigió.
+     */
+    apart: (a, b) =>
+      lines
+        .slice(Math.min(a, b), Math.max(a, b))
+        .filter((line, at) => line && (!at || !punctuated[Math.min(a, b) + at].includes('?'))).length,
     find: (word) =>
       spoken.flatMap((said, index) => (said.some((other) => sameWord(word, other)) ? [index] : [])),
     /** Se dijo en una frase negativa, en una pregunta que se contestó "no", o como algo que ya dejó. */
@@ -555,7 +561,18 @@ function problemOf(id, text, talk, sources, isFinding) {
   )
     return 'drug'
   // La IA reconoció un remedio que la voz oyó a medias.
-  if (drugsIn(text).some((drug) => talk.heard.has(drug) || (!talk.find(drug).length && heardAs(drug, talk))))
+  // Un apodo conocido ("la amlo") se anota y queda destacado para la repasada; lo que hubo que adivinar se pregunta.
+  const isShortened = (drug) => {
+    const said = talk.heard.get(drug)
+    return said && drug.startsWith(fold(said).replaceAll('b', 'v'))
+  }
+  if (
+    drugsIn(text).some(
+      (drug) =>
+        (talk.heard.has(drug) && !isShortened(drug)) || (!talk.find(drug).length && heardAs(drug, talk)),
+    ) &&
+    !drugsIn(text).every(isShortened)
+  )
     return 'drug'
   if (id === 'hipotesis' && isRuledOut(text, talk)) return 'denied'
   if (isInverted(text, talk, sources)) return 'inverted'
@@ -905,7 +922,7 @@ export function checkAnswers(answers, lines) {
       )
         continue
       // "Para adelgazar la sangre" no es un remedio llamado sangre.
-      if (id === 'medicamentos' && fold(text) === 'sangre') continue
+      if (id === 'medicamentos' && /^(la )?sangre$|\bpresion en\b/.test(fold(text))) continue
       if (id === 'medicamentos' && isNewToday(text)) continue
       if (id === 'medicamentos' && onlyPrescribed(text)) {
         if (isPrescribed(text)) continue
@@ -954,7 +971,10 @@ export function checkAnswers(answers, lines) {
   const isSaidTwice = (item) => {
     const wordsOf = (text) =>
       contentOf(text).filter(
-        (word) => !/^(ir|vaya|va|haga\w*|hacer\w*|lave\w*|lavar\w*|met(as?|an|erse|erte))$/.test(word),
+        (word) =>
+          !/^(ir|vaya|va|haga\w*|hacer\w*|lave\w*|lavar\w*|seque\w*|secar\w*|met(as?|an|erse|erte))$/.test(
+            word,
+          ),
       )
     const own = wordsOf(item.text)
     // La frase entera sobra si sus partes ya están por separado.

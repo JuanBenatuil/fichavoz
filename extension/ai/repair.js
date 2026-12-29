@@ -363,7 +363,7 @@ function dropCancelled(lines) {
       .replace(OTHER_PROBLEM, '')
       .replace(DRUG_CANCELLED, (all, name) => (drugsIn(name).length ? '' : all))
       .replace(
-        /(\p{L}{5,})(?: de \d+)? (?:no )?(?:es[ae] )?(?:ya )?me l[oa] (?:cambiaron|quitaron|suspendieron|sacaron|retiraron)(?!\p{L})/iu,
+        /(\p{L}{5,})(?: de \d+)?(?: algo)?,? (?:no )?(?:es[ae] )?(?:ya )?me l[oa] (?:cambiaron|quitaron|suspendieron|sacaron|retiraron)(?!\p{L})/iu,
         (all, name) => (drugsIn(name).length ? '' : all),
       ),
   )

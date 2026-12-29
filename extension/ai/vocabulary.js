@@ -45,7 +45,7 @@ export const CONDITIONS =
   hiperplasia prostatitis cistitis pielonefritis uretritis litiasis urolitiasis nefrolitiasis hidronefrosis
   hematuria incontinencia varicocele hidrocele fimosis parafimosis balanitis epididimitis orquitis criptorquidia
   hipogonadismo peyronie infertilidad adenocarcinoma nódulos pólipos poliposis reflujo hipertensión diabetes hipotiroidismo hipertiroidismo ménière neuritis vestibular laberintitis asma alergia cáncer
-  carcinoma infarto arritmia anticoagulante epilepsia insuficiencia tuberculosis perforación desviación`.split(
+  carcinoma infarto arritmia anticoagulante epilepsia insuficiencia tuberculosis perforación desviación cerumen`.split(
     /\s+/,
   )
 export const OTHER_TERMS =
