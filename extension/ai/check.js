@@ -901,9 +901,11 @@ export function checkAnswers(answers, lines) {
       // "Pase a la camilla y quítese la ropa" es para examinar, no un tratamiento.
       if (
         id === 'tratamiento' &&
-        /^sangre$|\b(camilla|quitese|subase)\b|^((la|el) )?(vesicula|prostata|vesical)\W*$/.test(fold(text))
+        /\b(camilla|quitese|subase)\b|^((la|el) )?(vesicula|prostata|vesical)\W*$/.test(fold(text))
       )
         continue
+      // "Para adelgazar la sangre" no es un remedio llamado sangre.
+      if (id === 'medicamentos' && fold(text) === 'sangre') continue
       if (id === 'medicamentos' && isNewToday(text)) continue
       if (id === 'medicamentos' && onlyPrescribed(text)) {
         if (isPrescribed(text)) continue
