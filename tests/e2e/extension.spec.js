@@ -255,6 +255,17 @@ test('en los medicamentos distingue otra dosis de otro remedio', async ({ chart,
   await expect(items(chart, 'medicineConsumption')).toHaveText(['• Vitamina', '• Vitamina D'], SLOW)
 })
 
+test('destaca las dosis para la repasada, y la que el remedio no trae', async ({ panel }) => {
+  await reviewFirst(panel)
+  await field(panel, 'Medicamentos que toma').fill('Levotiroxina de 65 microgramos\nMetformina de 850')
+  await expect(panel.locator('.dose')).toHaveText([
+    'Levotiroxina 65 microgramos (no viene así)',
+    'Metformina 850',
+  ])
+  await expect(panel.locator('.dose--odd')).toHaveCount(1)
+  await panel.screenshot({ path: 'test-results/dosis.png' })
+})
+
 test('al seguir grabando ordena todo de nuevo sin tocar lo corregido a mano', async ({ chart, panel }) => {
   await answer(panel, { motivo: 'Dolor de oído', tratamiento: 'Gotas' })
   await record(panel, 'me duele el oído', 'use estas gotas')

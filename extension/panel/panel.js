@@ -23,6 +23,7 @@ import {
   setupMicrophone,
   stopTest,
 } from './mic.js'
+import { dosesIn } from '../ai/doses.js'
 import { doubtCards } from './doubts.js'
 import { element } from './dom.js'
 import { askItems, changeItems } from './fixes.js'
@@ -534,6 +535,7 @@ function buildFields() {
     view.text.value = draft.texts[id] ?? ''
     view.text.addEventListener('input', () => {
       editText(id, view.text.value)
+      renderNotes(id)
       render()
     })
     view.text.addEventListener('blur', render)
@@ -571,10 +573,27 @@ const MIC_NEEDED = {
 
 const quote = (index) => `“${draft.lines[index]}”`
 
+/** Las dosis, destacadas para la repasada: con más fuerza las que ese remedio no trae. */
+function doseNotes(id) {
+  const doses = ['medicamentos', 'tratamiento'].includes(id) ? dosesIn(draft.texts[id]) : []
+  if (!doses.length) return []
+  const list = element('p', { className: 'field__doses', textContent: 'Revisa las dosis: ' })
+  list.append(
+    ...doses.map(({ drug, dose, exists }) =>
+      element('strong', {
+        className: exists ? 'dose' : 'dose dose--odd',
+        textContent: exists ? `${drug} ${dose}` : `${drug} ${dose} (no viene así)`,
+      }),
+    ),
+  )
+  return [list]
+}
+
 /** De dónde salió cada campo. */
 function renderNotes(id) {
   const { sources = [], inferred = [] } = draft.notes[id] ?? {}
   fieldView(id).notes.replaceChildren(
+    ...doseNotes(id),
     // Solo mientras el nombre deducido siga escrito.
     ...inferred
       .filter(({ drug }) => draft.texts[id]?.includes(drug))

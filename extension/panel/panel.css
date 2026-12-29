@@ -203,6 +203,23 @@ body {
   color: var(--warn-text);
 }
 
+/* Las dosis se miran de un vistazo; la que ese remedio no trae, todavía más. */
+.dose {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--warn-border);
+  border-radius: 4px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-weight: 600;
+}
+.dose--odd {
+  border-color: var(--danger);
+  color: var(--danger);
+  font-weight: 700;
+}
+
 .field__source {
   color: var(--muted);
   font-size: 13px;
