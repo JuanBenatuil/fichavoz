@@ -112,9 +112,18 @@ export const isFamilyAllergy = (line, allergen) =>
 /** "30 y 8" es treinta y ocho. */
 const joinTens = (line) => line.replace(/(?<![\d,.])([3-9])0 y ([1-9])(?![\d,.]\d|\d)/g, '$1$2')
 
+/** La voz precisa a veces salta al inglés justo al corregirse: "Dos semanas. Pardon, or tres". */
+const HEARD_IN_ENGLISH = [
+  [/(?<!\p{L})pardon,? (?:or )?(?=\d)/giu, 'perdón, '],
+  [/(?<!\p{L})pardon(?!\p{L})/giu, 'perdón'],
+  [/(?<=por )three days(?!\p{L})/giu, 'tres días'],
+  // "Me salen ronchas" sin la ene.
+  [/(?<=(?:sale|salen|salieron|salió) )rochas(?!\p{L})/giu, 'ronchas'],
+]
+
 /** Corrige lo que el reconocimiento de voz suele oír mal: términos médicos "la veo" en una palabra, y lo que se corrigió al hablar. */
 export function fixHearing(line) {
-  const meant = MISHEARD.reduce(
+  const meant = [...MISHEARD, ...HEARD_IN_ENGLISH].reduce(
     (text, [pattern, word]) => text.replace(pattern, word),
     translateSlang(writeNumbers(joinTens(line))),
   )

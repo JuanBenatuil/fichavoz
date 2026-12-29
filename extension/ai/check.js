@@ -80,7 +80,7 @@ const hasFinding = (text) =>
   )
 
 /** Listas de la ficha: van con un dato por línea, y ahí no se anota lo que el paciente niega. */
-const NONE_KNOWN = /^(no|ningun[oa]?|nada)( que (yo )?(sepa|recuerde))?$/
+const NONE_KNOWN = /^(a )?(no|ningun[oa]?|nada)(,? nada)?( que (yo )?(sepa|recuerde))?$/
 /** Desde aquí el médico examina: lo que se dijo antes lo contó el paciente. */
 const EXAM_STARTS =
   /\bcamilla\b|\b(l[oae]|te) (voy a |vamos a )?(examin|revis)|\bvamos a (mirar|examinar|ver)\b|^a ver\b/
@@ -480,6 +480,12 @@ function negationProblem(id, text, talk) {
   )
   // "No andar en bicicleta" por "no ande en bicicleta": basta con lo que sí se encontró.
   const said = id === 'indicaciones' ? topics.filter((word) => talk.find(word).length) : topics
+  // "No, nada" a las alergias no trae más palabras que comprobar: basta con que se haya preguntado y negado.
+  const deniesAllergies =
+    id === 'alergias' &&
+    NONE_KNOWN.test(fold(text)) &&
+    talk.lines.some((line) => /alergi/.test(fold(line)) && isNegative(line))
+  if (deniesAllergies) return null
   return said.length && said.every((word) => talk.find(word).some(talk.isDenied)) ? null : 'negation'
 }
 
@@ -518,10 +524,11 @@ function problemOf(id, text, talk, sources, isFinding) {
     sources.length &&
     sources.every((index) => {
       const said = fold(sentenceOf(talk.punctuated[index], text))
-      return (
-        /\bmi (mam|pap|madre|padre|herman|abuel|ti[oa]|prim|marido|senora)/.test(said) &&
-        !/\b(yo(?! no)|soy|tengo|me)\b(?! asust)/.test(said)
-      )
+      const relative = /\bmi (mam|pap|madre|padre|herman|abuel|ti[oa]|prim|marido|senora)/
+      // "Resistencia a la insulina, mi hermana es la diabética": lo dicho antes de nombrarla es del paciente.
+      const before = relative.test(said) ? words(said.split(relative)[0]) : []
+      if (contentOf(text).every((word) => before.some((other) => sameWord(word, other)))) return false
+      return relative.test(said) && !/\b(yo(?! no)|soy|tengo|me)\b(?! asust)/.test(said)
     })
   )
     return 'relative'
@@ -891,6 +898,12 @@ export function checkAnswers(answers, lines) {
         field.doubts.push({ text, reason: REASONS.unsure, sources })
         continue
       }
+      // "Pase a la camilla y quítese la ropa" es para examinar, no un tratamiento.
+      if (
+        id === 'tratamiento' &&
+        /\b(camilla|quitese|subase)\b|^(vesicula|prostata|vesical)\W*$/.test(fold(text))
+      )
+        continue
       if (id === 'medicamentos' && isNewToday(text)) continue
       if (id === 'medicamentos' && onlyPrescribed(text)) {
         if (isPrescribed(text)) continue
@@ -902,7 +915,7 @@ export function checkAnswers(answers, lines) {
       seen.set(key, [...others, id])
       field.sources = merge(field.sources, sources)
       // "No tiene alergias" no es un ítem de la lista de alergias: se cuenta en la anamnesis.
-      const denied = LISTS.has(id) && /^(no|niega|sin|nunca|ningun[oa]?|nada)\b/.test(fold(text))
+      const denied = LISTS.has(id) && /^(a nada|no|niega|sin|nunca|ningun[oa]?|nada)\b/.test(fold(text))
       if (denied) field.denied = true
       if (denied && NONE_KNOWN.test(fold(text))) {
         if (id === 'alergias' && !accepted.some((item) => item.text === 'No refiere alergias'))

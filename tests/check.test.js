@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkAnswers } from '../extension/ai/check.js'
 import { finish } from '../extension/ai/organizer.js'
+import { formalize, translateSlang } from '../extension/ai/lay.js'
 import { repairTalk } from '../extension/ai/repair.js'
 import { fixHearing, sameWord } from '../extension/ai/words.js'
 import { CONSULTAS } from './consultas.js'
@@ -534,4 +535,18 @@ test('un examen no se lleva la indicación que viene después', () => {
     'Ecografía renal vesicoprostática. Hemograma.',
   )
   assert.equal(exams('Tome un examen de orina y no haga fuerza.', 'Examen de orina'), 'Examen de orina.')
+})
+
+test('entiende lo que la voz o el paciente dicen torcido', () => {
+  assert.equal(formalize('Azúcar desde joven'), 'Diabetes desde joven')
+  assert.match(formalize('Tiene grasa en la sangre'), /dislipidemia/)
+  assert.match(translateSlang('Me arde la pirula'), /el pene/)
+  const [dose, stopped, order] = repairTalk([
+    'Son 5 días. Pardon, or 7 días.',
+    'El losartán ya me lo sacaron.',
+    'Puje.',
+  ]).lines
+  assert.match(dose, /7 días/)
+  assert.doesNotMatch(stopped, /losart/i)
+  assert.equal(order, '')
 })

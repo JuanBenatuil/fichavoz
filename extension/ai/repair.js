@@ -346,7 +346,8 @@ const REPLACED =
 /** "El resfrío es de hace una semana, pero esto no": esa fecha es de otra molestia. */
 const OTHER_PROBLEM = /^.*?(?:hace|desde) .*? (?:pero|y) (?=(?:esto|lo otro|lo de ahora)(?!\p{L}))/iu
 
-const CHANGED_DRUG = /^(?:no )?(?:es[ae] )?me l[oa] (?:cambiaron|quitaron|suspendieron|sacaron)(?!\p{L})/iu
+const CHANGED_DRUG =
+  /^(?:no )?(?:es[ae] )?(?:ya )?me l[oa] (?:cambiaron|quitaron|suspendieron|sacaron)(?!\p{L})/iu
 
 /** Remedios y exámenes que se nombraron y se descartaron. */
 function dropCancelled(lines) {
@@ -362,7 +363,7 @@ function dropCancelled(lines) {
       .replace(OTHER_PROBLEM, '')
       .replace(DRUG_CANCELLED, (all, name) => (drugsIn(name).length ? '' : all))
       .replace(
-        /(\p{L}{5,})(?: de \d+)? (?:no )?(?:es[ae] )?me l[oa] (?:cambiaron|quitaron|suspendieron|sacaron|retiraron)(?!\p{L})/iu,
+        /(\p{L}{5,})(?: de \d+)? (?:no )?(?:es[ae] )?(?:ya )?me l[oa] (?:cambiaron|quitaron|suspendieron|sacaron|retiraron)(?!\p{L})/iu,
         (all, name) => (drugsIn(name).length ? '' : all),
       ),
   )
@@ -428,6 +429,13 @@ const OPERATED = /\b(operad\w+|operaron|operacion|sacaron|hernia|apendic\w+|vesi
 
 const clean = (line) =>
   line
+    // Lo que el médico pide hacer al examinar no es una indicación ni un tratamiento.
+    .replace(
+      /^(?:(?:ok|ya|bien)[,.]? )?(?:empuje|puje|tosa|respire(?: hondo)?|trague|rel[aá]jese)[.!]?$/iu,
+      '',
+    )
+    // "La próstata, prostatitis aguda": se arrepintió a media frase.
+    .replace(/(?<!\p{L})(?:la )?pr[oó]stata,? (?=prostatitis)/giu, '')
     // "Unos 40, yo diría 50 gramos": vale el que lleva la medida.
     .replace(
       /(?<!\p{L})(unos|unas|como) \d+ (?:(?!a |o |y |por |entre |hasta |de )\p{L}+ ){1,2}(?=\d+ (?:gramos|miligramos|mil[ií]metros|cent[ií]metros|kilos))/giu,
