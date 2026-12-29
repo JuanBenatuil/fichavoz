@@ -178,18 +178,47 @@
           Copia el diagnóstico y envíalo. Lleva los rótulos de la ficha, nunca lo escrito.
         </p>
         <button id="diagnose" class="button" type="button">Copiar diagnóstico</button>
-        <div id="report" hidden>
-          <p class="group__text">
-            También puedes copiar la última prueba: campos, dudas y conversación. Lleva todo lo conversado,
-            así que úsalo solo con pacientes de prueba.
-          </p>
-          <div class="group__row">
-            <button id="report-image" class="button" type="button">Copiar imagen</button>
-            <button id="report-text" class="button" type="button">Copiar como texto</button>
-          </div>
-        </div>
         <p id="settings-done" class="group__done" role="status"></p>
       </section>
+
+      <details class="group dev">
+        <summary>Developer Settings</summary>
+
+        <p class="group__text">Para probar. Usa solo pacientes inventados.</p>
+
+        <h3>Audio grabado</h3>
+        <p class="group__text">Se escucha a velocidad normal, como si estuvieras hablando.</p>
+        <div class="group__row">
+          <button id="dev-audio" class="button" type="button">Subir consulta</button>
+          <button id="dev-audio-fix" class="button" type="button">Subir corrección</button>
+          <button id="dev-audio-again" class="button" type="button" disabled>Repetir el último</button>
+        </div>
+        <input id="dev-file" type="file" accept="audio/*,.m4a" hidden />
+
+        <h3>Texto, sin hablar</h3>
+        <textarea
+          id="dev-text"
+          class="dev__text"
+          rows="4"
+          placeholder="Una frase por línea"
+          aria-label="Texto de prueba"
+        ></textarea>
+        <div class="group__row">
+          <button id="dev-text-talk" class="button" type="button">Usar como consulta</button>
+          <button id="dev-text-fix" class="button" type="button">Usar como corrección</button>
+        </div>
+
+        <h3>Tiempos</h3>
+        <p id="timings" class="dev__times"></p>
+
+        <h3>Copiar todo</h3>
+        <p class="group__text">Campos, ficha, dudas, conversación y tiempos.</p>
+        <div id="report" class="group__row">
+          <button id="report-image" class="button" type="button">Copiar imagen</button>
+          <button id="report-text" class="button" type="button">Copiar como texto</button>
+        </div>
+        <p id="dev-done" class="group__done" role="status"></p>
+      </details>
 
       <section class="group">
         <h2>Versión <span id="version"></span></h2>

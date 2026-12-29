@@ -3,13 +3,14 @@
  * computador y queda en el portapapeles; no se envía a ninguna parte. No lleva el nombre del paciente.
  *
  * @typedef {{ version: string, details: string[], fields: { name: string, state: string, text: string,
- *   doubts: string[] }[], lines: { said: string, understood: string, unused: boolean }[] }} Report
+ *   doubts: string[] }[], lines: { said: string, understood: string, unused: boolean }[], timings: string[],
+ *   chart: { name: string, text: string }[] }} Report
  */
 
 const LEGEND = 'Con › va lo que la extensión entendió. Destacado: lo que no quedó en ningún campo.'
 
 /** @param {Report} report */
-export function reportText({ version, details, fields, lines }) {
+export function reportText({ version, details, fields, lines, timings, chart }) {
   return [
     `FichaVoz ${version}. ${details.join('. ')}.`,
     ...fields.map(({ name, state, text, doubts }) =>
@@ -25,7 +26,11 @@ export function reportText({ version, details, fields, lines }) {
         ({ said, understood }) => said + (understood === said ? '' : `\n  › ${understood || '(nada)'}`),
       ),
     ].join('\n'),
-  ].join('\n\n')
+    timings.length && ['Tiempos', ...timings].join('\n'),
+    chart.length && ['Lo que dice la ficha', ...chart.map(({ name, text }) => `${name}: ${text}`)].join('\n'),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 const COLUMN = 620
@@ -48,7 +53,7 @@ function wrap(context, text, width) {
 }
 
 /** @param {Report} report @returns {Promise<Blob>} imagen PNG en dos columnas */
-export async function reportImage({ version, details, fields, lines }) {
+export async function reportImage({ version, details, fields, lines, timings, chart }) {
   await document.fonts.ready
   const theme = getComputedStyle(document.documentElement)
   const color = (name) => theme.getPropertyValue(`--${name}`).trim()
@@ -73,6 +78,14 @@ export async function reportImage({ version, details, fields, lines }) {
           gap: 6,
         })),
       ]),
+      ...(timings.length
+        ? [
+            { text: 'Tiempos', ...title },
+            { text: timings.join('\n'), ...small },
+          ]
+        : []),
+      ...(chart.length ? [{ text: 'Lo que dice la ficha', ...title }] : []),
+      ...chart.map(({ name, text }) => ({ text: `${name}: ${text}`, size: 14, gap: 4 })),
     ],
     [
       { text: 'Conversación', ...title, gap: 0 },

@@ -580,8 +580,36 @@ body:is(.is-recording, .is-organizing):not(.is-fixing)
   flex-wrap: wrap;
   gap: 8px;
 }
-#report {
-  margin-top: 16px;
+/* Developer Settings */
+.dev summary {
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.dev h3 {
+  margin: 16px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dev__text {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+.dev__times {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: pre-line;
+}
+.dev__times:empty::after {
+  content: 'Todavía no hay pruebas.';
 }
 .group .meter {
   margin: 12px 0 8px;

@@ -557,8 +557,9 @@ test('copia la prueba completa en una imagen o como texto', async ({ context, pa
   await reviewFirst(panel)
   await record(panel, 'hace una semana no mentira dos semanas ando con la nariz tapada', 'es alérgico a algo')
   await openSettings(panel)
+  await panel.getByText('Developer Settings').click()
   await panel.getByRole('button', { name: 'Copiar como texto' }).click()
-  await expect(panel.locator('#settings-done')).toContainText('Texto copiado')
+  await expect(panel.locator('#dev-done')).toContainText('Texto copiado')
   const text = await panel.evaluate(() => navigator.clipboard.readText())
   for (const part of [
     'FichaVoz 0.',
@@ -570,7 +571,7 @@ test('copia la prueba completa en una imagen o como texto', async ({ context, pa
     expect(text).toContain(part)
   expect(text).not.toContain('Paciente Ficticia Uno')
   await panel.getByRole('button', { name: 'Copiar imagen' }).click()
-  await expect(panel.locator('#settings-done')).toContainText('Imagen copiada')
+  await expect(panel.locator('#dev-done')).toContainText('Imagen copiada')
   const image = await panel.evaluate(async () => {
     const [item] = await navigator.clipboard.read()
     const bytes = new Uint8Array(await (await item.getType('image/png')).arrayBuffer())
@@ -1057,4 +1058,46 @@ test('si no se dicta nada al editar, el panel vuelve a quedar vacío', async ({ 
   await expect(panel.getByRole('button', { name: 'Editar hablando' })).toBeVisible()
   await expect(panel.locator('#fields')).not.toContainText('Ardor')
   await expect(box(chart, 'motivo')).toHaveValue('Ardor al orinar')
+})
+
+const wav = (seconds) => {
+  const data = Buffer.alloc(seconds * 16000 * 2)
+  const header = Buffer.from('RIFF....WAVEfmt ....................data....')
+  header.writeUInt32LE(36 + data.length, 4)
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20)
+  header.writeUInt16LE(1, 22)
+  header.writeUInt32LE(16000, 24)
+  header.writeUInt32LE(32000, 28)
+  header.writeUInt16LE(2, 32)
+  header.writeUInt16LE(16, 34)
+  header.writeUInt32LE(data.length, 40)
+  return Buffer.concat([header, data])
+}
+
+const openDev = async (panel) => {
+  await openSettings(panel)
+  await panel.getByText('Developer Settings').click()
+}
+
+test('un audio subido hace de micrófono y deja los tiempos', async ({ chart, panel }) => {
+  await answer(panel, { motivo: 'Nariz tapada' })
+  await openDev(panel)
+  await panel
+    .locator('#dev-file')
+    .setInputFiles({ name: 'consulta.wav', mimeType: 'audio/wav', buffer: wav(3) })
+  await expect(panel.getByRole('button', { name: 'Detener' })).toBeVisible()
+  await say(panel, 'ando con la nariz tapada')
+  await expect(box(chart, 'motivo')).toHaveValue('Obstrucción nasal.', SLOW)
+  await openDev(panel)
+  await expect(panel.locator('#timings')).toContainText('Escuchar el audio subido')
+  await expect(panel.locator('#timings')).toContainText('Total desde que paraste hasta la ficha')
+})
+
+test('un texto pegado se ordena como una consulta', async ({ chart, panel }) => {
+  await answer(panel, { motivo: 'Nariz tapada' })
+  await openDev(panel)
+  await panel.getByLabel('Texto de prueba').fill('ando con la nariz tapada')
+  await panel.getByRole('button', { name: 'Usar como consulta' }).click()
+  await expect(box(chart, 'motivo')).toHaveValue('Obstrucción nasal.', SLOW)
 })
