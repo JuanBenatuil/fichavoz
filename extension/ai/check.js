@@ -257,8 +257,14 @@ function readTalk(rawLines) {
     punctuated,
     decisions: decisionsIn(lines),
     heard,
-    /** Cuántas frases hay entre dos, sin contar las que quedaron vacías cuando alguien se corrigió. */
-    apart: (a, b) => lines.slice(Math.min(a, b), Math.max(a, b)).filter(Boolean).length,
+    /**
+     * Cuántas frases hay entre dos. No cuentan las preguntas ("¿Desde cuándo?" no separa la molestia de su
+     * respuesta) ni las que quedaron vacías cuando alguien se corrigió.
+     */
+    apart: (a, b) =>
+      lines
+        .slice(Math.min(a, b), Math.max(a, b))
+        .filter((line, at) => line && (!at || !punctuated[Math.min(a, b) + at].includes('?'))).length,
     find: (word) =>
       spoken.flatMap((said, index) => (said.some((other) => sameWord(word, other)) ? [index] : [])),
     /** Se dijo en una frase negativa, en una pregunta que se contestó "no", o como algo que ya dejó. */

@@ -223,12 +223,12 @@ const DENIED_HERE = [
 ]
 /** Lo que el médico dice en voz alta al examinar: la parte del cuerpo y cómo está. */
 const EXAMINED =
-  /^(?:y )?(?:(?:el|la|los|las|tiene (?:el|la|los|las|un|una)) )?(abdomen|testiculos?|prostata|pene|prepucio|escroto|timpanos?|oidos?|conductos?|amigdalas?|faringe|garganta|mucosas?|cornetes?|tabique|cuerdas vocales|laringe|cuello|tiroides|pulmones|nariz)\b/
+  /^(?:y )?(?:(?:el|la|los|las|tiene (?:el|la|los|las|un|una)) )?(pu[ñn]opercusi[oó]n|globo|varicocele|abdomen|testiculos?|prostata|pene|prepucio|escroto|timpanos?|oidos?|conductos?|amigdalas?|faringe|garganta|mucosas?|cornetes?|tabique|cuerdas vocales|laringe|cuello|tiroides|pulmones|nariz)\b/
 /** Sin comas, un hallazgo sigue al otro: "abdomen blando testículos normales". */
 const BEFORE_ORGAN =
   / (?=(?:abdomen|test[ií]culos?|pr[oó]stata|t[ií]mpanos?|am[ií]gdalas?|faringe|mucosas?|cornetes?|tabique|cuerdas vocales|laringe) )/i
 const FINDING =
-  /\b(blando|depresible|sensible|distendido|normal(es)?|san[oa]s?|roj[oa]s?|congestiv[oa]s?|palid[oa]s?|desviad[oa]|inflamad[oa]s?|hinchad[oa]s?|hipertrofic[oa]s?|abombad[oa]s?|perforad[oa]s?|opac[oa]s?|integr[oa]s?|limpi[oa]s?|grandes?|aumentad[oa]s?|gramos|grado|nodulos?|lis[oa]|dur[oa]|moviles|secrecion|liquido)\b/
+  /\b(blando|depresible|sensible|distendido|normal(es)?|san[oa]s?|roj[oa]s?|congestiv[oa]s?|palid[oa]s?|desviad[oa]|inflamad[oa]s?|hinchad[oa]s?|hipertrofic[oa]s?|abombad[oa]s?|perforad[oa]s?|opac[oa]s?|integr[oa]s?|limpi[oa]s?|grandes?|aumentad[oa]s?|gramos|grado|nodulos?|lis[oa]|dur[oa]|moviles|secrecion|liquido|positiv[oa]|negativ[oa])\b/
 
 /** La voz no pone comas: "creatinina orina completa" son dos exámenes. */
 export const NEXT_EXAM =
@@ -309,6 +309,13 @@ const COMPLAINTS = [
     },
   },
 ]
+
+/** De qué color o aspecto sale la orina, dicho como lo dice el paciente. */
+const URINE = /\b(orina|pichi)\b.*\b(como (te|coca|cafe|sangre)\b|oscura|roja|rosada|turbia)/
+/** "Llevamos un año tratando": buscan un embarazo. */
+const TRYING = /\b(llevamos|llevo)\b.*\b(tratando|intentando|buscando)\b/
+/** "¿Ha tenido cálculos antes?" "Sí, boté uno el 2019." */
+const BEFORE_ASKED = /\b(?:ha tenido|has tenido) (.+?) antes\b/
 
 const BIRTHS = /\bpartos? (normal(es)?|vaginal(es)?)\b|\b(\d+|un|dos|tres|cuatro|cinco) partos\b/
 
@@ -475,6 +482,33 @@ export function rescue(texts, lines, questions = [], punctuated = lines) {
         found.push({ id: 'anamnesis', answer: `Refiere: “${told}”`, quote: true })
       }
     }
+
+    const quoted = (label) => found.push({ id: 'anamnesis', answer: `${label}: “${line}”`, quote: true })
+    if (!questions[index] && URINE.test(said) && !/turbi|oscur|color|como (te|coca|cafe)/.test(noted()))
+      quoted('Orina')
+    if (
+      !questions[index] &&
+      TRYING.test(said) &&
+      /hij|guagua|embaraz/.test(`${fold(lines[index - 2] ?? '')} ${before} ${said}`) &&
+      !/fertil|tratando|intentando/.test(noted())
+    )
+      quoted('Refiere')
+    const earlier =
+      questions[last] && /^si\b.*\b(19|20)\d\d\b/.test(said) && question.match(BEFORE_ASKED)?.[1]
+    if (earlier && !noted().includes(said.match(/\b(19|20)\d\d\b/)[0])) {
+      const start = question.indexOf(earlier)
+      const name = lines[last].normalize('NFC').slice(start, start + earlier.length)
+      quoted(`${name[0].toUpperCase()}${name.slice(1)} antes`)
+    }
+    // "¿Enfermedades?" "Una arritmia y el azúcar."
+    if (
+      topics[index] === 'disease' &&
+      !questions[index] &&
+      /\b(el|del|con) azucar\b/.test(said) &&
+      !/\b(no|mi (?!senora))\b/.test(said) &&
+      !['enfermedades', 'anamnesis', 'hipotesis'].some((id) => has(id, 'diabetes'))
+    )
+      found.push({ id: 'enfermedades', answer: 'El azúcar' })
 
     // Los partos importan en urología y la IA suele saltárselos.
     if (
