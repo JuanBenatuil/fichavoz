@@ -120,6 +120,15 @@ const REASONS = {
 
 const NOTHING =
   /^(nada|algo|alguna?|ningun[oa]?( conocid[oa]s?)?|no|none|no se (dijo|menciona|indica|encontr).*|no hay .*|no aplica|nada (especificado|mencionado|indicado))$/
+/** "A la penicilina no, pero al huevo sí": en la lista de alergias va solo lo que sí da alergia. */
+const onlyAllergen = (text) =>
+  /\bno,? pero\b/i.test(text)
+    ? text
+        .replace(/^.*?\bno,? pero (?:(?:al?|a la|a los|a las) )?/i, '')
+        .replace(/ s[ií](?=[.,]|$)/i, '')
+        .replace(/^\p{Ll}/u, (letter) => letter.toUpperCase())
+    : text
+
 /** La IA hablando de la transcripción en vez de responder. */
 const ABOUT_TALK = /^no (lo )?dijo\b|\b(transcripcion|informacion|importante notar|la consulta no)\b/
 const statementsOf = (answer) =>
@@ -949,7 +958,7 @@ export function checkAnswers(answers, lines) {
               : id === 'medicamentos'
                 ? withMoment(text, talk)
                 : /^(anamnesis|motivo|alergias)$/.test(id) && !/[“"]/.test(text)
-                  ? inThirdPerson(text)
+                  ? inThirdPerson(id === 'alergias' ? onlyAllergen(text) : text)
                   : text,
         })
     }

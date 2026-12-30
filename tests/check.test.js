@@ -550,3 +550,9 @@ test('entiende lo que la voz o el paciente dicen torcido', () => {
   assert.doesNotMatch(stopped, /losart/i)
   assert.equal(order, '')
 })
+
+test('de «a la penicilina no, pero al huevo sí» solo el huevo es alergia', () => {
+  const lines = ['¿Alergias?', 'A la penicilina no, pero al huevo sí.']
+  const { fields } = checkAnswers([{ id: 'alergias', answer: 'Penicilina no, pero al huevo sí' }], lines)
+  assert.equal(fields.alergias.text, 'Huevo')
+})
