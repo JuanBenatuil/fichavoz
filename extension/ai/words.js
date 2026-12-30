@@ -61,6 +61,13 @@ const DRUG_NAMES = new Set(DRUGS.map(fold))
 /** Los remedios que se nombran en una frase. */
 export const drugsIn = (line) => words(line).filter((word) => DRUG_NAMES.has(word))
 
+/** "Clopidalgo" solo puede ser clopidogrel: ningún otro remedio empieza así. */
+export function drugFromStart(heard) {
+  const start = fold(heard).slice(0, 5)
+  const options = start.length < 5 ? [] : DRUGS.filter((drug) => fold(drug).startsWith(start))
+  return options.length === 1 ? fold(options[0]) : null
+}
+
 const CARE =
   /lavado|suero|agua|vapor|maniobra|aseo|curacion|ejercicio|terapia|fono|kine|sesion|audifono|reposo|antibiotic|corticoide|antihistam|inhalador|vitamina|fierro|calcio|(gotas?|e?spray|jarabe|crema)(?! de [a-z])/
 /** Tiene dosis de remedio, pero ningún nombre conocido. */
@@ -409,7 +416,9 @@ export const isSerious = (word) => SERIOUS_TERMS.has(word) || SERIOUS_SHAPE.test
 export const NEGATIVE = /\b(no|sin|niega|niegan|ningun[oa]?|nunca|tampoco|nada|jamas)\b/
 /** "Un día no más" quiere decir "solo un día". */
 const withoutNoMas = (text) => fold(text).replace(/\bno mas\b/g, '')
-export const isNegative = (text) => NEGATIVE.test(withoutNoMas(text))
+/** "Una beta no sé cuánto" no niega nada. */
+const UNSURE = /\bno (se (cual|cuanto|como|que)|me acuerdo|recuerdo)\b/g
+export const isNegative = (text) => NEGATIVE.test(fold(withoutNoMas(text)).replace(UNSURE, ''))
 /** "No se preocupe" o "no veo pólipos" no contestan la pregunta anterior: lo dice el médico. */
 const DOCTOR_NO =
   /^\s*nada de \w+( \w+)? (hasta|por|durante|en)\b|^\s*no (se preocupe|veo|se ve|hay|tiene|haga|tome|use|coma|deje|le)\b/

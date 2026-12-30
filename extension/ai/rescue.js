@@ -7,6 +7,7 @@ import { CHRONIC, CONDITIONS, EXAMS } from './vocabulary.js'
 import {
   answersNo,
   contentOf,
+  drugFromStart,
   drugsIn,
   fold,
   guessDrug,
@@ -103,9 +104,97 @@ const keepsTaking = (question, reply) => {
 }
 /** El médico lo dice sin que le pregunten: "la aspirina suspéndala hasta el control", "la losartán sigue igual". */
 const STOP_IT =
-  /\b(suspend[ae](l[oa]|mos)?|dejel[oa]|deje de (tomar|usar)|no (l[oa] )?(tomes?|uses?|sigas?) mas)\b/
+  /\b(suspend(e|a|es|as|er|amos|emos)(l[oa]s?)?|(deje|corte|corta|saque|pare)l[oa]s?|deje de (tomar|usar)|(vamos a|hay que) (parar|cortar|dejar|sacar|quitar)(l[oa]s?)?|no (l[oa]s? )?(tomes?|uses?|sigas?)( (tomando|usando)(l[oa]s?)?)? mas)\b/
 const KEEP_IT =
   /\b(sig(a|ue|al[oa]|uel[oa])|mantenga(l[oa])?|manten(l[oa])?|continue|continua) (igual|tomando|con|como)\b/
+const NOT_STOPPED = /\b(no )(?:me )?(?:l[oa]s? )?(?:suspend|dej|cort)/
+/** Habla de un remedio sin nombrarlo: "las suspendes", "esa la vamos a parar", "no la deje". */
+const UNNAMED = /\b(l[oa]s?|es[ea]s?|es[eao]s? \w+)\b|(suspend|dej|cort|saqu|par)\w*l[oa]s?\b/
+export const FORM =
+  /\b(gotas?|gotitas?|cremas?|pomadas?|esprays?|sprays?|pastillas?|jarabes?|inhalador|parches?)\b/
+/** Cómo lo cuenta el paciente. Con tilde: "la dejé" no es "no la deje". */
+const LEFT =
+  /(?<!\p{L})(?:me l[oa]s? (?:sac|quit|suspend|cambi)\p{L}+|ya no l[oa]s? (?:tom|us)o|l[oa]s? (?:dejé|suspendí|boté)|dejé de (?:tomar|usar)l[oa]s?)(?!\p{L})/iu
+/** "¿Sigo usando los cotonitos?", "¿dejo la del azúcar?": de eso habla la respuesta. */
+const ASKED_ABOUT =
+  /\b(?:sigo|seguir|dejo|dejar|suspendo|suspender|usando|tomando|uso|tomo)\b.*?\b((?:el|la|los|las|es[ea]s?) .+?)\??$|^y ((?:el|la|los|las) .+?)\??$/
+const FAR = 5
+
+const byForm = (lines, form, until) => {
+  const kind = form.startsWith('got') ? /\bgot(as|itas?)\b/ : new RegExp(`\\b${form.slice(0, 4)}`)
+  const first = lines.findIndex((line, at) => at <= until && kind.test(fold(line)))
+  if (first < 0) return null
+  return lines
+    .slice(first, Math.min(first + 4, until))
+    .filter((line) => !isPrescription(line))
+    .flatMap(drugsIn)[0]
+}
+/** De qué remedio habla quien no lo nombra. Si no está claro, `null`: suspender otro sería peor. */
+function namedBefore(lines, index, said) {
+  const before = lines[index - 1]?.normalize('NFC') ?? ''
+  const asked = fold(before).match(ASKED_ABOUT)
+  if (asked) {
+    const thing = asked[1] ?? asked[2]
+    const drug =
+      drugsIn(thing)[0] ?? (FORM.test(thing) ? byForm(lines, thing.match(FORM)[0], index - 1) : null)
+    const start = fold(before).lastIndexOf(thing)
+    return { drug: drug ?? thing, name: drug ?? before.slice(start, start + thing.length) }
+  }
+  for (let at = index - 1; at >= Math.max(0, index - FAR); at--) {
+    const line = fold(lines[at])
+    if (isPrescription(line)) return null
+    const names = drugsIn(line)
+    // Con dos remedios en la frase no se sabe de cuál habla.
+    if (names.length) return names.length === 1 ? { drug: names[0], name: names[0] } : null
+    const form = line.match(FORM)?.[0]
+    const isPlural = /\bl[oa]s\b|l[oa]s$/.test(said)
+    if (form && form.endsWith('s') === isPlural) {
+      const drug = byForm(lines, form, index)
+      return {
+        drug: drug ?? form,
+        name:
+          drug ??
+          `${/^(espray|spray|jarabe|inhalador|parche)/.test(form) ? 'el' : 'la'}${isPlural ? 's' : ''} ${form}`,
+      }
+    }
+  }
+  return null
+}
+function toldOfUnnamed(lines, index) {
+  const said = fold(lines[index]).replace(/[.,;]+$/, '')
+  if (/[?]/.test(lines[index]) || drugsIn(said).length || FORM.test(said) || !UNNAMED.test(said)) return []
+  if (/\b(me|mi|yo)\b/.test(said.replace(/\bno me l/, 'no l')) || LEFT.test(lines[index])) return []
+  const keeps = NOT_STOPPED.test(said)
+  if (!keeps && !STOP_IT.test(said)) return []
+  const before = namedBefore(lines, index, said)
+  if (!before) return []
+  const isDrug = drugsIn(before.drug).length > 0
+  // "Suspender los cotonitos" no se dice.
+  const stop =
+    isDrug || FORM.test(before.drug) || /^(el|la) (de|para)/.test(before.drug) ? 'Suspender' : 'No usar más'
+  return [
+    { drug: before.drug, keeps, unnamed: true, text: `${keeps ? 'No suspender' : stop} ${before.name}` },
+  ]
+}
+/** Suspende o mantiene un remedio sin nombrarlo: eso ya se anota entero. */
+export const isDecision = (lines, index) => toldOfUnnamed(lines, index).length > 0
+/** "La metformina ya me la sacaron", "la dejé hace un mes porque me mareaba". */
+function leftAt(lines, index, punctuated = lines) {
+  const line = (punctuated[index] ?? '').normalize('NFC')
+  const at = line.search(LEFT)
+  if (at < 0) return null
+  // El que dejó es el que nombró justo antes: "tomo amlodipino, la clopi, ya me la sacaron" no es el amlodipino.
+  const said = line.slice(0, at).replace(/[, ]*(?:\bya\b[, ]*)*$/i, '')
+  // Sin comas no se sabe dónde termina: vale solo el que va pegado.
+  const near = said.includes(',') ? said.split(/, | y /).at(-1) : said.split(' ').slice(-3).join(' ')
+  const drug = said.trim() ? drugsIn(near)[0] : drugsIn(line)[0] ? null : namedBefore(lines, index, '')?.drug
+  const clause = line.slice(at).replace(/[.,]+$/, '')
+  if (drug && drugsIn(drug).length) return { drug, keeps: false, text: `Ya no usa ${drug}: “${clause}”` }
+  if (!/^(el|la|los|las|unas?|unos?) /i.test(near) || drugsIn(near).length || !contentOf(near).length)
+    return null
+  const guess = contentOf(near).map(drugFromStart).find(Boolean)
+  return { drug: guess ?? contentOf(near)[0], keeps: false, text: `Refiere: “${near}, ${clause}”` }
+}
 function toldAt(line) {
   if (/[?]/.test(line)) return []
   // Sin puntuación, cada "la aspirina…" empieza otra orden.
@@ -119,8 +208,8 @@ function toldAt(line) {
   for (const part of parts) {
     const said = fold(part)
     const names = drugsIn(said)
-    if (names.length !== 1 || /\b(me|mi|yo)\b/.test(said)) continue
-    const [, no] = said.match(/\b(no )(?:l[oa] )?(?:suspend|dej)/) ?? []
+    if (names.length !== 1 || /\b(me|mi|yo)\b/.test(said.replace(/\bno me l/, 'no l'))) continue
+    const [, no] = said.match(NOT_STOPPED) ?? []
     if (!no && !STOP_IT.test(said) && !KEEP_IT.test(said)) continue
     const keeps = Boolean(no) || !STOP_IT.test(said)
     const name = part.split(/[^\p{L}]+/u).find((word) => fold(word) === names[0])
@@ -148,8 +237,11 @@ function decisionAt(lines, index) {
   const text = !keeps ? 'Suspender' : /\bno\b/.test(reply) ? 'No suspender' : 'Seguir con'
   return { drug, keeps, text: `${text} ${name}` }
 }
-export const decisionsIn = (lines) =>
-  lines.flatMap((line, index) => decisionAt(lines, index) ?? toldAt(line.normalize('NFC')))
+export const decisionsIn = (lines, punctuated = lines) =>
+  lines.flatMap((line, index) => {
+    const told = decisionAt(lines, index) ?? leftAt(lines, index, punctuated)
+    return told ?? [...toldAt(line.normalize('NFC')), ...toldOfUnnamed(lines, index)]
+  })
 const DURATION = /\bdura(n)?\b/
 const LASTS =
   /(?:unos |como |medio |media |un |una |\d+ |dos |tres |cinco |diez )?(?:segundos?|minutos?|horas?|d[ií]as?)(?: (?:o )?(?:medio|media|un|una|dos|tres|\d+) (?:segundos?|minutos?|horas?))?/i
@@ -170,7 +262,7 @@ export const isRefused = (line, drug) =>
   ).test(fold(line))
 
 /** El médico está diciendo qué cree que es, no lo que el paciente ya tenía. */
-const DIAGNOSED =
+export const DIAGNOSED =
   /\b(?:descartar|lo mas probable|probablemente|compatible con|esto (?:es|parece))\b.*|^(?:usted )?tiene una? .*/
 export const isDiagnosis = (line, text) => {
   const said = /\bmi \w+/.test(fold(line)) ? '' : (fold(line).match(DIAGNOSED)?.[0] ?? '')
@@ -211,6 +303,10 @@ export const topicsOf = (lines) => {
   })
 }
 
+/** Desde aquí el médico examina: lo que se dijo antes lo contó el paciente. */
+export const EXAM_STARTS =
+  /\bcamilla\b|\b(l[oae]|te) (voy a |vamos a )?(examin|revis)|\b(vamos|voy) a (mirar|examinar|revisar|ver)(te|l[oa])?( (el|la|los|las|es[ea]|como) .*)?$|^a ver\b|\bdejeme (ver|mirar|examinar)|^(miremos|veamos|revisemos|examinemos)\b|^abr[ae] (bien )?(grande )?la boca/
+
 const OPERATIONS =
   /\b(hernia|apendic\w+|vesicula|amigdal\w+|cataratas?|prostata|menisco|tabique|varicocele|fimosis)\b.*?\b(?:19|20)\d\d\b/
 const SIDE = /\b(rinon|testiculo|oido|lado|costado|ojo) (derech[oa]|izquierd[oa])\b/
@@ -227,7 +323,7 @@ const EXAMINED =
 /** Sin comas, un hallazgo sigue al otro: "abdomen blando testículos normales". */
 const BEFORE_ORGAN =
   / (?=(?:abdomen|test[ií]culos?|pr[oó]stata|t[ií]mpanos?|am[ií]gdalas?|faringe|mucosas?|cornetes?|tabique|cuerdas vocales|laringe) )/i
-const FINDING =
+export const FINDING =
   /\b(blando|depresible|sensible|distendido|normal(es)?|san[oa]s?|roj[oa]s?|congestiv[oa]s?|palid[oa]s?|desviad[oa]|inflamad[oa]s?|hinchad[oa]s?|hipertrofic[oa]s?|abombad[oa]s?|perforad[oa]s?|opac[oa]s?|integr[oa]s?|limpi[oa]s?|grandes?|aumentad[oa]s?|gramos|grado|nodulos?|lis[oa]|dur[oa]|moviles|secrecion|liquido|positiv[oa]|negativ[oa])\b/
 
 /** La voz no pone comas: "creatinina orina completa" son dos exámenes. */
@@ -369,8 +465,21 @@ export function rescue(texts, lines, questions = [], punctuated = lines) {
     }
 
     const decision = decisionAt(lines, index)
-    for (const { drug, text } of decision ? [decision] : toldAt(line.normalize('NFC')))
-      if (!has('indicaciones', drug)) found.push({ id: 'indicaciones', answer: text })
+    const left = decision ? null : leftAt(lines, index, punctuated)
+    if (
+      left &&
+      !new RegExp(
+        `${left.drug.slice(0, 6)}.*(suspend|dej|ya no)|(suspend|dej|ya no).*${left.drug.slice(0, 6)}`,
+      ).test(noted())
+    )
+      found.push({ id: 'anamnesis', answer: left.text, quote: true, longer: true })
+    for (const { drug, text } of decision
+      ? [decision]
+      : left
+        ? []
+        : [...toldAt(line.normalize('NFC')), ...toldOfUnnamed(lines, index)])
+      if (!has('indicaciones', contentOf(drug)[0] ?? drug))
+        found.push({ id: 'indicaciones', answer: text, loose: true })
 
     // Un remedio que la voz oyó a medias, dicho con su dosis: `check.js` lo deja en duda.
     const guess = isUnknownDrug(line) ? guessDrug(line) : null
@@ -424,7 +533,10 @@ export function rescue(texts, lines, questions = [], punctuated = lines) {
         found.push({ id: 'familiares', answer: `${relative}: cáncer de ${organ}` })
 
     if (SMOKING.test(said) && !has('anamnesis', 'fuma') && !found.some(({ smoking }) => smoking)) {
-      const reply = SMOKED.test(said) ? line : SMOKED.test(after) ? lines[index + 1] : null
+      // "Deje de fumar" es un consejo; "dejé" y "lo dejé" los cuenta el paciente.
+      const isAdvice =
+        /^(y |pero |ademas )?deje (de fumar|el (cigarro|tabaco))/.test(said) && !/dejé/i.test(line)
+      const reply = isAdvice ? null : SMOKED.test(said) ? line : SMOKED.test(after) ? lines[index + 1] : null
       const since = reply?.match(/hace .*?años?|(?:el|en) \d{4}/i)?.[0]
       const years = reply?.match(/fum[eé] (?:como |unos )?((?:\d+|\p{L}+) años)/iu)?.[1]
       if (reply)

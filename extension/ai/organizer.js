@@ -7,10 +7,10 @@ import { FIELDS } from '../fields.js'
 import { canChange, isMentioned } from './changes.js'
 import { checkAnswers } from './check.js'
 import { FORMAL_FIELDS, formalize } from './lay.js'
+import { LEFTOVERS_EXAMPLE, askLeftovers, leftoversOf, readLeftovers } from './leftovers.js'
 import { planOf } from './plan.js'
 import { rescue } from './rescue.js'
 import { repairTalk } from './repair.js'
-import { contentOf, fold } from './words.js'
 
 const LANGUAGE = [{ type: 'text', languages: ['es'] }]
 const MODEL = { expectedInputs: LANGUAGE, expectedOutputs: LANGUAGE }
@@ -51,34 +51,6 @@ const AHEAD = questions.toSorted((a, b) => Boolean(b.topic) - Boolean(a.topic))
 const list = (lines) => lines.map((line) => `- ${line}`).join('\n')
 const conversation = (lines) => `Consulta:\n${list(lines)}`
 
-/** Segunda vuelta: a dónde va lo que la primera se saltó. */
-const LEFTOVER_FIELDS = {
-  molestia: { id: 'anamnesis' },
-  habito: { id: 'anamnesis' },
-  hallazgo: { id: 'anamnesis', prefix: 'Examen físico: ' },
-  receta: { id: 'tratamiento' },
-  cuidado: { id: 'indicaciones' },
-  alergia: { id: 'alergias' },
-  enfermedad: { id: 'enfermedades' },
-  familiar: { id: 'familiares' },
-  toma: { id: 'medicamentos' },
-}
-const askLeftovers = (lines) =>
-  `Estas frases no quedaron en la ficha:\n${list(lines)}\nEscribe solo los datos de salud que tengan, así: tipo: dato. Tipos: molestia, hábito, hallazgo, receta, cuidado, alergia, enfermedad, familiar, toma. Si no hay, responde: nada.`
-const LEFTOVERS_EXAMPLE = [
-  {
-    role: 'user',
-    content: askLeftovers(['hola cómo está qué le pasó', 'fuma fumaba lo dejé hace dos años']),
-  },
-  { role: 'assistant', content: 'hábito: dejó de fumar hace dos años' },
-]
-const readLeftovers = (answer) =>
-  answer.split('\n').flatMap((line) => {
-    const [, type, text] = line.match(/^[\s\-*•]*(\p{L}+)\s*:\s*(.+)$/u) ?? []
-    const target = type && LEFTOVER_FIELDS[fold(type)]
-    return target ? [{ ...target, answer: text, extra: true }] : []
-  })
-
 /** Revisa las respuestas y suma lo que la IA se saltó. */
 export function finish(answers, spoken) {
   const { fields } = checkAnswers(answers, spoken)
@@ -118,7 +90,6 @@ const LESSON = [
     { role: 'user', content: ask },
     { role: 'assistant', content: example },
   ]),
-  ...LEFTOVERS_EXAMPLE,
 ]
 
 /**
@@ -167,9 +138,10 @@ function splitBlocks(lines) {
   return blocks
 }
 
-async function answerTo(session, ask) {
+async function answerTo(session, ask, example = []) {
   const turn = await session.clone()
   try {
+    if (example.length) await turn.append(example)
     return await turn.prompt(ask, { signal: AbortSignal.timeout(QUESTION_TIMEOUT) })
   } finally {
     turn.destroy()
@@ -278,11 +250,15 @@ export function createOrganizer(lesson, isBusy = () => false) {
           await askBlock(session, block, pending[index], { onAsk: (name) => onProgress(done++, total, name) })
           onProgress(done++, total, 'lo que falta')
           const found = foundIn(block)
-          const said = block.lines.filter(Boolean)
-          const missed = checkAnswers(found, said)
-            .unused.map((unused) => said[unused])
-            .filter((line) => contentOf(line).length > 1)
-          if (missed.length) extras.push(...readLeftovers(await answerTo(session, askLeftovers(missed))))
+          const { fields, unused } = checkAnswers(found, block.lines)
+          const { findings, nameless, pieces } = leftoversOf(block.lines, unused, fields)
+          if (pieces.length)
+            extras.push(
+              ...readLeftovers(await answerTo(lesson, askLeftovers(pieces), LEFTOVERS_EXAMPLE), pieces),
+            )
+          for (const answer of nameless) extras.push({ id: 'medicamentos', answer, extra: true })
+          for (const answer of findings)
+            extras.push({ id: 'anamnesis', prefix: 'Examen físico: ', answer, extra: true, longer: true })
           answers.push(...found)
         })
       return finish([...answers, ...extras], lines)

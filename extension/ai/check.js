@@ -10,6 +10,8 @@ import { FIELDS } from '../fields.js'
 import { EXAMS } from './vocabulary.js'
 import { repairTalk } from './repair.js'
 import {
+  EXAM_STARTS,
+  FORM,
   NEXT_EXAM,
   decisionsIn,
   doseAfter,
@@ -53,7 +55,7 @@ const SYMPTOM =
   /^(fiebre|dolor|duele\w*|sangre|sangra\w*|nauseas?|vomit\w+|mareos?|mareado|mareada|ardor|arde\w*|tos|acidez|reflujo)$/
 /** Decir que va a examinar no es un tratamiento. */
 const LOOKED =
-  /^(se |(se )?l[aoe]s? |te )?(voy a |vamos a )?(examin|palp|auscult|explor)\w*\b|^((lo|la|le) )?(voy a |vamos a |dejeme )?(examin|mir|revis|palp|control|tocar|ver)\w*( al? paciente| (la|el) \w+)?$/
+  /^(se |(se )?l[aoe]s? |te )?(voy a |vamos a )?(examin|palp|auscult|explor)\w*\b|^((l[aoe]s?|te) )?(voy a |vamos a |dejeme )?(examin|mir|revis|palp|control|tocar|ver)\w*( al? paciente| (la|el) \w+)?$/
 const BY_PATIENT = /\b(bote|tuve|tengo|vi|vomite|me|mi|quedo|siento|salio|era|ando|orino)\b/
 const ORDERS = /\b(pedir|pido|pidamos|hagase|hacerse|tomese|solicito|solicitar|orden|examen)\b/
 
@@ -81,9 +83,6 @@ const hasFinding = (text) =>
 
 /** Listas de la ficha: van con un dato por línea, y ahí no se anota lo que el paciente niega. */
 const NONE_KNOWN = /^(no,? )?(a )?(no|ningun[oa]?|nada)(,? nada)?( que (yo )?(sepa|recuerde))?$/
-/** Desde aquí el médico examina: lo que se dijo antes lo contó el paciente. */
-const EXAM_STARTS =
-  /\bcamilla\b|\b(l[oae]|te) (voy a |vamos a )?(examin|revis)|\bvamos a (mirar|examinar|ver)\b|^a ver\b/
 /** Resultados que trajo, que no se ven al examinar. */
 const LAB =
   /\b(leucocit|nitrit|proteina c|hemoglobin|creatinin|glicemia|antigeno|psa\b|urocultivo|hematocrit|colesterol|plaquet|hematies)/
@@ -176,6 +175,13 @@ const asTold = (text, talk) =>
 
 /** "Fumo cinco al día": en la ficha se escribe de él o ella. */
 const PERSON = {
+  vengo: 'viene',
+  tuve: 'tuvo',
+  uso: 'usa',
+  echo: 'echa',
+  quedé: 'quedó',
+  noté: 'notó',
+  puse: 'puso',
   fumo: 'fuma',
   tengo: 'tiene',
   tomo: 'toma',
@@ -199,12 +205,14 @@ const PERSON = {
 }
 /** "Me duele", "me baja la presión": con "se" en vez de "le" cuando es algo que hace, como "me levanto". */
 const inThirdPerson = (text) =>
-  text.replace(/(?<!\p{L})(?:me )?(\p{L}+)(?!\p{L})/giu, (all, verb) => {
-    const changed = PERSON[verb.toLowerCase()]
-    if (!changed) return /^me /i.test(all) ? `${all[0] === 'M' ? 'Le' : 'le'} ${verb}` : all
-    const said = /^me /i.test(all) ? `se ${changed}` : changed
-    return /^\p{Lu}/u.test(all) ? said[0].toUpperCase() + said.slice(1) : said
-  })
+  text
+    .replace(/^No (?=(?:dolor|tos|mareos?|fiebre|sangre|v[oó]mitos?|mocos|ardor)(?!\p{L}))/iu, 'Niega ')
+    .replace(/(?<!\p{L})(?:me )?(\p{L}+)(?!\p{L})/giu, (all, verb) => {
+      const changed = PERSON[verb.toLowerCase()]
+      if (!changed) return /^me /i.test(all) ? `${all[0] === 'M' ? 'Le' : 'le'} ${verb}` : all
+      const said = /^me /i.test(all) ? `se ${changed}` : changed
+      return /^\p{Lu}/u.test(all) ? said[0].toUpperCase() + said.slice(1) : said
+    })
 
 const ORGAN =
   /^(\p{L}+: )(?:de |al? |a la )?(laringe|garganta|pulm[oó]n|mamas?|pr[oó]stata|est[oó]mago|colon|tiroides|vejiga|ri[ñn][oó]n|test[ií]culo|lengua|h[ií]gado)$/iu
@@ -264,7 +272,7 @@ function readTalk(rawLines) {
   return {
     lines,
     punctuated,
-    decisions: decisionsIn(lines),
+    decisions: decisionsIn(lines, punctuated),
     heard,
     /**
      * Cuántas frases hay entre dos. No cuentan las preguntas ("¿Desde cuándo?" no separa la molestia de su
@@ -656,6 +664,7 @@ function problemOf(id, text, talk, sources, isFinding) {
 /**
  * @param {{ id: string, prefix?: string, answer: string, extra?: boolean, unsure?: boolean }[]} answers en orden de escritura.
  *   `extra`: de la segunda vuelta; si queda en duda se descarta, porque la frase igual se ve destacada.
+ *   `loose`: salió de una frase que no estaba en la ficha, así que solo se descarta si casi todo ya está.
  *   `unsure`: se dijo, pero no está claro que vaya en ese campo.
  * @param {string[]} lines
  * @returns {{ fields: Record<string, { text: string, sources: number[],
@@ -669,12 +678,12 @@ export function checkAnswers(answers, lines) {
 
   const accepted = []
   const topics = topicsOf(talk.lines)
-  const isKnown = (id, text) => {
+  const isKnown = (id, text, share = 0.5) => {
     const places = { enfermedades: [id, 'hipotesis'], anamnesis: [id, 'motivo'] }[id] ?? [id]
     const said = accepted.filter((item) => places.includes(item.id)).flatMap((item) => words(item.text))
     const content = contentOf(text).filter((word) => !isNumber(word))
     const known = content.filter((word) => said.some((other) => sameWord(word, other)))
-    return content.length > 0 && known.length >= content.length / 2
+    return content.length > 0 && known.length >= content.length * share
   }
   /** "No siento los olores" cuando ya está "No siente los olores". */
   const isRepeated = (id, text) => {
@@ -741,6 +750,12 @@ export function checkAnswers(answers, lines) {
     const places = sourcesOf(text, talk)
     return places.length > 0 && places.every((index) => isDiagnosis(talk.lines[index], text))
   }
+  /** "Suspender las gotitas": si se sabe cuáles, va el nombre. */
+  const withDrugName = (text) => {
+    const known = talk.decisions.find(({ drug, unnamed }) => unnamed && drugsIn(drug).length)
+    const isBare = /^(no )?suspend\w* l[oa]s? \p{L}+$/iu.test(text) && FORM.test(fold(text))
+    return known && isBare ? known.text : text
+  }
   const examStart = talk.lines.findIndex((line) => EXAM_STARTS.test(fold(line)))
   /** Bajo qué rótulo va algo que la IA dio como hallazgo del examen. */
   const labelOf = (text, prefix) => {
@@ -756,6 +771,7 @@ export function checkAnswers(answers, lines) {
     extra = false,
     unsure = false,
     longer = false,
+    loose = false,
   } of answers) {
     fields[asked] ??= { text: '', sources: [], doubts: [] }
     // Si parte de una lista es inventada, lo que sí se dijo no se pierde.
@@ -808,10 +824,10 @@ export function checkAnswers(answers, lines) {
           ? examIn(statement)
               // "Vuelva en un mes con la poligrafía", "la veo con los exámenes": es el control.
               .replace(
-                /^(?:[lt][aoe] veo|nos vemos|vuelva|venga|control)(?!\p{L}).*? con (?:los? |las? |el )?/iu,
+                /^(?:[lt][aoe] veo|nos vemos|vuelva|volver|venga|control)(?!\p{L}).*? con (?:los? |las? |el )?/iu,
                 '',
               )
-              .replace(/^ex[aá]menes$/i, '')
+              .replace(/^ex[aá]menes(?: en .*)?$/i, '')
               .replace(
                 /\s*\((?:[^)]*\d[^)]*|por [^)]*|[^)]*(?:pasado|anterior|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre))\)/g,
                 '',
@@ -830,7 +846,7 @@ export function checkAnswers(answers, lines) {
               : /^examen/i.test(prefix)
                 ? withoutWrongLabel(statement, talk)
                 : id === 'indicaciones'
-                  ? statement.replace(/^l[ao] ve[ro] en (.+?)(?: si .*)?$/i, 'Control en $1')
+                  ? withDrugName(statement).replace(/^l[ao] ve[ro] en (.+?)(?: si .*)?$/i, 'Control en $1')
                   : id === 'enfermedades'
                     ? tidy.enfermedades(statement)
                     : tidy[id]
@@ -868,7 +884,14 @@ export function checkAnswers(answers, lines) {
       // Repetido en el mismo campo, o un remedio que además aparece como indicación.
       if (others.includes(id) || (id === 'indicaciones' && others.includes('tratamiento'))) continue
       // Lo de la segunda vuelta que ya está dicho con otras palabras no se repite.
-      if (extra && !longer && id !== 'familiares' && !isNegative(text) && isKnown(id, text)) continue
+      if (
+        extra &&
+        !longer &&
+        id !== 'familiares' &&
+        !isNegative(text) &&
+        isKnown(id, text, loose ? 0.8 : 0.5)
+      )
+        continue
       if (extra && isNegative(text) && isRepeated(id, text)) continue
       if (id === 'indicaciones' && (EXAM_ORDER.test(fold(text)) || isHabit(text))) continue
       if (
@@ -889,6 +912,13 @@ export function checkAnswers(answers, lines) {
         continue
       const sources = sourcesOf(text, talk)
       const problem = problemOf(id, text, talk, sources, /^examen/i.test(prefix))
+      // Lo que el médico suspende hoy sale de sus remedios, pero cómo lo usaba es parte de la historia.
+      const [stopped] = problem === 'stopped' ? drugsIn(text) : []
+      if (talk.decisions.some(({ drug, text: told }) => drug === stopped && told.startsWith('Suspender'))) {
+        field.sources = merge(field.sources, sources)
+        accepted.push({ id: 'anamnesis', prefix: '', text: `Usaba ${text[0].toLowerCase()}${text.slice(1)}` })
+        continue
+      }
       if (problem === 'drug') {
         // Un remedio entre los cuidados también es del tratamiento, y basta con preguntarlo una vez.
         const place =
@@ -1094,6 +1124,15 @@ export function checkAnswers(answers, lines) {
         !(reason === REASONS.invented && isFixed(field, text)) &&
         // "No suspender losartán" ya quedó.
         !(/suspend/i.test(text) && /no suspend/i.test(field.text)) &&
+        // "Suspender oximetazolina" ya quedó escrito: preguntarlo de nuevo es ruido.
+        !(
+          reason === REASONS.stopped &&
+          talk.decisions.some(
+            ({ drug, text: told }) =>
+              drugsIn(text).includes(drug) &&
+              Object.values(fields).some((other) => other.text.includes(told)),
+          )
+        ) &&
         // El aviso de urgencia ya quedó, con otras palabras.
         !(id === 'indicaciones' && /^si .*urgencia/i.test(text) && /(^|\. )si .*urgencia/i.test(field.text)),
     )
