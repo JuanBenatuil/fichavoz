@@ -1,6 +1,6 @@
 /** Lo que falta mirar después de llenar la ficha: las dosis, y lo que no se pudo escribir. */
 import { dosesIn } from '../ai/doses.js'
-import { button, element } from './dom.js'
+import { button, element, pencil } from './dom.js'
 
 /**
  * Las frases con una dosis o con un remedio deducido, una vez cada una.
@@ -36,31 +36,38 @@ function marked({ sentence, doses }) {
   return [...parts, rest]
 }
 
+/** Una casilla con lo que hay que mirar o hacer: al marcarla, sale de la lista. */
+function checkbox(onCheck, ...content) {
+  const input = element('input', { type: 'checkbox' })
+  // Un respiro, para ver que se marcó.
+  input.addEventListener('change', () => {
+    input.disabled = true
+    setTimeout(onCheck, 200)
+  })
+  return element('label', { className: 'todo__check' }, input, element('span', {}, ...content))
+}
+
+const note = (text) => element('small', { className: 'todo__note', textContent: text })
+
 /**
  * @param {ReturnType<typeof dosesToCheck>} items
  * @param {{ confirm(item: object): void, correct(item: object, text: string): void }} actions
  */
 export const doseItems = (items, { confirm, correct }) =>
   items.map((item) => {
-    const root = element('li', { className: 'check-item' })
+    const root = element('li', { className: 'todo__row' })
     const why = [
-      ...item.doses.filter(({ exists }) => !exists).map(({ drug, dose }) => `${drug} no viene en ${dose}.`),
-      ...item.inferred.map(({ drug, heard }) => `Se oyó “${heard}” y puse ${drug}.`),
-    ].join(' ')
+      ...item.doses.filter(({ exists }) => !exists).map(({ drug, dose }) => `${drug} no viene en ${dose}`),
+      ...item.inferred.map(({ drug, heard }) => `Oí “${heard}” y puse ${drug}`),
+    ].join('. ')
     const show = () =>
       root.replaceChildren(
-        element(
-          'div',
-          { className: 'check-item__text' },
-          element('p', {}, ...marked(item)),
-          ...(why ? [element('p', { className: 'check-item__why', textContent: why })] : []),
-        ),
-        button('Corregir', edit, 'link'),
-        button('Bien', () => confirm(item)),
+        checkbox(() => confirm(item), ...marked(item), ...(why ? [note(why)] : [])),
+        pencil(edit),
       )
     const edit = () => {
       const input = element('textarea', {
-        className: 'doubt__input',
+        className: 'todo__input',
         value: item.sentence,
         maxLength: 300,
         rows: 2,
@@ -68,11 +75,11 @@ export const doseItems = (items, { confirm, correct }) =>
       input.setAttribute('aria-label', 'Escribe lo correcto')
       const form = element(
         'form',
-        { className: 'check-item__edit' },
+        { className: 'todo__form' },
         input,
         element(
           'div',
-          { className: 'doubt__row' },
+          { className: 'todo__answers' },
           element('button', { className: 'button button--primary', textContent: 'Guardar' }),
           button('Cancelar', show),
         ),
@@ -106,14 +113,12 @@ export const pendingItems = (items, { copy, done }) =>
   items.map((item) =>
     element(
       'li',
-      { className: 'check-item' },
-      element(
-        'div',
-        { className: 'check-item__text' },
-        element('p', {}, element('b', { textContent: item.name }), item.text && `: ${item.text}`),
-        element('p', { className: 'check-item__why', textContent: `${item.state}.` }),
+      { className: 'todo__row' },
+      checkbox(
+        () => done(item),
+        [item.name, item.text || item.state].filter(Boolean).join(': '),
+        ...(item.text ? [note(item.state)] : []),
       ),
-      ...(item.text ? [button('Copiar', () => copy(item), 'link')] : []),
-      button('Listo', () => done(item)),
+      ...(item.text ? [button('Copiar', () => copy(item))] : []),
     ),
   )

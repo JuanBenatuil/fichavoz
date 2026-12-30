@@ -5,6 +5,31 @@ body {
   background: var(--surface);
 }
 
+.icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+.link {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary-hover);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* De quién es la ficha: lo único que no se puede confundir. */
 .chart {
   position: sticky;
@@ -12,10 +37,14 @@ body {
   top: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 8px 12px 16px;
+  gap: 4px;
+  min-height: 60px;
+  padding: 8px 8px 8px 16px;
   background: var(--navy);
   color: #fff;
+}
+.chart--settings {
+  padding-left: 8px;
 }
 .chart__name {
   flex: 1;
@@ -23,6 +52,7 @@ body {
 }
 .chart__title {
   overflow: hidden;
+  outline: none;
   font-size: 20px;
   font-weight: 600;
   line-height: 1.25;
@@ -31,40 +61,33 @@ body {
 }
 .chart__detail {
   color: var(--nav-text);
-  font-size: 13px;
 }
-.chart__settings {
-  min-height: 44px;
-  padding: 0 8px;
+.chart__detail:empty {
+  display: none;
+}
+.chart__button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border: 0;
+  border-radius: var(--radius-control);
   background: none;
   color: var(--nav-text);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
   cursor: pointer;
 }
-.chart__settings:hover:enabled {
+.chart__button:hover {
+  background: rgb(255 255 255 / 12%);
   color: #fff;
 }
-.chart__settings:disabled {
+.chart__button:disabled {
   visibility: hidden;
 }
-.chart__settings:focus-visible {
+.chart__button:focus-visible {
   outline-color: #fff;
-}
-
-.link {
-  padding: 2px 0;
-  border: 0;
-  background: none;
-  color: var(--primary-hover);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
+  outline-offset: -2px;
 }
 
 .visit {
@@ -74,37 +97,228 @@ body {
 }
 
 .notice {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--warn-border);
+  padding: 16px;
   background: var(--warn-bg);
   color: var(--warn-text);
+  font-size: 16px;
   overflow-wrap: anywhere;
 }
 .notice__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 12px;
 }
 .offer {
-  padding: 12px 16px;
-  background: var(--primary-soft);
-  font-size: 13px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 12px;
+  min-height: 48px;
+  padding: 2px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
 }
-.offer .button {
+.offer .progress {
+  grid-column: 1 / -1;
+  margin: 0 0 10px;
+}
+
+/* La ficha ya está escrita: aquí solo lo que falta mirar. Lo demás, a un clic. */
+.review {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 16px 12px;
+}
+.review h2 {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.review .icon {
+  width: 24px;
+  height: 24px;
+  color: var(--success-text);
+}
+
+/* Una sola lista para todo lo que espera respuesta: preguntas, dosis y lo que queda por hacer. */
+.todo {
+  margin: 0;
+  padding: 0 16px;
+  font-size: 16px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.todo > li {
+  border-top: 1px solid var(--border);
+}
+.todo__item {
+  padding: 12px 0;
+}
+.todo__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 60px;
+  padding: 8px 0;
+}
+.todo__row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.todo__check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  align-self: stretch;
+  cursor: pointer;
+}
+.todo__check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.todo__note {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.todo__answers,
+.todo__edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 10px;
 }
-.advice {
-  padding: 24px 16px 16px;
-  color: var(--muted);
-  font-size: 16px;
+.todo__answers .button:not(.button--icon) {
+  flex: 1;
 }
-.advice h2 {
-  margin-bottom: 8px;
+/* Dos lecturas de lo mismo: una bajo la otra se comparan mejor. */
+.todo__answers--options .button:nth-child(-n + 2) {
+  flex-basis: 100%;
+  padding-block: 8px;
+  text-align: left;
+}
+.todo__input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  resize: none;
+}
+.todo__form .todo__input {
+  display: block;
+  width: 100%;
+}
+.todo__done {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -12px 0;
+  color: var(--muted);
+}
+.todo__done .link {
+  flex: none;
+}
+.todo__all {
+  display: block;
+  margin: 0 16px 4px auto;
+}
+body:not(.shows-all) .todo__why {
+  display: none;
+}
+.button--icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  color: var(--muted);
+}
+.button--icon:hover {
   color: var(--text);
-  font-size: 24px;
+}
+
+/* La dosis se mira de un vistazo; la que ese remedio no trae, todavía más. */
+.dose {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
   font-weight: 600;
-  line-height: 1.2;
+}
+.dose--odd {
+  background: var(--danger);
+  color: #fff;
+}
+
+/* Lo que cambió al dictar una corrección. */
+.fix del {
+  color: var(--muted);
+}
+.fix ins {
+  text-decoration: none;
+}
+.fixes__ignored {
+  padding: 12px 16px;
+  color: var(--warn-text);
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+/* Filas que abren algo. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  list-style: none;
+  cursor: pointer;
+}
+.row::-webkit-details-marker {
+  display: none;
+}
+.row:hover {
+  background: var(--bg);
+}
+.row:focus-visible {
+  outline-offset: -2px;
+}
+.row__name {
+  flex: 1;
+}
+.row__state {
+  color: var(--warn-text);
+  font-size: 14px;
+}
+.row .icon {
+  color: var(--muted);
+  transition: transform 0.15s ease-out;
+}
+:is([aria-expanded='true'], [open] > summary) .icon {
+  transform: rotate(180deg);
+}
+.show-all {
+  border-block: 1px solid var(--border);
 }
 
 /* El borrador se lee como una ficha: la caja del campo aparece al apuntarlo. */
@@ -112,7 +326,7 @@ body {
   padding: 4px 16px;
 }
 .field {
-  padding: 8px 0;
+  padding: 10px 0;
 }
 .field + .field {
   border-top: 1px solid var(--border);
@@ -129,14 +343,14 @@ body {
 .field__state {
   flex: 1;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   text-align: right;
-}
-.field__state.is-ok {
-  color: var(--success-text);
 }
 .field__state.is-warn {
   color: var(--warn-text);
+}
+.field__copy {
+  min-height: 0;
 }
 .field__text {
   display: block;
@@ -149,13 +363,13 @@ body {
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   field-sizing: content;
   resize: none;
 }
 .field__text::placeholder {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
 }
 .field__text:hover {
   border-color: var(--field-border);
@@ -185,269 +399,62 @@ body {
 .is-empty .field__notes {
   grid-column: 1 / -1;
 }
-
-.is-reviewing .field.is-blank:not(:focus-within) {
+:is(.is-reviewing, .hides-blank) .field.is-blank:not(:focus-within) {
   display: none;
 }
-.blank {
-  padding: 8px 16px 12px;
-  color: var(--muted);
-  font-size: 13px;
+.field__doses .dose {
+  display: inline-block;
+  margin-right: 6px;
 }
-
 /* De dónde salió el dato: para comparar, no para leer primero. */
+.field__source,
+.field__inferred,
+.blank {
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
 .field__inferred {
   color: var(--warn-text);
 }
-
-/* Las dosis se miran de un vistazo; la que ese remedio no trae, todavía más. */
-.dose {
-  display: inline-block;
-  margin-right: 6px;
-  padding: 0 4px;
-  border: 1px solid var(--warn-border);
-  border-radius: 4px;
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  font-weight: 600;
-}
-.dose--odd {
-  border-color: var(--danger);
-  color: var(--danger);
-  font-weight: 700;
-}
-
-.field__source {
-  color: var(--muted);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-/* Lo único que pide respuesta va arriba de todo. */
-.doubts {
-  padding: 12px 16px 16px;
-  border-bottom: 1px solid var(--warn-border);
-  background: var(--warn-bg);
-}
-.doubts h2 {
-  color: var(--warn-text);
-  font-size: 15px;
-  font-weight: 600;
-}
-.doubts__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.doubt {
-  padding-top: 12px;
-  overflow-wrap: anywhere;
-}
-.doubt + .doubt {
-  margin-top: 12px;
-  border-top: 1px solid var(--warn-border);
-}
-.doubt__ask {
-  font-size: 15px;
-  font-weight: 600;
-}
-.doubt__why,
-.doubt__done {
-  margin-top: 2px;
-  color: var(--warn-text);
-  font-size: 13px;
-}
-.doubt__row,
-.doubt__edit {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
-}
-.doubt__row .button:first-child {
-  flex: 1;
-}
-/* Dos lecturas de lo mismo: una bajo la otra se comparan mejor. */
-.doubt__row--options .button {
-  flex: 1 1 40%;
-}
-.doubt__row--options .button:nth-child(-n + 2) {
-  flex-basis: 100%;
-  padding-block: 8px;
-  text-align: left;
-}
-.doubt__input {
-  flex: 1;
-  min-width: 0;
-  height: 44px;
-  padding: 0 10px;
-  border: 1px solid var(--field-border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: inherit;
-  font: inherit;
-}
-.doubt > .link {
-  margin-top: 8px;
-}
-/* Lo que cambió al dictar una corrección. */
-.fixes {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--primary-soft);
-}
-.fixes h2 {
-  font-size: 15px;
-  font-weight: 600;
-}
-.fixes__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.fix {
-  margin-top: 10px;
-  overflow-wrap: anywhere;
-}
-.fix del {
-  color: var(--muted);
-}
-.fix ins {
-  text-decoration: none;
-}
-.fix__why,
-.fixes__ignored {
-  margin-top: 2px;
-  color: var(--warn-text);
-  font-size: 13px;
-}
-.fixes__ignored {
-  margin-top: 10px;
-  overflow-wrap: anywhere;
-}
-
-/* La ficha ya está escrita: aquí solo lo que falta mirar. Lo demás, a un clic. */
-.review {
-  padding: 20px 16px 16px;
-}
-.review h2 {
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.25;
-}
-.review p {
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 15px;
-}
-.checks-list {
-  padding: 12px 16px;
-  border-top: 1px solid var(--border);
-}
-.checks-list h2 {
-  font-size: 15px;
-  font-weight: 600;
-}
-.checks-list__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-}
-.checks-list ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.check-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 0;
-}
-.check-item + .check-item {
-  border-top: 1px solid var(--border);
-}
-.check-item__text {
-  flex: 1;
-  min-width: 0;
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-.check-item__text .dose {
-  margin: 0;
-}
-.check-item__why {
-  color: var(--warn-text);
-  font-size: 13px;
-}
-.check-item .link {
-  min-height: 44px;
-}
-.check-item__edit {
-  flex: 1;
-}
-.check-item__edit .doubt__input {
-  display: block;
-  width: 100%;
-  height: auto;
-  padding-block: 8px;
-  font-size: 15px;
-  resize: none;
-}
-.show-all {
-  display: block;
-  width: 100%;
-  min-height: 48px;
-  padding: 0 16px;
-  border: 0;
-  border-block: 1px solid var(--border);
-  background: none;
-  color: var(--primary-hover);
-  font: inherit;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-.show-all:hover {
-  background: var(--bg);
-}
-.show-all:focus-visible {
-  outline-offset: -2px;
+.blank {
+  padding: 4px 16px 16px;
 }
 
 .talk {
-  padding: 0 16px;
   border-top: 1px solid var(--border);
 }
-.talk summary {
-  padding: 12px 0;
-  font-weight: 600;
-  cursor: pointer;
-}
 .talk__legend {
-  margin-bottom: 8px;
+  padding: 0 16px 8px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
+}
+.talk__legend mark {
+  color: inherit;
+}
+.talk__legend mark,
+.talk__lines .is-unused {
+  padding-inline: 4px;
+  background: var(--primary-soft);
 }
 .talk__lines {
-  padding-bottom: 12px;
+  padding: 0 16px 16px;
+  font-size: 15px;
   overflow-wrap: anywhere;
 }
 .talk__lines p + p {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 .talk__lines .is-unused {
-  margin-inline: -6px;
-  padding-inline: 6px;
-  background: var(--primary-soft);
+  margin-inline: -4px;
 }
 .link--quiet {
   align-self: flex-start;
-  margin: 0 16px;
-  padding: 12px 0;
+  margin: 4px 16px;
   color: var(--muted);
+  font-weight: 400;
 }
-.link--clear:hover {
+.link--quiet:hover {
   color: var(--danger);
 }
 
@@ -455,11 +462,18 @@ body {
 .dock {
   position: sticky;
   bottom: 0;
-  padding: 12px 16px;
-  border-top: 1px solid var(--border);
+  padding: 12px 16px 16px;
   background: var(--surface);
 }
+body:not(.is-blank-draft) .dock,
+.is-recording .dock {
+  border-top: 1px solid var(--border);
+}
 .dock > p:empty {
+  display: none;
+}
+/* Sin botones ni avisos no queda una franja vacía. */
+.dock:not(:has(> p:not(:empty, [hidden]), button:not([hidden], #mic-check), progress:not([hidden]))) {
   display: none;
 }
 .dock__sound {
@@ -480,63 +494,76 @@ body {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.dock__progress {
+.progress {
   display: block;
   width: 100%;
-  height: 6px;
-  margin-bottom: 8px;
+  height: 4px;
+  margin-bottom: 12px;
+  overflow: hidden;
   border: 0;
-  border-radius: 0;
   background: var(--border);
   appearance: none;
 }
-.dock__progress::-webkit-progress-bar {
+.progress::-webkit-progress-bar {
   background: var(--border);
 }
-.dock__progress::-webkit-progress-value {
+.progress::-webkit-progress-value {
   background: var(--primary);
+  transition: inline-size 0.3s ease-out;
+}
+.progress:indeterminate {
+  background: linear-gradient(var(--primary), var(--primary)) no-repeat 0 / 30% 100% var(--border);
+  animation: working 1.4s ease-in-out infinite alternate;
+}
+.progress:indeterminate::-webkit-progress-bar {
+  background: none;
+}
+@keyframes working {
+  to {
+    background-position: 100%;
+  }
+}
+.dock__live,
+.dock__text,
+.dock__mic {
+  margin-bottom: 12px;
+  font-size: 15px;
 }
 .dock__live {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  max-height: 60px;
-  margin-bottom: 10px;
   overflow: hidden;
   color: var(--muted);
 }
 .dock__live.is-speech {
   color: var(--text);
 }
-.dock__live:is(.is-error, .is-warn) {
-  max-height: none;
+.dock__live.is-error {
   color: var(--danger);
 }
 .dock__live.is-warn {
   color: var(--warn-text);
 }
-.dock__text {
-  margin-bottom: 10px;
-  font-size: 13px;
-}
-.dock__row {
+/* Un espacio fijo, para que la pantalla no salte con cada palabra. */
+.is-recording .dock__live {
   display: flex;
-  gap: 8px;
+  height: 44px;
 }
-.dock .button--primary {
-  flex: 1;
+.is-recording.is-fixing .dock__live {
+  height: auto;
+  min-height: 44px;
+  max-height: 176px;
 }
 .dock__mic {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  margin-top: 8px;
-  color: var(--muted);
-  font-size: 13px;
+  margin-top: -8px;
+  color: var(--warn-text);
 }
-.dock__mic-name {
-  flex: 1;
-  min-width: 0;
+.dock__mic span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -544,19 +571,20 @@ body {
 .dock__mic .link {
   flex: none;
 }
-
+.dock__buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dock .button {
+  min-height: 52px;
+  font-size: 16px;
+}
 .button--record {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-}
-.button--record svg {
-  width: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-width: 2;
 }
 .when-recording {
   display: none;
@@ -569,138 +597,153 @@ body {
   display: none;
 }
 .is-recording .button--record {
-  flex: 1;
   border-color: var(--danger);
   background: var(--danger);
   color: #fff;
 }
 .is-recording .button--record:hover {
+  border-color: var(--danger-hover);
   background: var(--danger-hover);
 }
 
-.dock__row--fix {
-  margin-bottom: 8px;
-}
-.dock__row--fix #fix {
-  flex: 1;
-}
-.is-reviewing .dock__row--fix {
-  margin-bottom: 0;
+/* Al corregir, lo de arriba no se mueve: solo se apaga. */
+.is-fixing .visit {
+  opacity: 0.55;
 }
 
-/* Cada momento muestra solo lo suyo. Al dictar correcciones, la ficha sigue a la vista para leerla. */
-.is-fixing
-  :is(
-    .dock__row--edit,
-    .dock__mic,
-    .talk,
-    .notice,
-    .review,
-    .checks-list,
-    .show-all,
-    .doubts,
-    .fixes,
-    .link--quiet
-  ),
-body:not(.is-fixing) #fix-help,
-body:not(.is-blank-draft) :is(.advice, .offer),
-.is-reviewing :is(.dock__row--edit, .dock__mic, .field__doses, .field__inferred),
-.is-reviewing:not(.shows-all, .is-fixing) :is(.fields, .talk, .link--quiet),
+/* Cada momento muestra solo lo suyo. */
+.is-fixing :is(.talk, .link--quiet),
+.hides-blank .fields:not(:has(.field:not(.is-blank))),
+body:not(.is-blank-draft) .offer,
+.is-reviewing :is(.field__doses, .field__inferred),
+.is-reviewing:not(.shows-all) :is(.fields, .talk, .link--quiet),
 .is-blank-draft.is-auto .fields,
+.is-organizing .dock__buttons,
 body:is(.is-recording, .is-organizing):not(.is-fixing)
-  :is(.fields, .doubts, .fixes, .blank, .offer, .advice, .link--quiet, .dock__mic),
-:is(.is-recording, .is-organizing) .talk summary {
+  :is(.fields, .todo, .fixes, .blank, .offer, .link--quiet),
+:is(.is-recording, .is-organizing) :is(.talk summary, .talk__legend) {
   display: none;
 }
-.is-organizing .dock__row--edit {
-  display: none;
+:is(.is-recording, .is-organizing) .is-unused {
+  background: none;
 }
 .is-recording .dock__sound {
   display: flex;
 }
 :is(.is-recording, .is-organizing) .talk {
-  padding-top: 12px;
+  padding-top: 16px;
   border-top: 0;
 }
-.is-recording .talk__lines p:last-child {
-  font-size: 15px;
-}
 
-.is-settings :is(.chart, .visit, .dock) {
+.is-settings :is(#visit, .dock, .chart:not(.chart--settings)) {
   display: none;
 }
-.settings__head {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-.settings__head h1 {
-  font-size: 20px;
-  font-weight: 600;
-  outline: none;
-}
-.group {
+.group,
+.dev {
   padding: 16px;
 }
-.group + .group {
+.settings > * + :is(.group, .dev, .row) {
   border-top: 1px solid var(--border);
 }
-.group h2 {
-  margin-bottom: 8px;
-  font-size: 15px;
-  font-weight: 600;
-}
-.group__label {
+.group__title {
   display: block;
-  margin-bottom: 4px;
-  font-size: 13px;
-  font-weight: 500;
+  margin-bottom: 6px;
+  font-size: 15px;
 }
-.group__text {
-  margin-bottom: 10px;
-  color: var(--muted);
-  font-size: 13px;
-  overflow-wrap: anywhere;
+.group__line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.group__text.is-ok {
-  color: var(--success-text);
-}
-.group__text.is-warn {
+.group__line p {
+  flex: 1;
   color: var(--warn-text);
 }
-.group__text:empty,
+.group .meter {
+  margin-top: 12px;
+}
+.group__result {
+  margin-top: 8px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.group__result.is-ok {
+  color: var(--success-text);
+}
+.group__result.is-warn {
+  color: var(--warn-text);
+}
+.group__result:empty,
 .group__done:empty {
   display: none;
 }
 .group__done {
   margin-top: 10px;
-  font-size: 13px;
 }
 .group__row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
-/* Developer Settings */
-.dev summary {
+.group--version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 4px;
   color: var(--muted);
-  font-size: 13px;
+}
+.select {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  text-overflow: ellipsis;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 15px;
   cursor: pointer;
 }
+.group:has(> .check) {
+  padding-block: 4px;
+}
+.check input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+/* Developer Settings */
+.dev {
+  padding: 0;
+}
+.dev[open] {
+  padding-bottom: 16px;
+}
+.dev > :not(summary) {
+  margin-inline: 16px;
+}
 .dev h3 {
-  margin: 16px 0 6px;
-  font-size: 13px;
+  margin-block: 20px 8px;
+  font-size: 14px;
   font-weight: 600;
 }
+.dev summary + h3 {
+  margin-top: 4px;
+}
 .dev__text {
-  box-sizing: border-box;
-  width: 100%;
+  width: calc(100% - 32px);
   margin-bottom: 8px;
   padding: 8px 10px;
   border: 1px solid var(--field-border);
@@ -712,48 +755,15 @@ body:is(.is-recording, .is-organizing):not(.is-fixing)
 }
 .dev__times {
   color: var(--muted);
-  font-size: 13px;
   white-space: pre-line;
 }
 .dev__times:empty::after {
   content: 'Todavía no hay pruebas.';
 }
-.group .meter {
-  margin: 12px 0 8px;
-}
-.select {
-  width: 100%;
-  height: 44px;
-  padding: 0 10px;
-  border: 1px solid var(--field-border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: inherit;
-  font: inherit;
-  text-overflow: ellipsis;
-}
-.check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 32px;
-  cursor: pointer;
-}
-.check input {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--primary);
-}
 .checks {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 6px 14px;
-  font-size: 13px;
-}
-.checks + .check {
-  margin-top: 10px;
 }
 .checks dt {
   color: var(--muted);
@@ -768,5 +778,6 @@ body:is(.is-recording, .is-organizing):not(.is-fixing)
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+    animation: none !important;
   }
 }

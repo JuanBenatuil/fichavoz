@@ -23,9 +23,9 @@ conviene usarla con pacientes reales.
 - **Muestra la prueba completa.** Un botón copia una sola imagen, o un texto, con los campos, las dudas y la conversación. Queda en el portapapeles del computador.
 - **Transcribe en el equipo.** Tiene dos voces, y ninguna envía el audio. La precisa pone comas y signos de pregunta, y se descarga una sola vez con un botón (660 MB). Mientras no esté, usa el reconocimiento local de Chrome. Si el computador no puede con ninguna, lo dice y no escucha.
 - **Deja elegir y probar el micrófono.** En Ajustes, la prueba escucha una frase y muestra lo que entendió. Al grabar se ve el volumen, y avisa si no llega sonido.
-- **Guarda lo conversado.** La transcripción y lo escrito quedan 12 meses, solo texto, en una carpeta que se elige en “Historial de transcripciones”, con una versión nueva cada vez que se vuelve a ordenar. Se ven por fecha o por paciente, y se pueden borrar. Si esa carpeta está dentro de OneDrive o Google Drive, se respalda sola en esa cuenta. Son datos de salud: conviene avisar al paciente.
-- **Se corrige hablando.** Con la ficha ya escrita, “Corregir hablando” recibe varias correcciones en una frase (“el antibiótico es por 10 días, y falta que es alérgico al látex”), las pasa a Philaxmed y muestra qué cambió, con un “Deshacer” por cada una. Lo que no entendió lo pregunta o lo dice.
-- **También edita lo que ya estaba escrito.** En una consulta nueva que ya tiene datos, “Editar hablando” hace lo mismo sin haber grabado antes. Lo que no se nombra no se toca, y antes de borrar algo que ya estaba, pregunta. Una indicación ya guardada todavía se cambia a mano.
+- **Guarda lo conversado.** La transcripción y lo escrito quedan 12 meses, solo texto, en una carpeta que se elige en Ajustes > Historial, con una versión nueva cada vez que se vuelve a ordenar. Se ven por fecha o por paciente, y se pueden borrar. Si esa carpeta está dentro de OneDrive o Google Drive, se respalda sola en esa cuenta. Son datos de salud: conviene avisar al paciente.
+- **Se corrige hablando.** Con la ficha ya escrita, “Agregar o corregir” recibe varias correcciones en una frase (“el antibiótico es por 10 días, y falta que es alérgico al látex”), las pasa a Philaxmed y muestra qué cambió, con un “Deshacer” por cada una. Lo que no entendió lo pregunta o lo dice.
+- **También edita lo que ya estaba escrito.** En una consulta nueva que ya tiene datos, “Agregar o corregir” hace lo mismo sin haber grabado antes. Lo que no se nombra no se toca, y antes de borrar algo que ya estaba, pregunta. Una indicación ya guardada todavía se cambia a mano.
 - **Escribe al terminar de grabar.** Quien prefiera revisar antes puede desmarcar esa opción en Ajustes y pasar el borrador con un botón.
 - **Funciona sin internet.** El borrador queda guardado en el computador hasta que se borra, y se pasa a la ficha cuando esta vuelva a cargar.
 
@@ -65,7 +65,7 @@ a la vez, para preferir las que tienen palabras del vocabulario médico. El mode
 antes de usarlo. Cargado ocupa 1 GB, y se libera al detener la grabación porque la IA que ordena también necesita memoria.
 
 Con 16 GB o más, las dos están cargadas a la vez: la consulta se va ordenando mientras se graba y las correcciones no
-esperan a que cargue la IA. Con 8 GB la IA se carga al detener; en Ajustes se puede marcar **Ir ordenando mientras se
+esperan a que cargue la IA. Con 8 GB la IA se carga al detener; en Ajustes > Developer Settings se puede marcar **Ir ordenando mientras se
 graba** para probar si ese computador alcanza.
 
 ## Desarrollo

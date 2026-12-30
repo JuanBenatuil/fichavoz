@@ -13,76 +13,69 @@
         <h1 id="chart-title" class="chart__title"></h1>
         <p id="chart-detail" class="chart__detail"></p>
       </div>
-      <button id="open-settings" class="chart__settings" type="button">Ajustes</button>
+      <button id="open-settings" class="chart__button" type="button" aria-label="Ajustes" title="Ajustes">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
+          />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      </button>
     </header>
 
     <main id="visit" class="visit">
       <section id="mismatch" class="notice" role="alert" hidden>
         <p id="mismatch-text"></p>
         <div class="notice__actions">
-          <button id="mismatch-clear" class="button" type="button">Borrar borrador</button>
-          <button id="mismatch-keep" class="button" type="button">Usarlo en esta ficha</button>
+          <button id="mismatch-keep" class="button" type="button">Usar en esta ficha</button>
+          <button id="mismatch-clear" class="button" type="button">Borrar</button>
         </div>
       </section>
-
-      <section id="review" class="review" role="alert" hidden>
-        <h2 id="review-title"></h2>
-        <p id="review-detail"></p>
-      </section>
-
-      <section id="doubts" class="doubts" aria-labelledby="doubts-title" hidden>
-        <h2 id="doubts-title"></h2>
-        <ul id="doubts-list" class="doubts__list"></ul>
-      </section>
-
-      <section id="fixes" class="fixes" aria-labelledby="fixes-title" hidden>
-        <h2 id="fixes-title"></h2>
-        <ul id="fixes-asks" class="fixes__list"></ul>
-        <ul id="fixes-list" class="fixes__list"></ul>
-        <p id="fixes-ignored" class="fixes__ignored" hidden></p>
-      </section>
-
-      <section id="doses" class="checks-list" aria-labelledby="doses-title" hidden>
-        <div class="checks-list__head">
-          <h2 id="doses-title">Confirma las dosis</h2>
-          <button id="doses-all" class="link" type="button">Todas bien</button>
-        </div>
-        <ul id="doses-list"></ul>
-      </section>
-
-      <section id="pending" class="checks-list" aria-labelledby="pending-title" hidden>
-        <h2 id="pending-title">Falta en Philaxmed</h2>
-        <ul id="pending-list"></ul>
-      </section>
-
-      <button id="show-all" class="show-all" type="button" aria-expanded="false" aria-controls="fields">
-        Ver todo lo que entendí
-      </button>
 
       <section id="precise" class="offer" aria-label="Voz precisa" hidden>
         <p id="precise-text"></p>
-        <button id="precise-download" class="button" type="button">Descargar la voz precisa</button>
+        <button id="precise-download" class="link" type="button">Descargar</button>
+        <progress id="precise-progress" class="progress" aria-label="Descarga" hidden></progress>
       </section>
 
-      <div class="advice">
-        <h2>Graba la consulta y la ficha se llena sola</h2>
-        <p>
-          Conversa normal con el paciente. Di en voz alta lo que ves al examinar, el diagnóstico y las
-          indicaciones.
-        </p>
-      </div>
+      <section id="review" class="review" role="alert" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 13 4.5 4.5L19 7" /></svg>
+        <h2>Ficha escrita. Revísala.</h2>
+      </section>
+
+      <section id="fixes" class="fixes" aria-label="Cambios" hidden>
+        <ul id="fixes-asks" class="todo"></ul>
+        <ul id="fixes-list" class="todo"></ul>
+        <p id="fixes-ignored" class="fixes__ignored" hidden></p>
+      </section>
+
+      <ul id="doubts" class="todo" aria-label="Por confirmar" hidden></ul>
+
+      <section id="doses" aria-label="Dosis por confirmar" hidden>
+        <ul id="doses-list" class="todo"></ul>
+        <button id="doses-all" class="link todo__all" type="button">Todas bien</button>
+      </section>
+
+      <ul id="pending" class="todo" aria-label="Falta en Philaxmed" hidden></ul>
+
+      <button id="show-all" class="row show-all" type="button" aria-expanded="false" aria-controls="fields">
+        <span class="row__name">Todo lo que entendí</span>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
 
       <div id="fields" class="fields"></div>
       <p id="blank" class="blank" hidden></p>
 
       <details id="talk" class="talk" hidden>
-        <summary>Conversación completa</summary>
-        <p id="talk-legend" class="talk__legend" hidden>Destacado: lo que no quedó en ningún campo.</p>
+        <summary class="row">
+          <span class="row__name">Conversación</span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+        </summary>
+        <p id="talk-legend" class="talk__legend" hidden><mark>Destacado</mark>: no quedó en la ficha</p>
         <div id="talk-lines" class="talk__lines"></div>
       </details>
 
-      <button id="history" class="link link--quiet" type="button">Historial de transcripciones</button>
-      <button id="clear" class="link link--quiet link--clear" type="button">Borrar borrador</button>
+      <button id="clear" class="link link--quiet" type="button"></button>
     </main>
 
     <footer class="dock">
@@ -90,29 +83,27 @@
         <canvas id="record-meter" class="meter" aria-hidden="true"></canvas>
         <span id="clock" class="dock__clock"></span>
       </div>
-      <progress id="progress" class="dock__progress" aria-label="Avance" hidden></progress>
+      <progress id="progress" class="progress" aria-label="Avance" hidden></progress>
       <p id="live" class="dock__live"></p>
       <p id="outcome" class="dock__text" role="status"></p>
-      <p id="hint" class="dock__text">
-        Revisa antes: Philaxmed guarda automáticamente lo que pasa a la ficha.
+      <p id="hint" class="dock__text"></p>
+      <p id="mic-notice" class="dock__mic" hidden>
+        <span id="mic-name"></span>
+        <button id="mic-check" class="link" type="button"></button>
       </p>
-      <p id="fix-help" class="dock__text"></p>
-      <div class="dock__row dock__row--fix">
+      <div class="dock__buttons">
         <button id="fix" class="button button--record" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <g class="when-idle">
               <rect x="9" y="3" width="6" height="11" rx="3" />
               <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
             </g>
             <rect class="when-recording" x="6" y="6" width="12" height="12" />
           </svg>
-          <span id="fix-label">Corregir hablando</span>
+          <span id="fix-label">Agregar o corregir</span>
         </button>
-        <button id="record-more" class="button" type="button">Grabar más</button>
-      </div>
-      <div class="dock__row dock__row--edit">
         <button id="record" title="También con Alt+G" class="button button--record" type="button" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <g class="when-idle">
               <rect x="9" y="3" width="6" height="11" rx="3" />
               <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
@@ -122,48 +113,58 @@
           <span id="record-label">Grabar</span>
         </button>
         <button id="fill" class="button button--primary" type="button">Rellenar la ficha</button>
-        <button id="organize" class="button button--primary" type="button" hidden>
-          Ordenar la conversación
-        </button>
+        <button id="organize" class="button button--primary" type="button" hidden>Intentar de nuevo</button>
       </div>
-      <p class="dock__mic">
-        <span id="mic-name" class="dock__mic-name"></span>
-        <button id="mic-check" class="link" type="button">Probar micrófono</button>
-      </p>
     </footer>
 
     <section id="settings" class="settings" aria-label="Ajustes" hidden>
-      <header class="settings__head">
-        <h1 id="settings-title" tabindex="-1">Ajustes</h1>
-        <button id="close-settings" class="button" type="button">Volver</button>
+      <header class="chart chart--settings">
+        <button id="close-settings" class="chart__button" type="button" aria-label="Volver" title="Volver">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+        </button>
+        <h1 id="settings-title" class="chart__title" tabindex="-1">Ajustes</h1>
       </header>
 
       <section class="group">
-        <h2>Micrófono</h2>
+        <label class="group__title" for="mic">Micrófono</label>
         <div id="mic-allowed">
-          <label class="group__label" for="mic">Cuál usar</label>
-          <select id="mic" class="select"></select>
-          <canvas id="test-meter" class="meter" aria-hidden="true"></canvas>
-          <p id="mic-result" class="group__text" aria-live="polite"></p>
-          <button id="mic-test" class="button" type="button">Probar micrófono</button>
+          <div class="group__line">
+            <select id="mic" class="select"></select>
+            <button id="mic-test" class="button" type="button">Probar</button>
+          </div>
+          <canvas id="test-meter" class="meter" aria-hidden="true" hidden></canvas>
+          <p id="mic-result" class="group__result" aria-live="polite"></p>
         </div>
-        <div id="mic-blocked" hidden>
-          <p id="mic-blocked-text" class="group__text"></p>
-          <button id="mic-allow" class="button" type="button">Permitir micrófono</button>
+        <div id="mic-blocked" class="group__line" hidden>
+          <p id="mic-blocked-text"></p>
+          <button id="mic-allow" class="button" type="button">Permitir</button>
         </div>
       </section>
 
       <section class="group">
-        <h2>Al terminar de grabar</h2>
         <label class="check">
           <input id="auto" type="checkbox" disabled />
           Escribir en la ficha al terminar de grabar
         </label>
-        <p class="group__text">Si lo desmarcas, revisas el borrador aquí y lo pasas tú con un botón.</p>
+        <label id="precise-choice" class="check" hidden>
+          <input id="precise-use" type="checkbox" />
+          Usar la voz precisa
+        </label>
       </section>
 
-      <section class="group">
-        <h2>Este computador</h2>
+      <button id="history" class="row" type="button">
+        <span class="row__name">Historial</span>
+        <span id="history-state" class="row__state"></span>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+      </button>
+
+      <details class="dev">
+        <summary class="row">
+          <span class="row__name">Developer Settings</span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+        </summary>
+
+        <h3>Este computador</h3>
         <dl class="checks">
           <dt>Ficha</dt>
           <dd id="check-chart"></dd>
@@ -174,29 +175,15 @@
           <dt>IA que ordena</dt>
           <dd id="check-ai"></dd>
         </dl>
-        <label id="precise-choice" class="check" hidden>
-          <input id="precise-use" type="checkbox" />
-          Usar la voz precisa en vez de la de Chrome
+        <label id="ahead-choice" class="check" hidden>
+          <input id="ahead" type="checkbox" />
+          Ir ordenando mientras se graba (usa más memoria)
         </label>
-        <div id="ahead-choice" hidden>
-          <label class="check">
-            <input id="ahead" type="checkbox" />
-            Ir ordenando mientras se graba
-          </label>
-          <p class="group__text">
-            Al detener se espera menos, pero ocupa más memoria. Si el computador se pone lento, desmárcalo.
-          </p>
-        </div>
-      </section>
 
-      <details class="group dev">
-        <summary>Developer Settings</summary>
-
-        <p class="group__text">Para probar. Usa solo pacientes inventados.</p>
+        <h3>Pacientes inventados</h3>
         <button id="dev-practice" class="button" type="button">Abrir ficha de prueba</button>
 
         <h3>Audio grabado</h3>
-        <p class="group__text">Se escucha a velocidad normal, como si estuvieras hablando.</p>
         <div class="group__row">
           <button id="dev-audio" class="button" type="button">Subir consulta</button>
           <button id="dev-audio-fix" class="button" type="button">Subir corrección</button>
@@ -221,26 +208,19 @@
         <p id="timings" class="dev__times"></p>
 
         <h3>Copiar todo</h3>
-        <p class="group__text">Campos, ficha, dudas, conversación y tiempos.</p>
         <div id="report" class="group__row">
           <button id="report-image" class="button" type="button">Copiar imagen</button>
           <button id="report-text" class="button" type="button">Copiar como texto</button>
         </div>
         <h3>Si algo falla</h3>
-        <p class="group__text">
-          Copia el diagnóstico y envíalo. Lleva los rótulos de la ficha, nunca lo escrito.
-        </p>
         <button id="diagnose" class="button" type="button">Copiar diagnóstico</button>
         <p id="dev-done" class="group__done" role="status"></p>
       </details>
 
-      <section class="group">
-        <h2>Versión <span id="version"></span></h2>
-        <p class="group__text">
-          Si reemplazaste la carpeta por una versión nueva, recarga. El borrador se conserva.
-        </p>
-        <button id="reload" class="button" type="button">Recargar la extensión</button>
-      </section>
+      <div class="group group--version">
+        <span>Versión <span id="version"></span></span>
+        <button id="reload" class="link" type="button">Recargar la extensión</button>
+      </div>
     </section>
 
     <template id="field-template">

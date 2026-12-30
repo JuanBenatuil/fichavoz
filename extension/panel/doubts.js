@@ -1,5 +1,5 @@
 /** Lo que no se entendió bien, como preguntas que el médico responde de un clic. */
-import { button, element } from './dom.js'
+import { button, element, pencil } from './dom.js'
 
 /** Primero lo que más daño hace si queda mal. */
 const ORDER = ['alergias', 'medicamentos', 'tratamiento', 'hipotesis', 'examenes']
@@ -36,7 +36,7 @@ function questionOf({ id, doubt, name }) {
  */
 function card(item, actions) {
   const { id, doubt, name, quotes } = item
-  const root = element('li', { className: 'doubt' })
+  const root = element('li', { className: 'todo__item' })
   const question = questionOf(item)
 
   const accept = (text) => {
@@ -56,8 +56,8 @@ function card(item, actions) {
     root.replaceChildren(
       element(
         'p',
-        { className: 'doubt__done' },
-        doubt.text ? `No se agregó “${doubt.text}”. ` : 'Listo. ',
+        { className: 'todo__done' },
+        doubt.text ? `No se agregó “${doubt.text}”` : 'Sin cambios',
         undo,
       ),
     )
@@ -65,11 +65,11 @@ function card(item, actions) {
   }
 
   const edit = () => {
-    const input = element('input', { className: 'doubt__input', value: doubt.text, maxLength: 300 })
+    const input = element('input', { className: 'todo__input', value: doubt.text, maxLength: 300 })
     input.setAttribute('aria-label', `${name}: escribe lo correcto`)
     const form = element(
       'form',
-      { className: 'doubt__edit' },
+      { className: 'todo__edit' },
       input,
       element('button', { className: 'button', textContent: 'Agregar' }),
     )
@@ -83,33 +83,29 @@ function card(item, actions) {
 
   const show = () => {
     const parts = [
-      element('p', { className: 'doubt__ask', textContent: question }),
-      element('p', {
-        className: 'doubt__why',
-        textContent:
-          doubt.other && quotes
-            ? `Se oyó: ${quotes}`
-            : [`${doubt.reason}.`, quotes].filter(Boolean).join(' '),
-      }),
+      element('p', { textContent: question }),
+      // Con qué se dijo se responde; el motivo queda para quien quiera ver el razonamiento.
+      ...(quotes ? [element('p', { className: 'todo__note', textContent: quotes })] : []),
+      element('p', { className: 'todo__note todo__why', textContent: doubt.reason }),
     ]
     if (!doubt.text) {
       const { form } = edit()
-      return root.replaceChildren(...parts, form, button(OPEN[id]?.none ?? 'Nada', dismiss, 'link'))
+      return root.replaceChildren(...parts, form, button(OPEN[id]?.none ?? 'No', dismiss, 'link'))
     }
-    const row = element('div', { className: 'doubt__row' })
+    const row = element('div', { className: 'todo__answers' })
     const startEditing = () => {
       const { form, input } = edit()
       root.replaceChildren(...parts, form, button('Cancelar', show, 'link'))
       input.focus()
     }
     if (doubt.other) {
-      row.classList.add('doubt__row--options')
+      row.classList.add('todo__answers--options')
       row.append(
         button(doubt.text, () => accept(doubt.text)),
         button(doubt.other, () => accept(doubt.other)),
       )
-    } else row.append(button('Sí, agregar', () => accept(doubt.text)))
-    row.append(button('Editar', startEditing), button(doubt.other ? 'Ninguno' : 'No', dismiss))
+    } else row.append(button('Sí', () => accept(doubt.text)))
+    row.append(button(doubt.other ? 'Ninguno' : 'No', dismiss), pencil(startEditing))
     root.replaceChildren(...parts, row)
   }
   show()

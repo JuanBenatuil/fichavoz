@@ -27,18 +27,16 @@ let endTest = null
 export const chosenMicrophone = () => chosen
 export const isTesting = () => Boolean(endTest)
 
-/** Cuál se va a usar, para mostrarlo junto al botón de grabar. */
-export function microphoneName() {
-  if (!chosen) return 'Micrófono del computador'
-  return findChosen(microphones, chosen)?.name ?? `${chosen.name} no está conectado`
-}
+/** El micrófono elegido no está: se grabaría con otro. */
+export const microphoneProblem = () =>
+  chosen && !findChosen(microphones, chosen) ? `${chosen.name} no está conectado` : ''
 
 export async function refreshMicrophones() {
   microphones = await listMicrophones()
   const found = findChosen(microphones, chosen)
   const missing = chosen && !found
   $('mic').replaceChildren(
-    new Option('El que usa el computador', ''),
+    new Option('El del computador', ''),
     ...microphones.map(({ id, name }) => new Option(name, id)),
     ...(missing ? [new Option(`${chosen.name} (no conectado)`, chosen.id)] : []),
   )
@@ -47,7 +45,7 @@ export async function refreshMicrophones() {
 
 function showResult(text, tone = '') {
   $('mic-result').textContent = text
-  $('mic-result').className = `group__text ${tone}`
+  $('mic-result').className = `group__result ${tone}`
 }
 
 /**
@@ -69,16 +67,16 @@ async function test(startVoice) {
     endTest = null
     unwatch?.()
     closeMicrophone(stream)
-    $('mic-test').textContent = 'Probar de nuevo'
+    $('mic-test').textContent = 'Probar'
+    $('test-meter').hidden = true
     $('mic').disabled = false
     if (error) return showResult(error, 'is-warn')
-    if (said.length) return showResult(`Funciona. Se entendió: “${said.join(' ')}”`, 'is-ok')
+    if (said.length) return showResult(`Funciona. Oí “${said.join(' ')}”`, 'is-ok')
     if (loudest <= QUIETEST)
-      return showResult('No llega sonido. Elige otro micrófono o revisa que no esté silenciado.', 'is-warn')
-    if (loudest < SPEECH) return showResult('Se oye muy bajo. Acerca el micrófono o elige otro.', 'is-warn')
-    if (!startVoice)
-      return showResult('El micrófono se oye bien. La voz en español se descarga la primera vez que grabas.')
-    showResult('Llega sonido, pero no se entendió ninguna frase. Prueba hablando más cerca.', 'is-warn')
+      return showResult('No llega sonido. Elige otro o revisa que no esté silenciado.', 'is-warn')
+    if (loudest < SPEECH) return showResult('Se oye muy bajo. Acércalo o elige otro.', 'is-warn')
+    if (!startVoice) return showResult('Se oye bien.', 'is-ok')
+    showResult('Llega sonido, pero no entendí nada. Habla más cerca.', 'is-warn')
   }
   endTest = () => {
     if (ended) return
@@ -89,11 +87,12 @@ async function test(startVoice) {
     recorder.stop()
   }
 
-  $('mic-test').textContent = 'Terminar prueba'
+  $('mic-test').textContent = 'Terminar'
+  $('test-meter').hidden = false
   $('mic').disabled = true
   meter ??= createMeter($('test-meter'))
   meter.clear()
-  showResult('Di una frase, por ejemplo: “Me duele el oído hace tres días”.')
+  showResult('Di una frase')
   try {
     stream = await openMicrophone(chosen)
   } catch (reason) {

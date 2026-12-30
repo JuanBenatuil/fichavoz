@@ -87,9 +87,9 @@ async function refresh() {
   })
   const { state, name } = await findFolder()
   const texts = {
-    none: 'Elige la carpeta donde se guardará. Mientras no la elijas, queda solo dentro de Chrome y se pierde si se quita la extensión.',
-    blocked: `Chrome pide permiso otra vez para la carpeta “${name}”. Al aceptar, marca “Permitir en cada visita”.`,
-    ready: `Se guarda en la carpeta “${name}” durante ${KEEP_MONTHS} meses.`,
+    none: 'Elige una carpeta para guardarlo. Sin ella, se pierde si quitas la extensión.',
+    blocked: `Chrome pide permiso para “${name}”. Marca “Permitir en cada visita”.`,
+    ready: `Se guarda en “${name}” durante ${KEEP_MONTHS} meses.`,
   }
   $('folder-text').textContent = texts[state]
   $('folder-text').parentElement.classList.toggle('is-warn', state !== 'ready')
