@@ -25,6 +25,11 @@
         </div>
       </section>
 
+      <section id="review" class="review" role="alert" hidden>
+        <h2 id="review-title"></h2>
+        <p id="review-detail"></p>
+      </section>
+
       <section id="doubts" class="doubts" aria-labelledby="doubts-title" hidden>
         <h2 id="doubts-title"></h2>
         <ul id="doubts-list" class="doubts__list"></ul>
@@ -35,11 +40,6 @@
         <ul id="fixes-asks" class="fixes__list"></ul>
         <ul id="fixes-list" class="fixes__list"></ul>
         <p id="fixes-ignored" class="fixes__ignored" hidden></p>
-      </section>
-
-      <section id="review" class="review" role="alert" hidden>
-        <h2 id="review-title"></h2>
-        <p>Revísala en Philaxmed y corrige ahí mismo lo que haga falta.</p>
       </section>
 
       <section id="doses" class="checks-list" aria-labelledby="doses-title" hidden>
@@ -64,10 +64,13 @@
         <button id="precise-download" class="button" type="button">Descargar la voz precisa</button>
       </section>
 
-      <p class="advice">
-        Conversa normal con el paciente. Di en voz alta lo que ves al examinar, el diagnóstico y las
-        indicaciones: lo que no se dice no queda.
-      </p>
+      <div class="advice">
+        <h2>Graba la consulta y la ficha se llena sola</h2>
+        <p>
+          Conversa normal con el paciente. Di en voz alta lo que ves al examinar, el diagnóstico y las
+          indicaciones.
+        </p>
+      </div>
 
       <div id="fields" class="fields"></div>
       <p id="blank" class="blank" hidden></p>
@@ -108,7 +111,7 @@
         <button id="record-more" class="button" type="button">Grabar más</button>
       </div>
       <div class="dock__row dock__row--edit">
-        <button id="record" class="button button--record" type="button" disabled>
+        <button id="record" title="También con Alt+G" class="button button--record" type="button" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <g class="when-idle">
               <rect x="9" y="3" width="6" height="11" rx="3" />

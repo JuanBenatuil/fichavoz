@@ -182,6 +182,14 @@ const RECIPE_STATES = {
   done: ['En la ficha', 'is-ok'],
 }
 
+/** Lo mismo, como tarea para el médico. */
+const RECIPE_TO_DO = {
+  partial: 'Agrega tú los remedios que no calzan con tus favoritos',
+  byHand: 'Hazla tú: el remedio no calza con tus favoritos',
+  occupied: 'Ya tenía algo. Complétala tú',
+  changed: 'Revísala en Philaxmed',
+}
+
 // ---------- Borrador ----------
 
 function save() {
@@ -301,12 +309,16 @@ const toDoByHand = () =>
     const result = draft.results[id]
     if (result === 'filled') return recipe && RECIPE_STATES[draft.recipe]?.[1] === 'is-warn'
     return result && result !== 'copied'
-  }).map(({ id, name }) => ({
-    id,
-    name,
-    text: draft.texts[id]?.trim() || '',
-    state: fieldState(id)[0] ?? FIELD_STATES[draft.results[id]]?.[0] ?? 'Revísalo en Philaxmed',
-  }))
+  }).map(({ id, name }) =>
+    draft.results[id] === 'filled'
+      ? { id, name: 'Receta', text: '', state: RECIPE_TO_DO[draft.recipe] }
+      : {
+          id,
+          name,
+          text: draft.texts[id]?.trim() || '',
+          state: fieldState(id)[0] ?? FIELD_STATES[draft.results[id]]?.[0] ?? 'Revísalo en Philaxmed',
+        },
+  )
 
 function settlePending({ id }) {
   if (draft.results[id] === 'filled') draft.recipe = 'done'
@@ -709,7 +721,10 @@ function buildFields() {
     view.text.addEventListener('blur', render)
     // Con la ficha ya escrita, lo que se cambia aquí pasa solo.
     view.text.addEventListener('change', () => {
-      if (reviewing && page?.view === 'new' && !conflict()) fill()
+      // La espera deja que llegue el clic que sacó el cursor del campo.
+      setTimeout(() => {
+        if (reviewing && page?.view === 'new' && !conflict()) fill()
+      }, 300)
     })
     view.copy.addEventListener('click', async () => {
       await copy(draft.texts[id], `Copiaste ${name}. Pégalo en la ficha con Ctrl+V.`)
@@ -862,14 +877,17 @@ function render() {
     ? 'Escribiendo en la ficha…'
     : isDone
       ? 'La ficha está lista'
-      : 'La ficha está escrita. Falta esto:'
+      : 'La ficha está escrita'
+  $('review-detail').textContent = isDone
+    ? 'Revísala en Philaxmed y corrige ahí mismo lo que haga falta.'
+    : 'Revísala en Philaxmed. Aquí queda por confirmar:'
   // Lo recién descartado sigue a la vista, por si hay que deshacerlo.
   $('doubts').hidden = !$('doubts-list').children.length
   $('doubts-title').textContent = !doubts
     ? 'No queda nada por confirmar'
     : doubts === 1
-      ? 'Confirma esto: no lo entendí bien'
-      : `Confirma estas ${doubts} cosas: no las entendí bien`
+      ? 'No entendí bien esto'
+      : `No entendí bien estas ${doubts} cosas`
 
   const blank = FIELDS.filter(({ id }) => !draft.texts[id]?.trim())
   $('blank').hidden = !inReview || !showsAll || !blank.length
@@ -891,11 +909,13 @@ function render() {
   document.body.classList.toggle('is-fixing', fixing)
   // Sin borrador, se puede editar hablando lo que ya dice la consulta abierta.
   const isEditing = draft.fromPage || !hasContent()
-  $('fix').parentElement.hidden = fixing ? !recorder && !opening : !canCorrect() || busy
-  $('fix').disabled = !started || opening
+  $('fix').parentElement.hidden = fixing
+    ? !recorder && !opening
+    : !canCorrect() || (inReview ? organizing : busy)
+  $('fix').disabled = !started || opening || filling
   $('fix').classList.toggle('button--primary', inReview && !recorder)
   $('record-more').hidden = !inReview || fixing
-  $('record-more').disabled = !started || opening
+  $('record-more').disabled = !started || opening || filling
   // Lo que ya decía la consulta no se mezcla con una conversación nueva.
   $('record-more').textContent = draft.fromPage ? 'Grabar' : 'Grabar más'
   $('fix-label').textContent = isEditing

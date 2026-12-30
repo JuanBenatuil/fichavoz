@@ -178,10 +178,10 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
   await panel.getByRole('button', { name: 'Detener' }).click()
 
   const review = panel.getByRole('alert')
-  await expect(review).toContainText('Falta esto', SLOW)
+  await expect(review).toContainText('Aquí queda por confirmar', SLOW)
   await expect(review).toContainText('Revísala en Philaxmed')
   await expect(field(panel, 'Motivo de la consulta')).toBeHidden()
-  await expect(panel.locator('#doubts-title')).toContainText('Confirma')
+  await expect(panel.locator('#doubts-title')).toContainText('No entendí bien')
   await panel.screenshot({ path: 'test-results/revision.png', fullPage: true })
 
   await expect(box(chart, 'motivo')).toHaveValue('Obstrucción nasal.')
@@ -260,7 +260,7 @@ test('al terminar solo pide confirmar las dosis, y corregirlas aquí cambia la f
   await record(panel, 'me arde al orinar tomo losartán de 50', 'nitrofurantoína 100 cada 12 horas por 5 días')
   const doses = panel.locator('#doses')
   await expect(doses.locator('.dose')).toHaveText(['100', '50'], SLOW)
-  await expect(panel.getByRole('alert')).toContainText('Falta esto')
+  await expect(panel.getByRole('alert')).toContainText('Aquí queda por confirmar')
   await doses.getByRole('button', { name: 'Corregir' }).first().click()
   await panel.getByLabel('Escribe lo correcto').fill('Nitrofurantoína 100 cada 12 horas por 7 días')
   await doses.getByRole('button', { name: 'Guardar' }).click()
@@ -268,6 +268,8 @@ test('al terminar solo pide confirmar las dosis, y corregirlas aquí cambia la f
   await expect(box(chart, 'anamnesis')).toHaveValue(/Plan: Nitrofurantoína 100 cada 12 horas por 7 días/)
   await expect(doses.locator('.dose')).toHaveText(['50'])
   await doses.getByRole('button', { name: 'Bien' }).click()
+  await expect(panel.locator('#pending')).toContainText('Hazla tú')
+  await panel.getByRole('button', { name: 'Listo', exact: true }).click()
   await expect(panel.getByRole('alert')).toContainText('La ficha está lista', SLOW)
   // Al cerrar y abrir el panel no se pregunta de nuevo.
   await panel.reload()
@@ -789,7 +791,7 @@ test('las dudas se responden arriba: elegir, corregir, descartar y deshacer', as
   await panel.screenshot({ path: 'test-results/dudas.png' })
 
   await allergy.getByRole('button', { name: 'No', exact: true }).click()
-  await expect(panel.locator('#doubts-title')).toContainText('Confirma esto')
+  await expect(panel.locator('#doubts-title')).toContainText('No entendí bien esto')
   await allergy.getByRole('button', { name: 'Deshacer' }).click()
   // Se responden las dos seguidas, sin esperar a que se escriba la primera.
   await drug.getByRole('button', { name: 'Amoxicilina de 500' }).click()

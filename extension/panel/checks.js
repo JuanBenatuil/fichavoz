@@ -110,7 +110,7 @@ export const pendingItems = (items, { copy, done }) =>
       element(
         'div',
         { className: 'check-item__text' },
-        element('p', {}, element('b', { textContent: `${item.name}: ` }), item.text),
+        element('p', {}, element('b', { textContent: item.name }), item.text && `: ${item.text}`),
         element('p', { className: 'check-item__why', textContent: `${item.state}.` }),
       ),
       ...(item.text ? [button('Copiar', () => copy(item), 'link')] : []),
