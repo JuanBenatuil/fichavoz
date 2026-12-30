@@ -161,12 +161,12 @@ export const readLeftovers = (answer, pieces) =>
     const [, number, text] = line.match(/^\s*(\d+)\s*[:.)-]+\s*(.+)$/) ?? []
     // A veces copia también la pregunta.
     const said = text?.replace(/^.*\?\s*/, '')
-    if (!said) return []
+    if (!said || /^nada\b/i.test(said)) return []
     const [best] = pieces
       .map((piece, index) => ({
         piece,
         score: coverage(said, piece.text) + (index === number - 1 ? 0.1 : 0),
       }))
       .sort((a, b) => b.score - a.score)
-    return best?.score > 0.5 ? [{ id: best.piece.id, answer: said, extra: true, loose: true }] : []
+    return best?.score >= 0.5 ? [{ id: best.piece.id, answer: said, extra: true, loose: true }] : []
   })
