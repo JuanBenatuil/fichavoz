@@ -143,7 +143,10 @@ const SILENCE = 20_000
 const PAGE_STATES = {
   none: ['Abre una consulta nueva', 'En la ficha del paciente, aprieta “Nueva Consulta”.'],
   past: ['Abre una consulta nueva', 'Estás viendo consultas anteriores y ahí Philaxmed no guarda.'],
-  unclear: ['No reconozco esta ficha', 'No está claro de qué paciente es. Copia el diagnóstico, en Ajustes.'],
+  unclear: [
+    'No reconozco esta ficha',
+    'No está claro de qué paciente es. Copia el diagnóstico, en Developer Settings.',
+  ],
 }
 let aiStatus = 'unavailable'
 const AI_FAILED = {
@@ -1401,7 +1404,6 @@ function toggleSettings(open) {
   if (!open) stopTest()
   $('settings').hidden = !open
   document.body.classList.toggle('is-settings', open)
-  $('settings-done').textContent = ''
   showDevMessage('')
   scrollTo(0, 0)
   $(open ? 'settings-title' : 'open-settings').focus()
@@ -1521,7 +1523,7 @@ async function start() {
       seconds: draft.seconds,
       page: await diagnosePage(),
     }
-    await copy(JSON.stringify(report, null, 2), 'Diagnóstico copiado. Pégalo en un mensaje.', 'settings-done')
+    await copy(JSON.stringify(report, null, 2), 'Diagnóstico copiado. Pégalo en un mensaje.', 'dev-done')
   })
 
   $('open-settings').addEventListener('click', () => toggleSettings(true))
