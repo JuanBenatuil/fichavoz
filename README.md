@@ -63,7 +63,7 @@ Hay dos, y cada computador usa la mejor que puede. Ambas corren en el procesador
 | 16 GB o más  | [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0), de Cohere Labs (Apache 2.0)                                                                                            | 4,3 GB, que quedan en 2,2 GB | 2,9 GB  |
 | De 8 a 15 GB | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), de NVIDIA (CC BY 4.0), en la [versión comprimida de istupakov](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) | 660 MB                       | 1 GB    |
 
-En 16 consultas de prueba con guión, Cohere se equivocó en 3,6 % de las palabras y Parakeet en 7,8 %, y Cohere no se pasó
+En 16 consultas de prueba con guión, Cohere se equivocó en 3,3 % de las palabras y Parakeet en 7,8 %, y Cohere no se pasó
 nunca al inglés. A cambio es unas 5 veces más lenta: en 4 núcleos demora 0,55 a 0,85 veces lo que dura el audio, y unos 25
 segundos en cargar. Con Parakeet ya descargada, se sigue usando mientras la otra no esté o si no logra partir.
 
