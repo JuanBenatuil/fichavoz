@@ -26,10 +26,11 @@ import {
 } from './mic.js'
 import { formatTimings, setupDev, showDevMessage } from './dev.js'
 import { dosesIn } from '../ai/doses.js'
+import { doseItems, dosesToCheck, pendingItems } from './checks.js'
 import { doubtCards } from './doubts.js'
 import { element } from './dom.js'
 import { askItems, changeItems } from './fixes.js'
-import { PRACTICE, diagnosePage, fillPage, readChart, readPage, readTexts } from './page.js'
+import { PRACTICE, diagnosePage, fillPage, readChart, readErased, readPage, readTexts } from './page.js'
 import { reportImage, reportText } from './report.js'
 
 const $ = (id) => document.getElementById(id)
@@ -49,6 +50,7 @@ const isList = (id) => Boolean(fieldOf(id).list)
  *   falta aclarar.
  * - `fromPage`: no viene de una grabación, sino de lo que ya decía la consulta cuando el médico pidió editarla. Ahí
  *   `written` es lo que decía, y de eso solo se borra lo que el médico confirma.
+ * - `checked`: las frases con dosis que el médico ya confirmó.
  * - `seconds`: cuánto tardó en ordenarse. `voice`: con qué voz se transcribió.
  * - `results`: cómo quedó cada campo, hasta que se edite. `recipe`: cómo quedó la receta.
  * - `timings`: cuánto tardó cada paso, para Developer Settings.
@@ -71,6 +73,7 @@ const emptyDraft = () => ({
   fixes: { changes: [], asks: [], ignored: [] },
   results: {},
   recipe: null,
+  checked: [],
   seconds: null,
   voice: null,
   timings: [],
@@ -107,8 +110,10 @@ let dictation = []
 let filling = false
 /** Ya se revisó qué puede hacer este computador. */
 let started = false
-/** Mostrando el borrador ya escrito en la ficha, para revisarlo. */
+/** La ficha ya está escrita: aquí se muestra solo lo que falta confirmar. */
 let reviewing = false
+/** Al revisar, mostrando también todo lo que se entendió. */
+let showsAll = false
 /** Escribir en la ficha apenas se detiene la grabación. */
 let autoFill = true
 /** Se dejó de ver la consulta nueva: la próxima puede ser otra del mismo paciente. */
@@ -171,6 +176,7 @@ const RECIPE_STATES = {
   byHand: ['En la ficha. La receta es a mano', 'is-warn'],
   occupied: ['La receta ya tenía algo. Complétala tú', 'is-warn'],
   changed: ['Revisa la receta en Philaxmed', 'is-warn'],
+  done: ['En la ficha', 'is-ok'],
 }
 
 // ---------- Borrador ----------
@@ -196,10 +202,12 @@ const hasContent = () => draft.lines.length > 0 || filledIds().length > 0
 /** Escrito en la ficha y después borrado aquí: también hay que borrarlo allá. */
 const erasedIds = () => Object.keys(draft.written).filter((id) => !draft.texts[id]?.trim())
 const isUntouched = (id) => draft.fromPage && (draft.texts[id] ?? '') === (draft.written[id] ?? '')
+/** Ya quedó en la ficha: desde ahí la cuida el médico, que corrige en Philaxmed, y no se vuelve a escribir. */
+const isSettled = (id) => reviewing && draft.results[id] === 'filled' && draft.texts[id] === draft.written[id]
 const textsToFill = () =>
   Object.fromEntries(
     [...filledIds(), ...erasedIds()]
-      .filter((id) => !isUntouched(id))
+      .filter((id) => !isUntouched(id) && !isSettled(id))
       .map((id) => [id, draft.texts[id]?.trim() ? draft.texts[id] : '']),
   )
 const pendingFields = () =>
@@ -233,19 +241,106 @@ function editText(id, text) {
   save()
 }
 
-/** El médico respondió una duda: pasa al campo y, si la ficha ya está escrita, también a la ficha. */
-async function acceptDoubt({ id, doubt }, answer) {
-  const text = draft.texts[id]?.trim() ?? ''
-  const separator = isList(id) ? '\n' : /[.!?]$/.test(text) ? ' ' : '. '
-  dismissDoubt({ id, doubt })
-  editText(id, text ? text + separator + answer : answer)
-  fieldView(id).text.value = draft.texts[id]
-  const note = draft.notes[id]
-  note.sources = [...new Set([...note.sources, ...doubt.sources])].sort((a, b) => a - b)
+/** Guarda en la ficha lo que se acaba de cambiar en el panel, sin pasar por encima de lo corregido en Philaxmed. */
+async function fillChange(edit) {
+  if (reviewing && !filling) {
+    await takeFromPage()
+    await takeErased()
+  }
+  edit()
   save()
-  renderNotes(id)
+  renderChecks()
   render()
   if (reviewing && page?.view === 'new' && !conflict()) await fill()
+}
+
+/** El médico respondió una duda: pasa al campo y, si la ficha ya está escrita, también a la ficha. */
+function acceptDoubt({ id, doubt }, answer) {
+  dismissDoubt({ id, doubt })
+  return fillChange(() => {
+    const text = draft.texts[id]?.trim() ?? ''
+    const separator = isList(id) ? '\n' : /[.!?]$/.test(text) ? ' ' : '. '
+    editText(id, text ? text + separator + answer : answer)
+    fieldView(id).text.value = draft.texts[id]
+    const note = draft.notes[id]
+    note.sources = [...new Set([...note.sources, ...doubt.sources])].sort((a, b) => a - b)
+    // Lo acaba de confirmar: no se le pregunta de nuevo por la dosis.
+    checkDoses(uncheckedDoses().filter(({ sentence }) => answer.includes(sentence)))
+    renderNotes(id)
+  })
+}
+
+// ---------- Lo que falta confirmar ----------
+
+const doseKey = ({ id, sentence }) => `${id}|${sentence}`
+const uncheckedDoses = () =>
+  ['tratamiento', 'medicamentos']
+    .flatMap((id) => dosesToCheck({ id, text: draft.texts[id], inferred: draft.notes[id]?.inferred }))
+    .filter((item) => !draft.checked.includes(doseKey(item)))
+
+function checkDoses(items) {
+  draft.checked = [...draft.checked, ...items.map(doseKey)]
+}
+
+function correctDose({ id, sentence }, answer) {
+  return fillChange(() => {
+    const swap = (text) => text?.replace(sentence, () => answer.replace(/\.$/, ''))
+    // El plan repite el tratamiento.
+    const plan = id === 'tratamiento' && { anamnesis: swap(draft.texts.anamnesis) }
+    setTexts({ ...draft.texts, ...plan, [id]: swap(draft.texts[id]) })
+    checkDoses(uncheckedDoses().filter((item) => answer.includes(item.sentence)))
+  })
+}
+
+/** Lo que no se pudo dejar en la ficha: lo hace el médico. */
+const toDoByHand = () =>
+  FIELDS.filter(({ id, recipe }) => {
+    const result = draft.results[id]
+    if (result === 'filled') return recipe && RECIPE_STATES[draft.recipe]?.[1] === 'is-warn'
+    return result && result !== 'copied'
+  }).map(({ id, name }) => ({
+    id,
+    name,
+    text: draft.texts[id]?.trim() || '',
+    state: fieldState(id)[0] ?? FIELD_STATES[draft.results[id]]?.[0] ?? 'Revísalo en Philaxmed',
+  }))
+
+function settlePending({ id }) {
+  if (draft.results[id] === 'filled') draft.recipe = 'done'
+  else draft.results[id] = 'copied'
+  save()
+  renderChecks()
+  render()
+}
+
+/** Solo se rehace cuando algo cambió, para no perder lo que se está escribiendo. */
+let shownChecks = ''
+function renderChecks() {
+  const doses = uncheckedDoses()
+  const pending = toDoByHand()
+  const now = JSON.stringify([doses, pending])
+  if (now === shownChecks) return
+  shownChecks = now
+  const confirm = (items) => {
+    checkDoses(items)
+    save()
+    renderChecks()
+    render()
+  }
+  $('doses-list').replaceChildren(
+    ...doseItems(doses, { confirm: (item) => confirm([item]), correct: correctDose }),
+  )
+  $('doses-all').hidden = doses.length < 2
+  $('doses-all').onclick = () => confirm(doses)
+  $('pending-list').replaceChildren(
+    ...pendingItems(pending, {
+      done: settlePending,
+      async copy(item) {
+        await copy(item.text, `Copiaste ${item.name}. Pégalo en la ficha con Ctrl+V.`)
+        settlePending(item)
+      },
+    }),
+  )
 }
 
 function dismissDoubt({ id, doubt }) {
@@ -321,8 +416,48 @@ async function takeFromPage() {
   const now = (await readTexts(page.patient)) ?? {}
   for (const [id, text] of Object.entries(now)) {
     if (draft.written[id] === undefined || !text.trim() || text === draft.written[id]) continue
+    // Lo que quedó sin pasar se conserva.
+    const isPending = draft.texts[id] !== draft.written[id]
     draft.written[id] = text
+    if (isPending) continue
+    const asked = uncheckedDoses().map(doseKey)
     setTexts({ ...draft.texts, [id]: text })
+    settle(id)
+    // La dosis que escribió el médico no se le pregunta.
+    checkDoses(uncheckedDoses().filter((item) => item.id === id && !asked.includes(doseKey(item))))
+    save()
+  }
+}
+
+/** El campo ya dice lo mismo aquí y en la ficha, porque lo escribió el médico. */
+function settle(id) {
+  draft.results[id] = 'filled'
+  save()
+  renderNotes(id)
+}
+
+/** Lo que el médico borró en Philaxmed no se vuelve a poner. */
+async function takeErased() {
+  if (page?.view !== 'new' || conflict() || draft.patient !== page.patient) return
+  const { patient } = page
+  const [erased, now] = [await readErased(draft.written, patient), await readTexts(patient)]
+  for (const [id, lines] of Object.entries(erased ?? {})) {
+    if (!lines.length || draft.results[id] !== 'filled') continue
+    const keep = (text) =>
+      (text ?? '')
+        .split('\n')
+        .filter((line) => !lines.includes(line.trim()))
+        .join('\n')
+    draft.written[id] = keep(draft.written[id])
+    draft.added[id] = (draft.added[id] ?? []).filter((line) => !lines.includes(line))
+    setTexts({ ...draft.texts, [id]: keep(draft.texts[id]) })
+    if (draft.written[id]) settle(id)
+    else delete draft.written[id]
+  }
+  for (const [id, text] of Object.entries(now ?? {})) {
+    if (text.trim() || !draft.written[id] || draft.results[id] !== 'filled') continue
+    setTexts({ ...draft.texts, [id]: '' })
+    delete draft.written[id]
   }
 }
 
@@ -556,7 +691,6 @@ function buildFields() {
       state: find('state'),
       copy: find('copy'),
       text: find('text'),
-      read: find('read'),
       notes: find('notes'),
     }
     view.name.textContent = name
@@ -570,6 +704,10 @@ function buildFields() {
       render()
     })
     view.text.addEventListener('blur', render)
+    // Con la ficha ya escrita, lo que se cambia aquí pasa solo.
+    view.text.addEventListener('change', () => {
+      if (reviewing && page?.view === 'new' && !conflict()) fill()
+    })
     view.copy.addEventListener('click', async () => {
       await copy(draft.texts[id], `Copiaste ${name}. Pégalo en la ficha con Ctrl+V.`)
       draft.results[id] = 'copied'
@@ -635,7 +773,7 @@ function renderNotes(id) {
         }),
       ),
     ...(sources.length
-      ? [element('p', { className: 'field__source', textContent: sources.map(quote).join(' ') })]
+      ? [element('p', { className: 'field__source', textContent: `Se oyó: ${sources.map(quote).join(' ')}` })]
       : []),
   )
 }
@@ -689,23 +827,23 @@ function render() {
   $('mismatch').hidden = !problem
   $('mismatch-text').textContent = problem ?? ''
 
-  const pending = pendingFields()
   const busy = organizing || filling || Boolean(recorder)
-  document.body.classList.toggle('is-reviewing', reviewing)
-  $('review').hidden = !reviewing
-  $('review-detail').textContent = [
-    pending.length
-      ? `Falta pasar a mano: ${pending.map(nameOf).join(', ')}.`
-      : 'Lo que se escribió ya está en Philaxmed.',
-    filledIds().some((id) => isList(id) && draft.results[id] === 'filled')
-      ? 'Lo agregado a las listas de la derecha se borra ahí mismo.'
-      : '',
-  ].join(' ')
+  // Mientras se graba más, vuelve a ser una grabación.
+  const inReview = reviewing && draft.organized && (!recorder || fixing)
+  document.body.classList.toggle('is-reviewing', inReview)
+  document.body.classList.toggle('shows-all', showsAll)
+  document.body.classList.toggle('is-auto', autoFill)
+  if (inReview) renderChecks()
+  $('review').hidden = !inReview
+  $('doses').hidden = !inReview || !$('doses-list').children.length
+  $('pending').hidden = !inReview || !$('pending-list').children.length
+  $('show-all').hidden = !inReview
+  $('show-all').textContent = showsAll ? 'Ocultar lo que entendí' : 'Ver todo lo que entendí'
+  $('show-all').setAttribute('aria-expanded', showsAll)
 
   for (const { id } of FIELDS) {
-    const { root, state, copy: copyButton, text: input, read } = fieldView(id)
+    const { root, state, copy: copyButton, text: input } = fieldView(id)
     const text = draft.texts[id]?.trim()
-    read.textContent = text
     // Mientras se escribe no cambia de forma.
     if (document.activeElement !== input) root.classList.toggle('is-empty', !text)
     root.classList.toggle('is-blank', !text)
@@ -716,7 +854,12 @@ function render() {
   }
 
   const doubts = doubtCount()
-  document.body.classList.toggle('has-doubts', doubts > 0)
+  const isDone = !doubts && $('doses').hidden && $('pending').hidden && $('fixes-asks').children.length === 0
+  $('review-title').textContent = filling
+    ? 'Escribiendo en la ficha…'
+    : isDone
+      ? 'La ficha está lista'
+      : 'La ficha está escrita. Falta esto:'
   // Lo recién descartado sigue a la vista, por si hay que deshacerlo.
   $('doubts').hidden = !$('doubts-list').children.length
   $('doubts-title').textContent = !doubts
@@ -724,14 +867,9 @@ function render() {
     : doubts === 1
       ? 'Confirma esto: no lo entendí bien'
       : `Confirma estas ${doubts} cosas: no las entendí bien`
-  $('reviewed').classList.toggle('button--primary', !doubts)
-  $('show-sources').hidden = busy || !Object.values(draft.notes).some(({ sources }) => sources.length)
-  $('show-sources').textContent = $('visit').classList.contains('shows-sources')
-    ? 'Ocultar de dónde salió cada dato'
-    : 'Ver de dónde salió cada dato'
 
   const blank = FIELDS.filter(({ id }) => !draft.texts[id]?.trim())
-  $('blank').hidden = !reviewing || !blank.length
+  $('blank').hidden = !inReview || !showsAll || !blank.length
   $('blank').textContent = `Sin datos: ${blank.map(({ name }) => name).join(', ')}.`
 
   const canOrganize = !draft.organized && !recorder
@@ -752,6 +890,11 @@ function render() {
   const isEditing = draft.fromPage || !hasContent()
   $('fix').parentElement.hidden = fixing ? !recorder && !opening : !canCorrect() || busy
   $('fix').disabled = !started || opening
+  $('fix').classList.toggle('button--primary', inReview && !recorder)
+  $('record-more').hidden = !inReview || fixing
+  $('record-more').disabled = !started || opening
+  // Lo que ya decía la consulta no se mezcla con una conversación nueva.
+  $('record-more').textContent = draft.fromPage ? 'Grabar' : 'Grabar más'
   $('fix-label').textContent = isEditing
     ? fixing && recorder
       ? 'Listo, editar'
@@ -856,11 +999,13 @@ async function fill() {
       else delete draft.written[id]
     }
     leftConsultation = false
-    const wasReviewing = reviewing
+    if (autoFill && !reviewing) {
+      showsAll = false
+      scrollTo(0, 0)
+    }
     reviewing = autoFill
     save()
     $('outcome').textContent = reviewing ? '' : summarize(answer.results)
-    if (reviewing && !wasReviewing) scrollTo(0, 0)
   }
   await refresh()
   const isLate = Object.entries(textsToFill()).some(([id, text]) => text !== texts[id])
@@ -1280,6 +1425,9 @@ async function refresh() {
       const done = draft.organized && Object.keys(draft.written).length && !pendingFields().length
       if (done && !recorder && !organizing) clearDraft()
     } else if (writtenHere().some((id) => page.fields[id] !== 'empty')) leftConsultation = false
+    // El médico corrige en Philaxmed: aquí se muestra lo que dejó.
+    if (reviewing && !organizing && writtenHere().some((id) => page?.fields[id] === 'occupied'))
+      await takeFromPage()
   }
   render()
 }
@@ -1307,24 +1455,10 @@ async function start() {
     save()
     render()
   })
-  $('edit').addEventListener('click', () => {
-    reviewing = false
+  $('show-all').addEventListener('click', () => {
+    showsAll = !showsAll
+    $('talk').open = showsAll
     render()
-  })
-  $('show-sources').addEventListener('click', () => {
-    const shown = $('visit').classList.toggle('shows-sources')
-    $('show-sources').setAttribute('aria-pressed', shown)
-    render()
-  })
-  $('reviewed').addEventListener('click', () => {
-    // La primera vez solo recuerda lo que falta; si insiste, manda el médico.
-    const reminder = 'Queda algo por confirmar, arriba. Aprieta otra vez si no lo vas a agregar.'
-    if (doubtCount() && $('outcome').textContent !== reminder) {
-      $('outcome').textContent = reminder
-      return scrollTo(0, 0)
-    }
-    clearDraft()
-    $('outcome').textContent = 'Revisado. Ya puedes terminar la consulta en Philaxmed.'
   })
   $('auto').addEventListener('change', () => {
     autoFill = $('auto').checked
@@ -1334,6 +1468,14 @@ async function start() {
   // Antes de esto, desmarcarlo se perdería.
   $('auto').disabled = false
   $('record').addEventListener('click', toggleRecording)
+  $('record-more').addEventListener('click', toggleRecording)
+  chrome.commands.onCommand.addListener((name) => {
+    if (name !== 'record' || !started || opening || organizing || filling) return
+    if (!$('settings').hidden) toggleSettings(false)
+    if (fixing) toggleFix()
+    else if (!$('organize').hidden) organizeTalk()
+    else toggleRecording()
+  })
   $('fix').addEventListener('click', toggleFix)
   $('precise-download').addEventListener('click', downloadPrecise)
   $('precise-use').addEventListener('change', () => {
@@ -1394,6 +1536,8 @@ async function start() {
   const mic = await micPermission()
   mic.addEventListener('change', checkMic)
   await Promise.all([checkMic(), checkVoice(), checkAI(), refresh()])
+  // Se cerró el panel con la ficha ya escrita.
+  reviewing = autoFill && draft.organized && Object.keys(draft.written).length > 0 && !conflict()
   started = true
   render()
   setInterval(refresh, 1000)

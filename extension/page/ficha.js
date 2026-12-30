@@ -1188,6 +1188,19 @@
     )
   }
 
+  /** Lo que la extensión puso en las listas y el médico ya borró de ahí. */
+  function readErased(fields, written, expectedPatient) {
+    const { view, patient } = readView()
+    if (view !== 'new' || patient !== expectedPatient) return {}
+    const isThere = (list, line) =>
+      listItems(list).some((item) => isSameItem(list, item, fold(valuesOf(list, line)?.join(': ') ?? line)))
+    return Object.fromEntries(
+      fields
+        .filter(({ id, list }) => list && written[id])
+        .map(({ id, list }) => [id, linesOf(written[id]).filter((line) => !isThere(list, line))]),
+    )
+  }
+
   /** Estructura de la ficha para corregir el mapa de campos. Solo rótulos y clases, jamás lo escrito. */
   function diagnose(fields) {
     const { view, root } = readView()
@@ -1218,5 +1231,5 @@
     }
   }
 
-  globalThis.fichaVoz = { version, read, readTexts, readChart, fill, diagnose }
+  globalThis.fichaVoz = { version, read, readTexts, readErased, readChart, fill, diagnose }
 })()

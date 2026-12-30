@@ -33,6 +33,7 @@ export const readPage = (written) => call('read', FIELDS, written)
 export const fillPage = (texts, written, patient, added) =>
   call('fill', FIELDS, texts, written, patient, added)
 export const readTexts = (patient) => call('readTexts', FIELDS, patient)
+export const readErased = (written, patient) => call('readErased', FIELDS, written, patient)
 /** Todo lo que ya dice la consulta abierta, por campo. */
 export const readChart = (patient) => call('readChart', FIELDS, patient)
 export const diagnosePage = () => call('diagnose', FIELDS)

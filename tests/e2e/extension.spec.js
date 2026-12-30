@@ -178,8 +178,9 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
   await panel.getByRole('button', { name: 'Detener' }).click()
 
   const review = panel.getByRole('alert')
-  await expect(review).toContainText('Revisa todos los campos antes de terminar la consulta.', SLOW)
-  await expect(review).toContainText('Lo que se escribió ya está en Philaxmed.')
+  await expect(review).toContainText('Falta esto', SLOW)
+  await expect(review).toContainText('Revísala en Philaxmed')
+  await expect(field(panel, 'Motivo de la consulta')).toBeHidden()
   await expect(panel.locator('#doubts-title')).toContainText('Confirma')
   await panel.screenshot({ path: 'test-results/revision.png', fullPage: true })
 
@@ -208,16 +209,15 @@ test('reparte una conversación libre, la escribe en la ficha y pide revisar', a
 
   // Lo que la IA inventó no se escribe, pero se ve. Y cada dato muestra la frase de donde salió.
   await expect(panel.getByText('¿Agrego “Niega alergia a medicamentos” a Anamnesis')).toBeVisible()
-  await panel.getByRole('button', { name: 'Ver de dónde salió cada dato' }).click()
+  await panel.getByRole('button', { name: 'Ver todo lo que entendí' }).click()
   await expect(panel.getByText('Diabetes')).toBeHidden()
-  await expect(panel.getByText('“sí a la penicilina me salen ronchas”', { exact: true })).toBeVisible()
-  await panel.getByText('Conversación completa').click()
+  await expect(
+    panel.getByText('Se oyó: “sí a la penicilina me salen ronchas”', { exact: true }),
+  ).toBeVisible()
   await expect(panel.locator('.is-unused')).toHaveText(['qué la trae por acá'])
 
-  // Con algo por confirmar, el primer clic solo lo recuerda.
-  await panel.getByRole('button', { name: 'Ya revisé todo' }).click()
-  await expect(panel.getByRole('status')).toContainText('Queda algo por confirmar')
-  await panel.getByRole('button', { name: 'Ya revisé todo' }).click()
+  // Al pasar a otro paciente se limpia solo.
+  await chart.getByRole('button', { name: 'Otro paciente' }).click()
   await expect(field(panel, 'Motivo de la consulta')).toHaveValue('')
   await expect(panel.locator('#talk')).toBeHidden()
 })
@@ -234,11 +234,11 @@ test('agrega a las listas sin repetir, y lo dudoso entra solo con "Agregar"', as
     'soy hipertensa tomo losartán de 50 aspirina y me operaron de la vesícula',
     'mi mamá tiene diabetes',
   )
-  await expect(panel.getByRole('alert')).toContainText('se borra ahí mismo', SLOW)
+  await expect(panel.getByRole('alert')).toBeVisible(SLOW)
   await expect(items(chart, 'seriousDiseases')).toHaveText(['• Hipertensión', '• Operación: Colecistectomía'])
   await expect(items(chart, 'familiarDiseases')).toHaveText(['• Madre: Diabetes'])
   await expect(items(chart, 'medicineConsumption')).toHaveText(['• Losartán de 50', '• Aspirina'])
-  await expect(panel.getByText('En la lista de la ficha')).toHaveCount(3)
+  await expect(items(chart, 'medicineConsumption')).toHaveCount(2)
 
   const doubt = panel.getByRole('listitem', { name: '¿Agrego “Látex” a Alergias?' })
   await doubt.getByRole('button', { name: 'Sí, agregar' }).click()
@@ -246,6 +246,61 @@ test('agrega a las listas sin repetir, y lo dudoso entra solo con "Agregar"', as
   await expect(items(chart, 'seriousDiseases')).toHaveCount(2)
   await expect(items(chart, 'medicineConsumption')).toHaveCount(2)
   await expect(doubt).toBeHidden()
+})
+
+test('al terminar solo pide confirmar las dosis, y corregirlas aquí cambia la ficha y el plan', async ({
+  chart,
+  panel,
+}) => {
+  await answer(panel, {
+    motivo: 'Ardor al orinar',
+    tratamiento: 'Nitrofurantoína 100 cada 12 horas por 5 días',
+    medicamentos: 'Losartán de 50',
+  })
+  await record(panel, 'me arde al orinar tomo losartán de 50', 'nitrofurantoína 100 cada 12 horas por 5 días')
+  const doses = panel.locator('#doses')
+  await expect(doses.locator('.dose')).toHaveText(['100', '50'], SLOW)
+  await expect(panel.getByRole('alert')).toContainText('Falta esto')
+  await doses.getByRole('button', { name: 'Corregir' }).first().click()
+  await panel.getByLabel('Escribe lo correcto').fill('Nitrofurantoína 100 cada 12 horas por 7 días')
+  await doses.getByRole('button', { name: 'Guardar' }).click()
+  await expect(box(chart, 'tratamiento')).toHaveValue(/por 7 días/, SLOW)
+  await expect(box(chart, 'anamnesis')).toHaveValue(/Plan: Nitrofurantoína 100 cada 12 horas por 7 días/)
+  await expect(doses.locator('.dose')).toHaveText(['50'])
+  await doses.getByRole('button', { name: 'Bien' }).click()
+  await expect(panel.getByRole('alert')).toContainText('La ficha está lista', SLOW)
+  // Al cerrar y abrir el panel no se pregunta de nuevo.
+  await panel.reload()
+  await expect(panel.getByRole('alert')).toContainText('La ficha está lista')
+  await expect(doses).toBeHidden()
+})
+
+test('lo que el médico corrige o borra en Philaxmed se respeta al confirmar una duda', async ({
+  chart,
+  panel,
+}) => {
+  await answer(panel, {
+    motivo: 'Dolor de oído',
+    tratamiento: 'Paracetamol de 500',
+    alergias: 'Penicilina\nLátex',
+  })
+  await record(panel, 'me duele el oído soy alérgico a la penicilina', 'tome paracetamol de 500')
+  await expect(items(chart, 'allergies')).toHaveText(['• Penicilina'], SLOW)
+  await expect(panel.locator('#doses .dose')).toHaveText(['500'], SLOW)
+
+  await box(chart, 'tratamiento').fill('Paracetamol de 1 gramo')
+  await expect(field(panel, 'Tratamiento')).toHaveValue('Paracetamol de 1 gramo')
+  await expect(panel.locator('#doses')).toBeHidden()
+  await box(chart, 'motivo').fill('')
+  await chart.evaluate(() => {
+    saved.allergies = []
+    drawList('allergies')
+  })
+  await panel.getByRole('button', { name: 'Sí, agregar' }).click()
+  await expect(items(chart, 'allergies')).toHaveText(['• Látex'], SLOW)
+  await expect(panel.getByRole('alert')).toContainText('La ficha está lista', SLOW)
+  await expect(box(chart, 'motivo')).toHaveValue('')
+  await expect(box(chart, 'tratamiento')).toHaveValue('Paracetamol de 1 gramo')
 })
 
 test('en los medicamentos distingue otra dosis de otro remedio', async ({ chart, panel }) => {
@@ -275,7 +330,7 @@ test('destaca las dosis para la repasada, y la que el remedio no trae', async ({
 test('al seguir grabando ordena todo de nuevo sin tocar lo corregido a mano', async ({ chart, panel }) => {
   await answer(panel, { motivo: 'Dolor de oído', tratamiento: 'Gotas' })
   await record(panel, 'me duele el oído', 'use estas gotas')
-  await panel.getByRole('button', { name: 'Seguir editando' }).click()
+  await panel.getByRole('button', { name: 'Ver todo lo que entendí' }).click()
   await field(panel, 'Motivo de la consulta').fill('Otalgia derecha')
   await answer(panel, { tratamiento: 'Gotas por 7 días' })
   await record(panel, 'las gotas son por 7 días')
@@ -354,7 +409,7 @@ test('lo ya escrito no pasa a la consulta siguiente, ni del mismo paciente ni de
 }) => {
   await answer(panel, { motivo: 'Dolor de oído' })
   await record(panel, 'me duele el oído')
-  await expect(panel.getByRole('alert')).toContainText('Lo que se escribió ya está en Philaxmed.')
+  await expect(panel.getByRole('alert')).toContainText('La ficha está lista')
   await chart.getByRole('button', { name: 'Terminar Consulta' }).click()
   await expect(panel.getByText('Estás viendo consultas anteriores')).toBeVisible()
   await chart.getByRole('button', { name: 'Nueva Consulta' }).click()
@@ -363,7 +418,7 @@ test('lo ya escrito no pasa a la consulta siguiente, ni del mismo paciente ni de
 
   await answer(panel, { motivo: 'Control' })
   await record(panel, 'vengo a control')
-  await expect(panel.getByRole('alert')).toContainText('Lo que se escribió ya está en Philaxmed.')
+  await expect(panel.getByRole('alert')).toContainText('La ficha está lista')
   await expect(box(chart, 'motivo')).toHaveValue('Control.')
   await chart.getByRole('button', { name: 'Otro paciente' }).click()
   await expect(panel.getByRole('button', { name: 'Grabar' })).toBeVisible()
@@ -377,7 +432,7 @@ test('un borrador con algo sin pasar avisa al abrir otra consulta del mismo paci
 }) => {
   await answer(panel, { motivo: 'Dolor de oído', examenes: 'Audiometría' })
   await record(panel, 'me duele el oído', 'hágase una audiometría')
-  await expect(panel.getByRole('alert')).toContainText('Falta pasar a mano: Exámenes.')
+  await expect(panel.locator('#pending')).toContainText('Audiometría')
   await chart.getByRole('button', { name: 'Terminar Consulta' }).click()
   await expect(panel.getByText('Estás viendo consultas anteriores')).toBeVisible()
   await chart.getByRole('button', { name: 'Nueva Consulta' }).click()
@@ -455,6 +510,7 @@ test('avisa si la página cambia lo escrito', async ({ chart, panel }) => {
 })
 
 test('en consultas anteriores no se puede rellenar', async ({ chart, panel }) => {
+  await reviewFirst(panel)
   await field(panel, 'Motivo de la consulta').fill('Dolor')
   await chart.getByRole('button', { name: 'Consultas Anteriores' }).click()
   await expect(panel.getByText('Estás viendo consultas anteriores')).toBeVisible()
@@ -463,6 +519,7 @@ test('en consultas anteriores no se puede rellenar', async ({ chart, panel }) =>
 
 test('el borrador de un paciente no entra en la ficha de otro', async ({ chart, panel }) => {
   await expect(panel.getByRole('heading', { level: 1 })).toHaveText('Paciente Ficticia Uno')
+  await reviewFirst(panel)
   await field(panel, 'Motivo de la consulta').fill('Dolor')
   await chart.getByRole('button', { name: 'Otro paciente' }).click()
   await expect(panel.getByRole('alert')).toContainText('Este borrador es de Paciente Ficticia Uno')
@@ -800,7 +857,7 @@ cambiar | Alergias | Penicilina | Látex
 cambiar | Diagnóstico | Sinusitis | Otorrea`,
   )
   await expect(panel.getByRole('heading', { name: 'Cambié estas 4 cosas' })).toBeVisible()
-  await expect(panel.getByRole('button', { name: 'Ya revisé todo' })).toBeVisible(SLOW)
+  await expect(panel.getByRole('alert')).toContainText('La ficha está', SLOW)
   await expect(box(chart, 'tratamiento')).toHaveValue(
     'Amoxicilina de 500 cada 8 horas por 10 días. Reposo de voz.',
   )
@@ -830,7 +887,7 @@ test('una corrección no borra lo que ya estaba en las listas del paciente', asy
   await record(panel, 'soy alérgico a la penicilina')
   await expect(panel.getByRole('alert')).toBeVisible(SLOW)
   await fix(panel, 'no es alérgico a la penicilina', 'borrar | Alergias | Penicilina')
-  await expect(panel.getByText('Falta pasar a mano: Alergias.')).toBeVisible(SLOW)
+  await expect(panel.locator('#pending').getByText('Alergias')).toBeVisible(SLOW)
   await expect(items(chart, 'allergies')).toHaveText(['• Penicilina'])
 })
 
@@ -1057,11 +1114,10 @@ test('al editar, una indicación ya guardada queda para el médico y grabar empi
     'cambiar | Indicaciones | Control en 1 semana | Control en 2 semanas',
     'editar',
   )
-  await expect(panel.getByText('Cámbialo tú en Philaxmed')).toBeVisible(SLOW)
+  await expect(panel.locator('#pending').getByText('Cámbialo tú en Philaxmed')).toBeVisible(SLOW)
   await expect(box(chart, 'indicaciones')).toHaveAttribute('title', 'Tomar agua | Control en 1 semana')
   await expect(box(chart, 'anamnesis')).toHaveValue(/Plan: Control en 2 semanas\.$/)
 
-  await panel.getByRole('button', { name: 'Seguir editando' }).click()
   await answer(panel, { motivo: 'Otra cosa' })
   await record(panel, 'vengo por otra cosa')
   await expect(field(panel, 'Motivo de la consulta')).toHaveValue('Otra cosa.', SLOW)

@@ -37,9 +37,27 @@
         <p id="fixes-ignored" class="fixes__ignored" hidden></p>
       </section>
 
-      <section id="review" class="notice" role="alert" hidden>
-        <p><b>Revisa todos los campos antes de terminar la consulta.</b> <span id="review-detail"></span></p>
+      <section id="review" class="review" role="alert" hidden>
+        <h2 id="review-title"></h2>
+        <p>Revísala en Philaxmed y corrige ahí mismo lo que haga falta.</p>
       </section>
+
+      <section id="doses" class="checks-list" aria-labelledby="doses-title" hidden>
+        <div class="checks-list__head">
+          <h2 id="doses-title">Confirma las dosis</h2>
+          <button id="doses-all" class="link" type="button">Todas bien</button>
+        </div>
+        <ul id="doses-list"></ul>
+      </section>
+
+      <section id="pending" class="checks-list" aria-labelledby="pending-title" hidden>
+        <h2 id="pending-title">Falta en Philaxmed</h2>
+        <ul id="pending-list"></ul>
+      </section>
+
+      <button id="show-all" class="show-all" type="button" aria-expanded="false" aria-controls="fields">
+        Ver todo lo que entendí
+      </button>
 
       <section id="precise" class="offer" aria-label="Voz precisa" hidden>
         <p id="precise-text"></p>
@@ -52,7 +70,6 @@
       </p>
 
       <div id="fields" class="fields"></div>
-      <button id="show-sources" class="link link--quiet" type="button" aria-pressed="false" hidden></button>
       <p id="blank" class="blank" hidden></p>
 
       <details id="talk" class="talk" hidden>
@@ -88,10 +105,7 @@
           </svg>
           <span id="fix-label">Corregir hablando</span>
         </button>
-      </div>
-      <div class="dock__row dock__row--review">
-        <button id="edit" class="button" type="button">Seguir editando</button>
-        <button id="reviewed" class="button button--primary" type="button">Ya revisé todo</button>
+        <button id="record-more" class="button" type="button">Grabar más</button>
       </div>
       <div class="dock__row dock__row--edit">
         <button id="record" class="button button--record" type="button" disabled>
@@ -238,7 +252,6 @@
           <button class="link field__copy" type="button" hidden>Copiar</button>
         </div>
         <textarea class="field__text" rows="1" maxlength="8000" placeholder="Sin datos"></textarea>
-        <p class="field__read"></p>
         <div class="field__notes"></div>
       </section>
     </template>

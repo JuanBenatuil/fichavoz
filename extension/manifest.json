@@ -12,6 +12,9 @@
   },
   "action": { "default_title": "Abrir FichaVoz" },
   "background": { "service_worker": "background.js" },
+  "commands": {
+    "record": { "suggested_key": { "default": "Alt+G" }, "description": "Grabar o detener la consulta" }
+  },
   "side_panel": { "default_path": "panel/panel.html" },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"

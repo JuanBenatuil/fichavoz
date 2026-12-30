@@ -54,8 +54,8 @@ const AMOUNT = /(\d+(?:,\d+)?) ?(microgramos?|mcg|miligramos?|mg|gramos?|grs?|g)
 
 /**
  * @param {string} text lo que quedó en un campo de remedios
- * @returns {{ drug: string, dose: string, exists: boolean }[]} `exists` es falso solo si ese remedio no
- *   viene así
+ * @returns {{ drug: string, dose: string, exists: boolean, sentence: string }[]} `exists` es falso solo si ese
+ *   remedio no viene así
  */
 export function dosesIn(text = '') {
   const found = []
@@ -79,6 +79,7 @@ export function dosesIn(text = '') {
         drug: written,
         dose: `${digits}${unit ? ` ${unit}` : ''}`,
         exists: !STRENGTHS[drug] || STRENGTHS[drug].includes(value),
+        sentence: sentence.trim(),
       })
     }
   }
