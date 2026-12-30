@@ -3,7 +3,7 @@
  * vuelve a preguntar a la IA, pero suelto: si ve otra vez la consulta entera, repite lo que ya anotó.
  */
 import { isQuestion } from './repair.js'
-import { DIAGNOSED, EXAM_STARTS, FINDING, isDecision, topicsOf } from './rescue.js'
+import { DIAGNOSED, EXAM_STARTS, FINDING, STOP_IT, isDecision, topicsOf } from './rescue.js'
 import { contentOf, drugsIn, fold, isNegative, sameWord, words } from './words.js'
 
 /** Más trozos que esto son conversación, y cada uno alarga la espera. */
@@ -128,7 +128,14 @@ export function leftoversOf(lines, unused, fields) {
       }
       const needs = asked ? HOW_LONG.test(fold(asked)) && 2 : USES_IT.test(said) && 1
       const about = needs && !isQuestion(lines[index - needs] ?? '') ? (lines[index - needs] ?? '') : ''
-      return [{ id: 'anamnesis', text: `${about} ${asked} ${line.replace(FORGOTTEN, '')}`.trim() }]
+      // "Suspenda ese espray" lo manda el médico, aunque todavía no examine.
+      const isOrder = !asked && STOP_IT.test(said) && !BY_PATIENT.test(said)
+      return [
+        {
+          id: isOrder ? 'indicaciones' : 'anamnesis',
+          text: `${about} ${asked} ${line.replace(FORGOTTEN, '')}`.trim(),
+        },
+      ]
     })
     .slice(0, MAX_PIECES)
   return { findings, nameless, pieces }

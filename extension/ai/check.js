@@ -753,7 +753,7 @@ export function checkAnswers(answers, lines) {
   /** "Suspender las gotitas": si se sabe cuáles, va el nombre. */
   const withDrugName = (text) => {
     const known = talk.decisions.find(({ drug, unnamed }) => unnamed && drugsIn(drug).length)
-    const isBare = /^(no )?suspend\w* l[oa]s? \p{L}+$/iu.test(text) && FORM.test(fold(text))
+    const isBare = /^(no )?suspend\w* (?:l[oa]s? )?\p{L}+$/iu.test(text) && FORM.test(fold(text))
     return known && isBare ? known.text : text
   }
   const examStart = talk.lines.findIndex((line) => EXAM_STARTS.test(fold(line)))

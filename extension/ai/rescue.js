@@ -103,7 +103,7 @@ const keepsTaking = (question, reply) => {
   return !asksToKeep
 }
 /** El médico lo dice sin que le pregunten: "la aspirina suspéndala hasta el control", "la losartán sigue igual". */
-const STOP_IT =
+export const STOP_IT =
   /\b(suspend(e|a|es|as|er|amos|emos)(l[oa]s?)?|(deje|corte|corta|saque|pare)l[oa]s?|deje de (tomar|usar)|(vamos a|hay que) (parar|cortar|dejar|sacar|quitar)(l[oa]s?)?|no (l[oa]s? )?(tomes?|uses?|sigas?)( (tomando|usando)(l[oa]s?)?)? mas)\b/
 const KEEP_IT =
   /\b(sig(a|ue|al[oa]|uel[oa])|mantenga(l[oa])?|manten(l[oa])?|continue|continua) (igual|tomando|con|como)\b/
@@ -160,11 +160,15 @@ function namedBefore(lines, index, said) {
   }
   return null
 }
+/** "¿Y el alopurinol?" "Lo sigue igual." */
+const KEEP_UNNAMED =
+  /\b(l[oa]s? (sig(a|ue|es|as)|manten\w*)|(sig|manten)\w*l[oa]s?)\b(?! (usando|tomando) mas)/
 function toldOfUnnamed(lines, index) {
   const said = fold(lines[index]).replace(/[.,;]+$/, '')
   if (/[?]/.test(lines[index]) || drugsIn(said).length || FORM.test(said) || !UNNAMED.test(said)) return []
   if (/\b(me|mi|yo)\b/.test(said.replace(/\bno me l/, 'no l')) || LEFT.test(lines[index])) return []
-  const keeps = NOT_STOPPED.test(said)
+  const isKept = !STOP_IT.test(said) && KEEP_UNNAMED.test(said)
+  const keeps = isKept || NOT_STOPPED.test(said)
   if (!keeps && !STOP_IT.test(said)) return []
   const before = namedBefore(lines, index, said)
   if (!before) return []
@@ -173,7 +177,12 @@ function toldOfUnnamed(lines, index) {
   const stop =
     isDrug || FORM.test(before.drug) || /^(el|la) (de|para)/.test(before.drug) ? 'Suspender' : 'No usar más'
   return [
-    { drug: before.drug, keeps, unnamed: true, text: `${keeps ? 'No suspender' : stop} ${before.name}` },
+    {
+      drug: before.drug,
+      keeps,
+      unnamed: true,
+      text: `${isKept ? 'Seguir con' : keeps ? 'No suspender' : stop} ${before.name}`,
+    },
   ]
 }
 /** Suspende o mantiene un remedio sin nombrarlo: eso ya se anota entero. */

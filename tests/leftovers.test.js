@@ -48,6 +48,18 @@ test('no suspende un remedio que no corresponde', () => {
   assert.match(stopped(['¿Y la aspirina?', 'No la suspenda.']), /No suspender aspirina/)
 })
 
+test('si el médico dice que un remedio sigue, no queda suspendido aunque la IA lo escriba', () => {
+  const { indicaciones } = fill({ indicaciones: 'Suspender el enalapril\nSuspender el omeprazol' }, [
+    'Tomo omeprazol y enalapril.',
+    'Desde mañana suspende el omeprazol.',
+    'Y el enalapril.',
+    'Lo sigue igual.',
+  ])
+  assert.match(indicaciones.text, /Suspender el omeprazol/)
+  assert.match(indicaciones.text, /Seguir con enalapril/)
+  assert.doesNotMatch(indicaciones.text, /Suspender el enalapril/)
+})
+
 test('lo que el paciente ya dejó se anota con sus palabras', () => {
   const lines = ['¿Qué toma?', 'Losartán de 50, la otra es la espirolato, ya me la sacaron.']
   const { anamnesis } = fill({ anamnesis: '' }, lines)
@@ -88,6 +100,16 @@ test('vuelve a preguntar solo por lo que falta, con su pregunta', () => {
     { id: 'anamnesis', text: '¿Usa audífonos? Sí, para trabajar.' },
     { id: 'indicaciones', text: 'No nade en la piscina.' },
   ])
+})
+
+test('lo que manda suspender el médico es una indicación, aunque todavía no examine', () => {
+  const { pieces } = missingFrom({ anamnesis: 'Picazón hace un mes' }, [
+    'Tengo picazón hace un mes.',
+    'Suspenda esa pomada de la farmacia.',
+    'Lo voy a examinar.',
+    'Es una dermatitis.',
+  ])
+  assert.deepEqual(pieces, [{ id: 'indicaciones', text: 'Suspenda esa pomada de la farmacia.' }])
 })
 
 test('si la IA corre la numeración, cada dato va igual donde corresponde', () => {
