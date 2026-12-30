@@ -7,8 +7,9 @@ export const formatTimings = (timings) =>
 
 export const showDevMessage = (text) => ($('dev-done').textContent = text)
 
-/** @param {{ onAudio(file: File, isFix: boolean): void, onText(lines: string[], isFix: boolean): void }} actions */
-export function setupDev({ onAudio, onText }) {
+/** @param {{ onPractice(): void, onAudio(file: File, isFix: boolean): void, onText(lines: string[], isFix: boolean): void }} actions */
+export function setupDev({ onPractice, onAudio, onText }) {
+  $('dev-practice').addEventListener('click', onPractice)
   let last = null
   let asFix = false
 

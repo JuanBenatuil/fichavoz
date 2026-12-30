@@ -4,7 +4,7 @@ import { FIELDS } from '../../extension/fields.js'
 import { chromium, expect, test as base } from '@playwright/test'
 
 const extensionPath = fileURLToPath(new URL('../../extension', import.meta.url))
-const demoPath = fileURLToPath(new URL('../../demo/index.html', import.meta.url))
+const demoUrl = new URL('../../extension/demo/', import.meta.url)
 const DEMO_URL = 'https://demo.philaxmed.cl/'
 
 /** Reemplaza el micrófono y el reconocimiento de voz: `say(texto)` hace de médico hablando. */
@@ -83,8 +83,13 @@ const test = base.extend({
       ],
     })
     await context.addInitScript(fakeVoice)
-    const body = await readFile(demoPath, 'utf8')
-    await context.route(`${DEMO_URL}**`, (route) => route.fulfill({ contentType: 'text/html', body }))
+    await context.route(`${DEMO_URL}**`, async (route) => {
+      const isScript = route.request().url().endsWith('.js')
+      await route.fulfill({
+        contentType: isScript ? 'text/javascript' : 'text/html',
+        body: await readFile(new URL(isScript ? 'ficha.js' : 'ficha.html', demoUrl), 'utf8'),
+      })
+    })
     await use(context)
     await context.close()
   },
@@ -104,6 +109,7 @@ const test = base.extend({
     await panel.addInitScript(() => {
       // Un panel lateral ve la pestaña que tiene al lado; aquí se le indica cuál es.
       const query = chrome.tabs.query.bind(chrome.tabs)
+      globalThis.realQuery = query
       chrome.tabs.query = () => query({ url: 'https://demo.philaxmed.cl/*' })
     })
     await panel.goto(`chrome-extension://${id}/panel/panel.html`)
@@ -1111,4 +1117,23 @@ test('un texto pegado se ordena como una consulta', async ({ chart, panel }) => 
   await panel.getByLabel('Texto de prueba').fill('ando con la nariz tapada')
   await panel.getByRole('button', { name: 'Usar como consulta' }).click()
   await expect(box(chart, 'motivo')).toHaveValue('Obstrucción nasal.', SLOW)
+})
+
+test('la ficha de prueba se abre desde Developer Settings y se llena', async ({ context, panel }) => {
+  await answer(panel, { motivo: 'Nariz tapada' })
+  // El panel lee la pestaña de la ficha de prueba: sin el permiso "tabs", solo ve las direcciones propias.
+  await panel.evaluate(() => {
+    chrome.tabs.query = async () =>
+      (await globalThis.realQuery({})).filter(({ url }) => url?.includes('/demo/ficha.html'))
+  })
+  await openDev(panel)
+  const opened = context.waitForEvent('page')
+  await panel.getByRole('button', { name: 'Abrir ficha de prueba' }).click()
+  const practice = await opened
+  await expect(panel.locator('#chart-detail')).toHaveText('Consulta nueva abierta')
+  // Developer Settings quedó abierto de antes.
+  await openSettings(panel)
+  await panel.getByLabel('Texto de prueba').fill('ando con la nariz tapada')
+  await panel.getByRole('button', { name: 'Usar como consulta' }).click()
+  await expect(box(practice, 'motivo')).toHaveValue('Obstrucción nasal.', SLOW)
 })

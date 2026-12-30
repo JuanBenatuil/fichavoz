@@ -29,7 +29,7 @@ import { dosesIn } from '../ai/doses.js'
 import { doubtCards } from './doubts.js'
 import { element } from './dom.js'
 import { askItems, changeItems } from './fixes.js'
-import { diagnosePage, fillPage, readChart, readPage, readTexts } from './page.js'
+import { PRACTICE, diagnosePage, fillPage, readChart, readPage, readTexts } from './page.js'
 import { reportImage, reportText } from './report.js'
 
 const $ = (id) => document.getElementById(id)
@@ -1353,7 +1353,14 @@ async function start() {
     const text = buildReport().then((report) => new Blob([reportText(report)], { type: 'text/plain' }))
     return copyReport({ 'text/plain': text }, 'Texto copiado. Pégalo con Ctrl+V.')
   })
-  setupDev({ onAudio: useTestAudio, onText: useTestText })
+  setupDev({
+    onPractice() {
+      toggleSettings(false)
+      chrome.tabs.create({ url: `${PRACTICE}#nueva` })
+    },
+    onAudio: useTestAudio,
+    onText: useTestText,
+  })
   showTimings()
   showHistory()
   addEventListener('focus', showHistory)

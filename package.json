@@ -12,7 +12,6 @@
     "test:e2e": "playwright test",
     "lint": "oxlint && prettier --check .",
     "format": "prettier --write .",
-    "demo": "node scripts/demo.js",
     "zip": "node scripts/zip.js"
   },
   "devDependencies": {

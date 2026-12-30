@@ -1,5 +1,8 @@
 import { FIELDS } from '../fields.js'
 
+/** La ficha de prueba que viene dentro de la extensión, con datos inventados. */
+export const PRACTICE = chrome.runtime.getURL('demo/ficha.html')
+
 /** Pestaña que se está viendo, si la extensión tiene permiso sobre ella. */
 async function currentTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
@@ -12,6 +15,8 @@ async function call(method, ...args) {
   if (!tab) return null
   const target = { tabId: tab.id }
   try {
+    if (tab.url.startsWith(PRACTICE))
+      return await chrome.runtime.sendMessage({ practiceTab: tab.id, method, args })
     await chrome.scripting.executeScript({ target, files: ['page/catalog.js', 'page/ficha.js'] })
     const [{ result }] = await chrome.scripting.executeScript({
       target,

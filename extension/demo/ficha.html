@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ficha de ejemplo</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body {
+        margin: 0;
+        font:
+          14px/1.4 Arial,
+          sans-serif;
+        color: #222;
+        background: #f4f4f4;
+      }
+      .patientTopBar {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        padding: 10px 16px;
+        background: #fff;
+        border-bottom: 1px solid #ccc;
+      }
+      .patientTopBar-nameLabel {
+        font-size: 18px;
+        font-weight: bold;
+        margin-right: auto;
+      }
+      main {
+        display: grid;
+        grid-template-columns: 2fr 1fr;
+        gap: 16px;
+        padding: 16px;
+      }
+      .objectDivWidget,
+      .side {
+        background: #fff;
+        border: 1px solid #ccc;
+        padding: 10px;
+        margin-bottom: 10px;
+      }
+      textarea {
+        box-sizing: border-box;
+        width: 100%;
+        height: 48px;
+        margin-top: 6px;
+        font: inherit;
+      }
+      textarea[readonly] {
+        background: #eee;
+      }
+      .gwt-PopupPanelGlass-transparent {
+        position: fixed;
+        inset: 0;
+      }
+      .popup {
+        position: fixed;
+        top: 120px;
+        left: 50%;
+        width: 320px;
+        margin-left: -160px;
+        padding: 12px;
+        background: #fff;
+        border: 1px solid #888;
+      }
+      .popup input,
+      .popup textarea {
+        width: 45%;
+      }
+      .is-hidden {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Página propia con datos inventados. Imita cómo se organiza una ficha hecha con Google Web Toolkit:
+         campos sin id ni name, que solo se reconocen por su rótulo. -->
+    <div class="patientTopBar">
+      <div class="gwt-Label patientTopBar-nameLabel">Paciente Ficticia Uno</div>
+      <div class="gwt-Label patientTopBar-gender" title="Sexo: Mujer">M</div>
+      <button data-action="other-patient">Otro paciente</button>
+      <button data-action="past">Consultas Anteriores</button>
+      <button data-action="new">Nueva Consulta</button>
+      <button data-action="finish">Terminar Consulta</button>
+    </div>
+
+    <main class="lastConsultation">
+      <div>
+        <div class="objectDivWidget">
+          <div class="objectDivWidget-title">Motivo de la Consulta</div>
+          <div><textarea class="expandableTextArea-textArea"></textarea></div>
+        </div>
+      </div>
+    </main>
+
+    <main class="newConsultation is-hidden">
+      <div>
+        <div class="objectDivWidget">
+          <div class="objectDivWidget-title">Motivo de la Consulta:</div>
+          <div>
+            <textarea class="editableTextArea" data-test="motivo"></textarea>
+          </div>
+        </div>
+        <div class="objectDivWidget">
+          <div class="gwt-Label">Anamnesis / Examen Físico / Otros</div>
+          <div>
+            <div class="inputWidget-titleLabel">Texto:</div>
+            <textarea class="editableTextArea" data-test="anamnesis"></textarea>
+          </div>
+        </div>
+        <div class="objectDivWidget newConsultation-diagnosisInput">
+          <div class="objectDivWidget-title">Hipótesis Diagnóstica</div>
+          <button class="newConsultation-focusButton" data-window="diagnosis">+</button>
+          <div class="expandableTextArea-textArea" data-test="hipotesis"></div>
+        </div>
+        <div class="objectDivWidget newConsultation-examsInput">
+          <div class="objectDivWidget-title">Exámenes</div>
+          <div><input class="inputWidget-input" /></div>
+          <div>
+            <textarea class="editableTextArea" readonly></textarea>
+            <div data-test="examenes"></div>
+          </div>
+          <span class="newConsultation-imagingExamsButton">
+            <button data-order="imaging">Orden de Imagenología</button>
+          </span>
+          <span class="newConsultation-labExamsButton">
+            <button data-order="lab">Orden de Laboratorio</button>
+          </span>
+        </div>
+        <div class="objectDivWidget">
+          <div class="objectDivWidget-title">Tratamiento (Procedimientos y Fármacos)</div>
+          <div>
+            <textarea class="editableTextArea" data-test="tratamiento"></textarea>
+          </div>
+        </div>
+        <div class="objectDivWidget newConsultation-indicationsAndPharmacyInput">
+          <div class="objectDivWidget-title">Indicaciones / Alta Médica</div>
+          <span class="newConsultation-indicationsButton">
+            <button data-window="indications">Indicaciones</button>
+          </span>
+          <span class="newConsultation-pharmacyButton"><button title="Receta">Receta</button></span>
+          <div data-test="indicaciones"></div>
+          <div data-test="receta"></div>
+        </div>
+        <div class="objectDivWidget">
+          <div class="objectDivWidget-title">Notas Internas</div>
+          <div>
+            <textarea class="editableTextArea" data-test="notas"></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="side permanentInformationWidget">
+        <div>Información de Carácter Permanente</div>
+        <div id="lists"></div>
+        <textarea class="permanentInformationWidget-additionalInfoTextArea" data-test="permanente"></textarea>
+      </div>
+    </main>
+
+    <script src="ficha.js"></script>
+  </body>
+</html>

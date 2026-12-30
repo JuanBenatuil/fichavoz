@@ -74,7 +74,7 @@ graba** para probar si ese computador alcanza.
 npm install
 npm test           # revisión de lo que responde la IA
 npm run test:e2e   # extensión en Chrome con la ficha de ejemplo
-npm run demo       # probarla a mano, sin Philaxmed
+# A mano, sin Philaxmed: carga extension/ en Chrome y aprieta Ajustes > Developer Settings > Abrir ficha de prueba
 npm run zip        # dist/fichavoz-<versión>.zip
 ```
 
