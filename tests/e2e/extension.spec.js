@@ -565,12 +565,15 @@ test('le da vocabulario médico a la voz, y sigue sin él si Chrome no lo acepta
 })
 
 /** Deja la voz precisa como descargada, con un modelo de mentira que transcribe `heard`, un tramo cada vez. */
-const installPreciseVoice = async (panel, heard) => {
-  await panel.evaluate(async () => {
-    const { FILES, urlOf } = await import('/voice/model.js')
-    const cache = await caches.open('modelo-de-voz')
-    for (const file of Object.values(FILES)) await cache.put(urlOf(file), new Response('x'))
-  })
+const installPreciseVoice = async (panel, heard, model = 'COHERE') => {
+  await panel.addInitScript(() =>
+    Object.defineProperty(navigator, 'deviceMemory', { value: 16, configurable: true }),
+  )
+  await panel.evaluate(async (name) => {
+    const { [name]: model, keyOf } = await import('/voice/model.js')
+    const cache = await caches.open(model.cache)
+    for (const file of Object.values(model.files)) await cache.put(keyOf(file), new Response('x'))
+  }, model)
   await panel.addInitScript((lines) => {
     globalThis.Worker = class {
       constructor() {
@@ -598,6 +601,18 @@ test('ofrece la voz precisa, y si la descarga falla se sigue con la de Chrome', 
   await expect(panel.locator('#precise')).toContainText('No se pudo descargar')
   await startRecording(panel, 'me duele la garganta')
   await expect(panel.locator('#talk-lines')).toHaveText('me duele la garganta')
+})
+
+test('con la voz liviana ya descargada la usa, y ofrece la mejor si el computador puede', async ({
+  panel,
+}) => {
+  await installPreciseVoice(panel, [], 'PARAKEET')
+  await expect(panel.locator('#check-voice')).toHaveText('Precisa, lista y sin internet')
+  await expect(panel.locator('#precise')).toContainText('Voz más precisa (4,3 GB)')
+  await panel.addInitScript(() => Object.defineProperty(navigator, 'deviceMemory', { value: 8 }))
+  await panel.reload()
+  await expect(panel.locator('#check-voice')).toHaveText('Precisa, lista y sin internet')
+  await expect(panel.locator('#precise')).toBeHidden()
 })
 
 test('con la voz precisa descargada transcribe con ella y espera el último tramo', async ({ panel }) => {

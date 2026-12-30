@@ -5,13 +5,7 @@ import { contentOf, sameWord, words } from '../ai/words.js'
 import { FIELDS } from '../fields.js'
 import { toRecord } from '../history/record.js'
 import { findFolder, keep } from '../history/store.js'
-import {
-  MEGABYTES,
-  findLocalVoice,
-  installLocalVoice,
-  startLocalRecorder,
-  warmUpLocalVoice,
-} from '../voice/local.js'
+import { findLocalVoice, startLocalRecorder, warmUpLocalVoice } from '../voice/local.js'
 import { openAudioFile } from '../voice/file.js'
 import { findVoice, installVoice, startRecorder } from '../voice/recorder.js'
 import { QUIETEST, closeMicrophone, explain, openMicrophone, watchLevel } from '../voice/microphone.js'
@@ -94,6 +88,8 @@ const failedVoices = []
 /** La voz precisa: 'available' si ya se descargó, 'downloadable' o 'unavailable'. */
 let precise = 'unavailable'
 let usePrecise = true
+/** Una voz mejor que la que hay, para descargarla. */
+let offer = null
 let downloading = false
 /** Si la voz aceptó el vocabulario médico la última vez que se grabó. */
 let voiceHints = null
@@ -1333,16 +1329,16 @@ async function useTestText(lines, isFix) {
   await organizeTalk()
 }
 
-const PRECISE_OFFER = `Voz más precisa (${MEGABYTES} MB)`
-
 async function checkPrecise() {
-  precise = await findLocalVoice()
-  $('precise').hidden = precise !== 'downloadable'
+  const found = await findLocalVoice()
+  offer = found.offer
+  precise = found.ready ? 'available' : offer ? 'downloadable' : 'unavailable'
+  $('precise').hidden = !offer
   $('precise-choice').hidden = precise !== 'available'
   $('ahead-choice').hidden = !isPrecise()
   $('ahead').checked = workAhead
   $('precise-use').checked = usePrecise
-  if (!downloading) $('precise-text').textContent = PRECISE_OFFER
+  if (!downloading && offer) $('precise-text').textContent = `Voz más precisa (${offer.size})`
 }
 
 async function downloadPrecise() {
@@ -1352,13 +1348,15 @@ async function downloadPrecise() {
   $('precise-progress').removeAttribute('value')
   $('precise-text').textContent = 'Descargando la voz precisa'
   let failed = false
-  await installLocalVoice((loaded) => {
-    $('precise-progress').value = loaded
-    $('precise-text').textContent = `Descargando la voz precisa: ${Math.round(loaded * 100)} %`
-  }).catch((error) => {
-    console.error('No se pudo descargar la voz precisa', error)
-    failed = true
-  })
+  await offer
+    .install((loaded) => {
+      $('precise-progress').value = loaded
+      $('precise-text').textContent = `Descargando la voz precisa: ${Math.round(loaded * 100)} %`
+    })
+    .catch((error) => {
+      console.error('No se pudo descargar la voz precisa', error)
+      failed = true
+    })
   downloading = false
   $('precise-download').hidden = false
   $('precise-progress').hidden = true

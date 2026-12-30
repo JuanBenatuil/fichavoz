@@ -3,29 +3,28 @@
  * Se usa igual que la de Chrome (`recorder.js`), que queda para los equipos donde esta no está descargada.
  */
 import { closeMicrophone as closeStream } from './microphone.js'
-import { download, isDownloaded } from './model.js'
+import { download, downloadSize, findModels } from './model.js'
 import { RATE, createSegmenter, splitSentences } from './segments.js'
-
-export { MEGABYTES, removeModel } from './model.js'
-
-/** Memoria que necesita el computador, en GB. Chrome nunca informa más de 32. */
-const LEAST_MEMORY = 8
 
 /** Si el modelo no parte, no hay cómo transcribir. */
 const FAILED =
   'La voz precisa no funcionó en este computador. Desmárcala en Ajustes y graba con la de Chrome.'
 
-/** @returns {Promise<'available' | 'downloadable' | 'unavailable'>} */
+/**
+ * `ready`: hay una descargada. `offer`: la que conviene descargar, si la mejor para este computador todavía no está.
+ * @returns {Promise<{ ready: boolean, offer: { size: string, install(onProgress: (loaded: number) => void): Promise<void> } | null }>}
+ */
 export async function findLocalVoice() {
-  if (!globalThis.crossOriginIsolated || navigator.deviceMemory < LEAST_MEMORY) return 'unavailable'
-  return (await isDownloaded().catch(() => false)) ? 'available' : 'downloadable'
+  if (!globalThis.crossOriginIsolated) return { ready: false, offer: null }
+  const { best, ready } = await findModels()
+  const offer = best &&
+    ready[0] !== best && { size: downloadSize(best), install: (onProgress) => download(best, onProgress) }
+  return { ready: ready.length > 0, offer: offer || null }
 }
-
-export const installLocalVoice = download
 
 const createWorker = () => new Worker(new URL('worker.js', import.meta.url), { type: 'module' })
 
-/** Cuánto se guarda cargada sin usarla: ocupa 1 GB. */
+/** Cuánto se guarda cargada sin usarla: ocupa de 1 a 3 GB. */
 const SPARE_LIFE = 4 * 60_000
 /** La voz ya cargada para la próxima grabación: { worker, timer }, o null. */
 let spare = null
