@@ -429,6 +429,42 @@ test('lo ya escrito no pasa a la consulta siguiente, ni del mismo paciente ni de
   await expect(panel.locator('#talk')).toBeHidden()
 })
 
+test('terminar guarda y deja el panel limpio, y no vuelve a escribir en esa consulta', async ({
+  chart,
+  panel,
+}) => {
+  const finish = panel.getByRole('button', { name: 'Terminar y empezar otra' })
+  const saved = panel.getByText('Consulta guardada')
+  await answer(panel, { motivo: 'Dolor de oído' })
+  await record(panel, 'me duele el oído')
+  await finish.click()
+  await expect(saved).toBeVisible()
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText('Abre una consulta nueva')
+  await expect(panel.getByRole('button', { name: 'Grabar' })).toBeVisible()
+  for (const name of ['Agregar o corregir', 'Terminar y empezar otra'])
+    await expect(panel.getByRole('button', { name })).toBeHidden()
+  expect(await chart.evaluate(() => window.clicks)).not.toContain('finish')
+
+  // Un clic por error se deshace, también después de cerrar el panel.
+  await panel.reload()
+  await panel.getByRole('button', { name: 'Deshacer' }).click()
+  await expect(panel.getByRole('alert')).toContainText('Ficha escrita')
+  await expect(field(panel, 'Motivo de la consulta')).toHaveValue('Otalgia.')
+  await finish.click()
+
+  // Se grabó al siguiente sin cambiar la ficha: no va a la del anterior.
+  await answer(panel, { motivo: 'Control', alergias: 'Penicilina' })
+  await record(panel, 'vengo a control soy alérgico a la penicilina')
+  await expect(field(panel, 'Motivo de la consulta')).toHaveValue('Control.')
+  await expect(box(chart, 'motivo')).toHaveValue('Otalgia.')
+  await expect(items(chart, 'allergies')).toHaveCount(0)
+  await chart.getByRole('button', { name: 'Otro paciente' }).click()
+  await expect(panel.getByText('¿Es la consulta de Paciente Ficticio Dos?')).toBeVisible()
+  await panel.getByRole('button', { name: 'Rellenar la ficha' }).click()
+  await expect(box(chart, 'motivo')).toHaveValue('Control.')
+  await expect(items(chart, 'allergies')).toHaveText(['• Penicilina'], SLOW)
+})
+
 test('un borrador con algo sin pasar avisa al abrir otra consulta del mismo paciente', async ({
   chart,
   panel,

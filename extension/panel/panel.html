@@ -38,6 +38,11 @@
         <progress id="precise-progress" class="progress" aria-label="Descarga" hidden></progress>
       </section>
 
+      <section id="finished" class="offer" role="status" hidden>
+        <p>Consulta guardada</p>
+        <button id="finish-undo" class="link" type="button">Deshacer</button>
+      </section>
+
       <section id="review" class="review" role="alert" hidden>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 13 4.5 4.5L19 7" /></svg>
         <h2>Ficha escrita. Revísala.</h2>
@@ -92,6 +97,9 @@
         <button id="mic-check" class="link" type="button"></button>
       </p>
       <div class="dock__buttons">
+        <button id="finish" class="button button--primary" type="button" hidden>
+          Terminar y empezar otra
+        </button>
         <button id="fix" class="button button--record" type="button">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <g class="when-idle">

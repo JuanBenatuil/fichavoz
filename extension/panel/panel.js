@@ -114,6 +114,11 @@ let showsAll = false
 let soundTrouble = false
 /** Escribir en la ficha apenas se detiene la grabación. */
 let autoFill = true
+/**
+ * La consulta que el médico dio por terminada aquí y que sigue abierta en Philaxmed: { patient, draft }, o null.
+ * Mientras siga abierta no se escribe en ella, porque lo próximo que se grabe es de otro paciente.
+ */
+let finished = null
 /** Se dejó de ver la consulta nueva: la próxima puede ser otra del mismo paciente. */
 let leftConsultation = true
 
@@ -141,6 +146,7 @@ const SILENCE = 20_000
 /** Lo que hay que hacer cuando no hay una consulta nueva abierta. */
 const PAGE_STATES = {
   none: ['Abre una consulta nueva'],
+  finished: ['Abre una consulta nueva'],
   past: ['Abre una consulta nueva'],
   unclear: ['No reconozco esta ficha', 'Recarga Philaxmed'],
 }
@@ -651,6 +657,49 @@ function applyAnswers({ fields, unused }) {
   save()
 }
 
+/** Guarda la consulta y deja el panel limpio para la siguiente. En Philaxmed no aprieta nada. */
+async function finishConsultation() {
+  $('finish').disabled = true
+  if (reviewing) await takeFromPage()
+  save()
+  finished = { patient: page?.view === 'new' ? page.patient : null, draft }
+  chrome.storage.local.set({ finished })
+  clearDraft()
+  scrollTo(0, 0)
+  await refresh()
+}
+
+async function undoFinish() {
+  const { draft: previous } = finished
+  forgetFinished()
+  draft = previous
+  reviewing = autoFill
+  leftConsultation = false
+  for (const { id } of FIELDS) fieldView(id).text.value = draft.texts[id] ?? ''
+  save()
+  renderFixes()
+  renderTalk()
+  showTimings()
+  await refresh()
+}
+
+function forgetFinished() {
+  finished = null
+  chrome.storage.local.remove('finished')
+}
+
+/** Si en pantalla sigue la consulta ya terminada, es como si no hubiera ninguna abierta. */
+function skipFinished() {
+  if (!finished) return
+  const written = Object.keys(finished.draft.written).filter((id) => !isList(id))
+  const isSame =
+    page?.view === 'new' &&
+    page.patient === finished.patient &&
+    !(written.length && written.every((id) => page.fields[id] === 'empty'))
+  if (isSame) page = { ...page, view: 'finished' }
+  else forgetFinished()
+}
+
 function clearDraft() {
   unloadAI()
   unloadCorrector()
@@ -887,6 +936,11 @@ function render() {
   $('organize').disabled = busy
   $('fill').hidden = canOrganize || busy || inReview || Boolean(problem) || !Object.keys(textsToFill()).length
   $('fill').disabled = !ready
+  const isWritten = draft.organized && Object.keys(draft.written).length > 0
+  $('finish').hidden =
+    isBlank || !isWritten || isRecording || fixing || organizing || Boolean(problem) || !$('fill').hidden
+  $('finish').disabled = !started || opening || filling
+  $('finished').hidden = !finished || !isBlank || busy || opening
   // Se grabó sin una ficha abierta: antes de escribir, el médico confirma de quién es.
   $('hint').textContent =
     ready && !draft.patient && !$('fill').hidden ? `¿Es la consulta de ${page.patient}?` : ''
@@ -1432,6 +1486,7 @@ function voiceForTest() {
 async function refresh() {
   if (!filling) {
     page = await readPage(draft.written)
+    skipFinished()
     if (page?.view !== 'new') leftConsultation = true
     // Lo que ya quedó en la ficha se borra solo al pasar a otra; lo que falta pasar, se avisa.
     else if (conflict()) {
@@ -1447,8 +1502,9 @@ async function refresh() {
 }
 
 async function start() {
-  const stored = await chrome.storage.local.get(['draft', 'autoFill', 'usePrecise', 'workAhead'])
+  const stored = await chrome.storage.local.get(['draft', 'finished', 'autoFill', 'usePrecise', 'workAhead'])
   draft = { ...draft, ...stored.draft }
+  finished = stored.finished ?? null
   autoFill = stored.autoFill ?? autoFill
   usePrecise = stored.usePrecise ?? usePrecise
   workAhead = stored.workAhead ?? workAhead
@@ -1461,6 +1517,8 @@ async function start() {
   $('version').textContent = chrome.runtime.getManifest().version
 
   $('fill').addEventListener('click', fill)
+  $('finish').addEventListener('click', finishConsultation)
+  $('finish-undo').addEventListener('click', undoFinish)
   $('organize').addEventListener('click', organizeTalk)
   // Dos clics: el primero solo pregunta.
   const CLEAR = 'Borrar esta grabación'

@@ -30,7 +30,7 @@ Los colores y la letra son los de la guía de diseño de SisMed.
 La extensión se mide con la consulta `medicion` de `tests/consultas.js`, y `medicion-voz` es la misma leída en voz alta. No ajustes el código solo a ella: las
 demás consultas se corrigen de otras maneras y tienen que seguir bien.
 
-El panel no se explica con texto: lo usan médicos poco computines que quieren mirar un segundo. Lo que está bien no se avisa, los errores dicen qué pasó y ofrecen el botón que lo arregla, y con la ficha escrita queda un solo botón abajo. No hay botón para terminar: eso se hace en Philaxmed.
+El panel no se explica con texto: lo usan médicos poco computines que quieren mirar un segundo. Lo que está bien no se avisa, los errores dicen qué pasó y ofrecen el botón que lo arregla, y con la ficha escrita quedan dos botones abajo: “Agregar o corregir” y “Terminar y empezar otra”. Este último guarda en el historial y limpia el panel; en Philaxmed no aprieta nada, y mientras esa consulta siga abierta no se escribe en ella.
 
 ## Comandos
 
