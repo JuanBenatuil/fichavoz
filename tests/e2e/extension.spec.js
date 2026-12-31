@@ -59,6 +59,7 @@ function fakeVoice() {
     async prompt(ask) {
       if (globalThis.aiFails) throw new Error('kErrorUnknown')
       globalThis.asked = [...(globalThis.asked ?? []), ask]
+      if (ask.startsWith('Consulta:')) return globalThis.aiHints ?? 'nada'
       await globalThis.aiPause
       if (ask.includes('El médico dictó')) return globalThis.aiFixes?.shift() ?? 'nada'
       return globalThis.aiAnswers[ask] ?? 'Nada'
@@ -357,6 +358,53 @@ test('va ordenando mientras se graba, y al terminar vale lo último que se dijo'
   await say(panel, 'ahora que me acuerdo no era a la penicilina era a los mariscos')
   await panel.getByRole('button', { name: 'Detener' }).click()
   await expect(field(panel, 'Alergias')).toHaveValue('Mariscos')
+})
+
+test('sugiere varios diagnósticos mientras se graba, sin llevarlos a la ficha ni al historial', async ({
+  chart,
+  panel,
+}) => {
+  await answer(panel, { motivo: 'Orina con sangre' })
+  await panel.evaluate(() => {
+    globalThis.aiHints = 'cáncer de vejiga | orina con sangre, fumador\ncáncer de páncreas | orina con sangre'
+  })
+  await openSettings(panel)
+  await panel.getByLabel('Sugerir diagnósticos durante la consulta').check()
+  await closeSettings(panel)
+  await startRecording(
+    panel,
+    'Hace tres semanas que estoy orinando con sangre y no me duele nada.',
+    '¿Usted fuma?',
+    'Sí, una cajetilla al día hace cuarenta años.',
+  )
+  const hints = panel.getByRole('region', { name: 'Podría ser' })
+  await expect(hints.locator('.hints__name')).toHaveText([
+    'cáncer de vejiga',
+    'cáncer de riñón',
+    'cálculo renal',
+    'cistitis',
+  ])
+  await expect(hints.locator('.hints__quote')).toHaveText([/orinando con sangre/])
+  await panel.screenshot({ path: 'test-results/sugerencias.png' })
+  await panel.getByRole('button', { name: 'Detener' }).click()
+  await expect(panel.getByRole('alert')).toHaveText('Ficha escrita. Revísala.', SLOW)
+  await expect(hints).toBeVisible()
+  await panel.screenshot({ path: 'test-results/sugerencias-revision.png' })
+  await expect(box(chart, 'hipotesis')).toHaveText('')
+  const kept = await panel.evaluate(() => chrome.storage.local.get(null))
+  const history = Object.entries(kept).filter(([key]) => key.startsWith('history:'))
+  expect(history.length).toBeGreaterThan(0)
+  expect(JSON.stringify(history)).not.toContain('vejiga')
+  await panel.getByRole('button', { name: 'Terminar y empezar otra' }).click()
+  await expect(hints).toBeHidden()
+})
+
+test('si no se marcan en Ajustes, no hay sugerencias ni se le preguntan a la IA', async ({ panel }) => {
+  await record(panel, 'Hace tres semanas que estoy orinando con sangre y no me duele nada, y fumo hace años.')
+  await expect(panel.getByRole('button', { name: 'Detener' })).toBeHidden()
+  await expect.poll(() => panel.evaluate(() => globalThis.asked?.length ?? 0)).toBeGreaterThan(3)
+  await expect(panel.locator('#hints')).toBeHidden()
+  expect(await panel.evaluate(() => globalThis.asked.some((ask) => ask.startsWith('Consulta:')))).toBe(false)
 })
 
 test('si la IA falla, la conversación queda y se puede ordenar de nuevo', async ({ chart, panel }) => {

@@ -74,7 +74,9 @@ const ADVICE = /^(?:y |pero )?si (?!,)/i
 function piecesOf(lines) {
   const pieces = lines.flatMap((line, index) =>
     line
-      .split(/(?<=[.?!,;])\s+(?!pero)/)
+      // Una pregunta es un solo trozo: "¿Dolor, hinchazón?" "No" niega las dos cosas.
+      .replace(/¿[^?]*\?/g, (question) => question.replaceAll(',', ' o'))
+      .split(/(?<=[.?!,;])\s+|\s+(?=(?:y|pero) )/)
       .filter(Boolean)
       .map((text) => ({
         text: fold(text),
@@ -119,7 +121,7 @@ const near =
       (piece, index) =>
         find(pattern)([piece]) === 0 &&
         pieces
-          .slice(Math.max(0, index - 2), index + 7)
+          .slice(Math.max(0, index - 4), index + 7)
           .some(({ text, denied }) => (!denied || find !== has) && then.test(text)),
     )
 const oneOf =
@@ -177,7 +179,10 @@ const RED_FLAGS = [
   ['pielonefritis', has(/\b(espalda|costado|rinon)\b/), has(FEVER), has(/\b(arde|ardor|orin\w+)\b/)],
   ['parálisis facial', any(/\bcara (chueca|torcida|caida)|\bno (puedo|puede) cerrar el ojo/)],
   ['priapismo', any(/\bereccion\b.*\b(no|horas)\b|\bno se me (baja|pasa) la ereccion/)],
-  ['parafimosis', any(/\bprepucio\b.*\b(no vuelve|atras|no baja|atascad\w+)/)],
+  [
+    'parafimosis',
+    near(/\b(prepucio|cuero|pellejo)\b/, /\bno (vuelve|baja|puedo bajar\w*)\b|\batascad\w+/, any),
+  ],
   ['gangrena de Fournier', near(TESTICLE, /\b(negr\w+|hedi\w+|podrid\w+|mal olor)\b/), has(FEVER)],
   [
     'cáncer de laringe',
@@ -217,6 +222,7 @@ const RED_FLAGS = [
     has(/\b(detras de la oreja|atras de la oreja|oreja salida|oreja (para|hacia) (afuera|adelante))/),
     has(/\b(fiebre|otitis|hinchad\w+|roj[oa]|38|39)\b/),
   ],
+  ['otitis media aguda', near(EAR, /\b(duel\w+|dolor)\b/), has(FEVER)],
   [
     'otitis externa maligna',
     near(EAR, /\b(duel\w+|dolor)\b/),
@@ -274,6 +280,17 @@ const isRuledOut = ({ name }, pieces) => {
   return Boolean(antigen) && antigen.value < 4
 }
 
+const WELL =
+  /\bse me paso (todo|por completo)\b|\btodo (bien|perfecto|igual|normal)\b|\b(estoy|me siento|siguio|anda) (muy |super )?bien\b|\bmolestias?\b/
+const COMPLAINT =
+  /\b(duel\w+|dolor\w*|molesta|arde|ardor|pica|picazon|sangr\w+|hinch\w+|mare\w+|vertigo|vueltas|fiebre|tapad\w+|pito|zumbido|ronc\w+|cuesta|bulto|bolita|escapa|chueca)\b|\bno (puedo|escucho|oigo|aguanto|alcanzo)\b/
+/** Viene a mostrar un examen o a contar que ya está bien: no hay nada que sugerir. */
+const isWell = (pieces) =>
+  pieces.some(({ text, denied }) => (/molestia/.test(text) ? denied : !denied) && WELL.test(text)) &&
+  !pieces.some(
+    ({ text, denied, asked }) => (denied ? !asked && /^no /.test(text) : true) && COMPLAINT.test(text),
+  )
+
 /**
  * @param {string} answer lo que respondió la IA, o '' si no se le preguntó
  * @param {string[]} spoken la conversación hasta ahora
@@ -282,8 +299,9 @@ const isRuledOut = ({ name }, pieces) => {
 export function hintsFrom(answer, spoken) {
   const { lines } = repairTalk(spoken)
   const pieces = piecesOf(lines)
-  const picks = readPicks(answer, pieces).filter((pick) => !isRuledOut(pick, pieces))
   const flags = redFlags(pieces)
+  if (!flags.length && isWell(pieces)) return []
+  const picks = readPicks(answer, pieces).filter((pick) => !isRuledOut(pick, pieces))
   const [first] = picks.length ? picks : flags
   if (!first) return []
   // Lo que pasó por una regla no puede quedar afuera por falta de espacio.
@@ -305,5 +323,53 @@ export async function askHints(lesson, spoken) {
     return hintsFrom(answer, spoken)
   } finally {
     session.destroy()
+  }
+}
+
+/** Palabras nuevas que tienen que juntarse para volver a preguntar. */
+const NEWS = 20
+const countWords = (lines) => lines.join(' ').split(/\s+/).filter(Boolean).length
+
+/**
+ * Va sugiriendo mientras se conversa.
+ * @param {() => Promise<LanguageModel>} load la IA con `HINTS_LESSON`; se pide recién cuando hay de qué hablar
+ * @param {{ isBusy(): boolean, onHints(hints: object[]): void }} options `isBusy`: transcribir y ordenar es primero
+ */
+export function createHinter(load, { isBusy, onHints }) {
+  let lesson = null
+  let read = 0
+  let spoken = []
+  let working = null
+  let closed = false
+
+  async function ask() {
+    const lines = spoken
+    read = countWords(lines)
+    lesson ??= load()
+    const hints = await askHints(await lesson, lines)
+    if (!closed) onHints(hints)
+  }
+  const run = (task) =>
+    (working = task()
+      .catch((error) => console.warn('No se pudo sugerir', error))
+      .finally(() => (working = null)))
+
+  return {
+    hear(lines) {
+      spoken = [...lines]
+      const count = countWords(spoken)
+      if (working || closed || isBusy() || count < MIN_WORDS || count - read < NEWS) return
+      run(ask)
+    },
+    /** Con la conversación completa. */
+    async finish(lines) {
+      await working
+      spoken = [...lines]
+      if (!closed && countWords(spoken) !== read) await run(ask)
+    },
+    async close() {
+      closed = true
+      ;(await lesson?.catch(() => null))?.destroy()
+    },
   }
 }

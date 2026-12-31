@@ -63,6 +63,11 @@
 
       <ul id="pending" class="todo" aria-label="Falta en Philaxmed" hidden></ul>
 
+      <section id="hints" class="hints" aria-labelledby="hints-title" hidden>
+        <h2 id="hints-title">Podría ser</h2>
+        <ul id="hints-list"></ul>
+      </section>
+
       <button id="show-all" class="row show-all" type="button" aria-expanded="false" aria-controls="fields">
         <span class="row__name">Todo lo que entendí</span>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
@@ -153,6 +158,10 @@
         <label class="check">
           <input id="auto" type="checkbox" disabled />
           Escribir en la ficha al terminar de grabar
+        </label>
+        <label class="check">
+          <input id="suggests" type="checkbox" disabled />
+          Sugerir diagnósticos durante la consulta
         </label>
         <label id="precise-choice" class="check" hidden>
           <input id="precise-use" type="checkbox" />

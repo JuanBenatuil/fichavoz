@@ -263,6 +263,48 @@ body:not(.shows-all) .todo__why {
   color: #fff;
 }
 
+/* Sugerencias: para mirar de reojo. Al grabar quedan fijas arriba mientras la conversación avanza. */
+.hints {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.hints h2 {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+.hints ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hints li {
+  margin-top: 6px;
+}
+.hints__name {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+}
+.hints__name::first-letter {
+  text-transform: uppercase;
+}
+.hints__quote {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.is-recording .hints {
+  position: sticky;
+  z-index: 1;
+  top: 60px;
+  border-top: 0;
+  border-bottom: 1px solid var(--border);
+}
+
 /* Lo que cambió al dictar una corrección. */
 .fix del {
   color: var(--muted);

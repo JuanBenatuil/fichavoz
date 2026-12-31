@@ -110,7 +110,11 @@ const UROLOGY = [
     'no logra o no mantiene la erección',
     ['enfermedad del corazón o de las arterias', 'testosterona baja', 'efecto de un remedio'],
   ],
-  ['enfermedad del corazón o de las arterias', 'disfunción eréctil en fumador, hipertenso o diabético', []],
+  [
+    'enfermedad del corazón o de las arterias',
+    'disfunción eréctil en fumador, hipertenso o diabético',
+    ['disfunción eréctil'],
+  ],
   ['testosterona baja', 'poco deseo sexual, cansancio', ['efecto de un remedio']],
   ['enfermedad de Peyronie', 'pene que se dobla o se curva, cordón duro', ['disfunción eréctil']],
   ['priapismo', 'erección dolorosa que no baja en horas', []],

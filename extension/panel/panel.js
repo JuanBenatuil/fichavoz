@@ -1,4 +1,5 @@
 import { CORRECTION_LESSON, applyChanges, understand } from '../ai/corrections.js'
+import { HINTS_LESSON, createHinter } from '../ai/hints.js'
 import { createOrganizer, findAI, prepareAI } from '../ai/organizer.js'
 import { repairTalk } from '../ai/repair.js'
 import { contentOf, sameWord, words } from '../ai/words.js'
@@ -47,6 +48,7 @@ const isList = (id) => Boolean(fieldOf(id).list)
  * - `checked`: las frases con dosis que el médico ya confirmó.
  * - `seconds`: cuánto tardó en ordenarse. `voice`: con qué voz se transcribió.
  * - `results`: cómo quedó cada campo, hasta que se edite. `recipe`: cómo quedó la receta.
+ * - `hints`: los diagnósticos que se sugieren. Son para mirar: no van a la ficha ni al historial.
  * - `timings`: cuánto tardó cada paso, para Developer Settings.
  */
 const emptyDraft = () => ({
@@ -68,6 +70,7 @@ const emptyDraft = () => ({
   results: {},
   recipe: null,
   checked: [],
+  hints: [],
   seconds: null,
   voice: null,
   timings: [],
@@ -97,6 +100,10 @@ let voiceHints = null
 let organizer = null
 /** La misma IA con la lección de corregir. Promesa, o null si no se ha pedido. */
 let corrector = null
+/** Sugiere diagnósticos mientras se conversa, o null. */
+let hinter = null
+/** Se marca en Ajustes. */
+let suggests = false
 /** Cuándo se usó la IA por última vez. */
 let aiUsedAt = -Infinity
 let organizing = false
@@ -639,6 +646,7 @@ function addLine(spoken) {
   draft.lines.push(line)
   draft.organized = false
   organizer?.then((ready) => ready?.hear(draft.lines))
+  if (recorder && canShareMemory()) loadHinter()?.hear(draft.lines)
   save()
   renderTalk()
   render()
@@ -702,6 +710,7 @@ function skipFinished() {
 
 function clearDraft() {
   unloadAI()
+  unloadHinter()
   unloadCorrector()
   draft = emptyDraft()
   reviewing = false
@@ -876,6 +885,7 @@ function render() {
   // Mientras se graba más, vuelve a ser una grabación.
   const inReview = reviewing && draft.organized && (!recorder || fixing)
   const isBlank = !hasContent()
+  renderHints()
   if (inReview) renderChecks()
   const classes = {
     'is-reviewing': inReview,
@@ -1110,6 +1120,48 @@ async function unloadAI() {
   ;(await loaded)?.close()
 }
 
+function loadHinter() {
+  if (!suggests || aiStatus !== 'available') return null
+  hinter ??= createHinter(() => prepareAI(undefined, HINTS_LESSON), {
+    isBusy: () => organizing || (recorder?.pending() ?? 0) > 1,
+    onHints(hints) {
+      draft.hints = hints
+      chrome.storage.local.set({ draft })
+      renderHints()
+    },
+  })
+  return hinter
+}
+
+function unloadHinter() {
+  hinter?.close()
+  hinter = null
+}
+
+/** Con todo lo que se conversó. No se espera: la ficha es primero. */
+async function finishHints() {
+  await loadHinter()?.finish(draft.lines)
+  unloadHinter()
+}
+
+let shownHints = ''
+function renderHints() {
+  $('hints').hidden = !suggests || !draft.hints.length
+  const now = JSON.stringify(draft.hints)
+  if (now === shownHints) return
+  shownHints = now
+  $('hints-list').replaceChildren(
+    ...draft.hints.map(({ name, quote }) =>
+      element(
+        'li',
+        {},
+        element('span', { className: 'hints__name', textContent: name }),
+        ...(quote ? [element('q', { className: 'hints__quote', textContent: quote, title: quote })] : []),
+      ),
+    ),
+  )
+}
+
 /** Las respuestas para la ficha, o null si la IA no pudo. */
 async function askAI() {
   const ready = await loadAI()
@@ -1144,6 +1196,7 @@ async function organizeTalk() {
     draft.seconds = Math.round((Date.now() - startedAt) / 1000)
     addTiming('Ordenar la conversación', performance.now() - (Date.now() - startedAt))
     applyAnswers(answers)
+    finishHints()
     // Lo que sigue suele ser una corrección corta: con la IA y la voz ya cargadas, no se espera por ellas.
     if (filledIds().length && canShareMemory()) {
       loadCorrector()
@@ -1502,13 +1555,22 @@ async function refresh() {
 }
 
 async function start() {
-  const stored = await chrome.storage.local.get(['draft', 'finished', 'autoFill', 'usePrecise', 'workAhead'])
+  const stored = await chrome.storage.local.get([
+    'draft',
+    'finished',
+    'autoFill',
+    'usePrecise',
+    'workAhead',
+    'suggests',
+  ])
   draft = { ...draft, ...stored.draft }
   finished = stored.finished ?? null
   autoFill = stored.autoFill ?? autoFill
   usePrecise = stored.usePrecise ?? usePrecise
   workAhead = stored.workAhead ?? workAhead
+  suggests = stored.suggests ?? suggests
   $('auto').checked = autoFill
+  $('suggests').checked = suggests
   buildFields()
   renderFixes()
   renderTalk()
@@ -1544,8 +1606,14 @@ async function start() {
     chrome.storage.local.set({ autoFill })
     render()
   })
+  $('suggests').addEventListener('change', () => {
+    suggests = $('suggests').checked
+    chrome.storage.local.set({ suggests })
+    if (!suggests) unloadHinter()
+    render()
+  })
   // Antes de esto, desmarcarlo se perdería.
-  $('auto').disabled = false
+  $('auto').disabled = $('suggests').disabled = false
   $('record').addEventListener('click', toggleRecording)
   chrome.commands.onCommand.addListener((name) => {
     if (name !== 'record' || !started || opening || organizing || filling) return
